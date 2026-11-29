@@ -1,0 +1,26 @@
+site_name: clab-mira-rdma
+site_description: Containerlab platform for learning RDMA (RoCEv2, PFC, ECN/DCQCN) fabrics for AI workloads
+repo_url: https://github.com/mirastacklabs-ai/clab-mira-rdma
+repo_name: mirastacklabs-ai/clab-mira-rdma
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - content.action.edit
+    - navigation.top
+
+nav:
+  - Home: index.md
+  - Engineering plan: plan.md

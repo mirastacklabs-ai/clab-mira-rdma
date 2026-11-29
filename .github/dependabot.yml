@@ -1,0 +1,15 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: gomod
+    directory: /cli
+    schedule:
+      interval: weekly
+  # Image tags pinned in the Makefile are not covered here: update them by hand.
+  - package-ecosystem: docker
+    directories: ["/images/*"]
+    schedule:
+      interval: weekly

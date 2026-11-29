@@ -1,0 +1,7 @@
+config:
+  MD013: false   # line length: tables and ASCII diagrams
+  MD033: false   # inline HTML allowed in docs
+  MD060: false   # compact |---| table separators are fine
+ignores:
+  - "site/**"
+  - "**/target/**"

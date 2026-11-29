@@ -1,0 +1,51 @@
+# Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+!**/testdata/**/*.pem
+!**/testdata/**/*.key
+cosign.key
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Rust
+**/target/
+
+# Go
+cli/bin/
+/cli/**/*.test
+
+# eBPF build output
+rp/**/*.o
+
+# Containerlab runtime dirs
+/clab-*/
+labs/**/clab-*/
+.*.clab.yml.bak
+
+# VM image builds (Packer)
+vm/output-*/
+vm/packer_cache/
+/vm/**/*.qcow2
+/vm/**/*.img
+
+# Docs build
+/site/
+
+# Logs, captures, caches
+*.log
+*.pcap
+*.pcapng
+__pycache__/
+node_modules/
+/gui/**/dist/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp

@@ -1,0 +1,94 @@
+{
+  "checks": [
+    {
+      "id": "os",
+      "name": "Operating system",
+      "status": "PASS",
+      "detail": "linux",
+      "fix": ""
+    },
+    {
+      "id": "kernel.version",
+      "name": "Kernel version",
+      "status": "PASS",
+      "detail": "6.8.0-45-generic",
+      "fix": ""
+    },
+    {
+      "id": "kernel.module.rdma_rxe",
+      "name": "Soft-RoCE module (rdma_rxe)",
+      "status": "WARN",
+      "detail": "available but not loaded",
+      "fix": "sudo modprobe rdma_rxe"
+    },
+    {
+      "id": "kernel.module.siw",
+      "name": "Soft-iWARP module (siw)",
+      "status": "FAIL",
+      "detail": "not found for kernel 6.8.0-45-generic",
+      "fix": "Ubuntu: sudo apt-get install linux-modules-extra-$(uname -r)"
+    },
+    {
+      "id": "kernel.rxe_netns",
+      "name": "rxe network-namespace support",
+      "status": "PASS",
+      "detail": "kernel exports rxe_ns_init",
+      "fix": ""
+    },
+    {
+      "id": "kernel.af_xdp",
+      "name": "AF_XDP sockets",
+      "status": "PASS",
+      "detail": "socket(AF_XDP) succeeded",
+      "fix": ""
+    },
+    {
+      "id": "kernel.ebpf",
+      "name": "eBPF / XDP kernel config",
+      "status": "PASS",
+      "detail": "BPF_SYSCALL and XDP_SOCKETS enabled; bpffs present",
+      "fix": ""
+    },
+    {
+      "id": "tool.docker",
+      "name": "docker",
+      "status": "PASS",
+      "detail": "/usr/bin/docker",
+      "fix": ""
+    },
+    {
+      "id": "tool.containerlab",
+      "name": "containerlab",
+      "status": "WARN",
+      "detail": "containerlab not found in PATH",
+      "fix": "docker run --rm -it --privileged --network host --pid host -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/srl-labs/clab containerlab ..."
+    },
+    {
+      "id": "tool.rdma",
+      "name": "iproute2 rdma",
+      "status": "PASS",
+      "detail": "/usr/bin/rdma",
+      "fix": ""
+    },
+    {
+      "id": "resources.memory",
+      "name": "Memory",
+      "status": "WARN",
+      "detail": "8.0 GiB (16 GiB recommended)",
+      "fix": "larger labs may run out of memory; 16 GiB or more is recommended"
+    },
+    {
+      "id": "resources.cpu",
+      "name": "CPUs",
+      "status": "PASS",
+      "detail": "8 CPUs",
+      "fix": ""
+    }
+  ],
+  "summary": {
+    "pass": 8,
+    "warn": 3,
+    "fail": 1,
+    "skip": 0
+  }
+}

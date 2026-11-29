@@ -1,0 +1,290 @@
+# `clab-mira-rdma`: Engineering Plan v0.2
+
+## 1. Mission
+
+An open-source, free, laptop-runnable lab platform where **network engineers learn to design, configure and troubleshoot RDMA fabrics for AI workloads**, using real RDMA software stacks over a simulated lossless fabric, on top of Containerlab.
+
+### Target users
+
+| Persona | Background | What they need |
+|---|---|---|
+| Primary | Routing and switching engineers (BGP, QoS, DC fabrics) | RoCEv2, PFC, ECN/DCQCN, AI fabric design |
+| Secondary | Students and certification candidates | Guided, self-checking labs |
+| Tertiary | SREs and infra engineers moving into AI clusters | Troubleshooting RDMA fabrics |
+
+### Goals
+
+- Real verbs traffic (`ib_write_bw`, rdma-cm, MPI/UCX) runs across the lab.
+- Lossless-Ethernet behaviour is visible and tunable: PFC pauses, headroom, ECN marks, CNPs, DCQCN rate reaction.
+- Guided labs with automated checks, built for learners.
+- Runs on a MacBook (Apple Silicon) and on Linux.
+
+### Non-goals
+
+- InfiniBand data-plane emulation (management plane only, via ibsim).
+- Wire-accurate 400G performance numbers.
+- GPU or NCCL execution. Collectives are emulated with MPI/UCX and traffic generators.
+- Vendor NOS emulation.
+- Windows support (D4). Windows users run a Linux VM or cloud VM.
+
+---
+
+## 2. Design principles
+
+1. **Real stacks, simulated fabric.** Hosts run the real Linux RDMA stack; only the switch silicon is simulated.
+2. **Transferable skills.** Configuration mirrors real-world schemas (SONiC-style QoS/buffer config, iproute2 `dcb`, FRR BGP).
+3. **Scaled time, preserved ratios.** Link rates are scaled down. Buffers, thresholds and BDP scale proportionally, so behaviour stays correct.
+4. **Everything observable.** Every queue, pause, mark and CNP is a metric and shows on the topology.
+5. **Upstream first.** Extend Containerlab and TopoViewer and contribute back; no forks.
+6. **Honest fidelity.** Every lab states what is real, what is modelled and what is approximated.
+
+---
+
+## 3. Architecture
+
+```text
+┌──────────────────────────────── Learner ────────────────────────────────┐
+│  TopoViewer (VS Code / Desktop / Web) + MIRA RDMA pack   │  mira CLI   │
+│  Grafana dashboards                                      │  (labs)     │
+└───────────────┬──────────────────────────────────────────┴──────┬───────┘
+                │ clab-api-server / containerlab                  │
+┌───────────────▼─────────────────────────────────────────────────▼───────┐
+│                     Linux host (native or arm64 VM)                     │
+│                                                                         │
+│  ┌─────────────┐   veth   ┌──────────────────────────┐   veth  ┌──────┐ │
+│  │ mira-host   │◄────────►│ mira-switch              │◄───────►│ ...  │ │
+│  │ rxe / siw   │          │  FRR (BGP) → kernel FIB  │         │      │ │
+│  │ rdma-core   │          │  mira-swd (AF_XDP DP):   │         │      │ │
+│  │ perftest    │          │   MMU, PFC, ETS, ECN     │         │      │ │
+│  │ UCX / MPI   │          │  mira-cli (QoS config)   │         │      │ │
+│  │ mira-rp     │          │  /metrics                │         │      │ │
+│  │ (DCQCN RP)  │          └──────────────────────────┘         └──────┘ │
+│  │ /metrics    │                                                        │
+│  └─────────────┘   ┌──────────────┐  ┌────────────┐  ┌───────────────┐  │
+│                    │ mira-ibsim   │  │ Telemetry  │  │ mira-ns3      │  │
+│                    │ ibsim+OpenSM │  │ VM+Grafana │  │ (fidelity /   │  │
+│                    └──────────────┘  └────────────┘  │  offline)     │  │
+│                                                      └───────────────┘  │
+│  Kernel: rdma_rxe (netns-aware), siw, AF_XDP, eBPF                      │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 4. Components
+
+### 4.1 `mira-host` (container image)
+
+| Item | Spec |
+|---|---|
+| Base | Ubuntu LTS, multi-arch (arm64, amd64) |
+| RDMA | rdma-core, rxe (RoCEv2) and siw (iWARP) device setup at boot from env vars |
+| Tools | perftest, rdmacm-utils, ibverbs-utils, iproute2 (`rdma`, `dcb`), OpenMPI + UCX, OSU micro-benchmarks |
+| Host QoS | DSCP marking for RoCE and CNP traffic, `dcb` PFC config (learners configure it the real way) |
+| `mira-rp` | Reaction-point agent (DCQCN). tc-ingress eBPF detects CNPs (BTH opcode); per-flow rate state; EDT pacing on egress (fq + skb timestamps). Algorithm in userspace, with standard DCQCN parameters exposed. |
+| Exporter | `/metrics`: rxe/siw counters, QP stats, retransmits, CNPs received, current RP rate per flow |
+| Traffic | `mira-traffic`: AI patterns (ring allreduce, all-to-all/MoE, incast, elephant + mice) on top of perftest, UCX and MPI |
+
+### 4.2 `mira-switch` (container image), the Tier-2 core
+
+| Subsystem | Spec |
+|---|---|
+| Control plane | FRR (BGP unnumbered or eBGP underlay, ECMP). Routes go into the kernel FIB in the switch netns. |
+| `mira-swd` data plane | Userspace AF_XDP switch on each veth port. Reads FIB and neighbours via netlink (SONiC-style control/data split). |
+| Classification | DSCP → TC map (default: RoCE DSCP 26 → TC3, CNP DSCP 48 → TC6) |
+| Queues | 8 egress queues per port; scheduler with strict priority + DWRR/ETS |
+| MMU | Shared buffer pool; per-queue dynamic threshold (alpha); per-ingress-PG accounting; headroom pool |
+| PFC | Per-PG XOFF/XON thresholds, then 802.1Qbb frame generation; per-priority pause on received frames; pause timers |
+| PFC watchdog | Storm detection, then drop or forward action (teaches deadlock and storm handling) |
+| ECN | Per-queue WRED/ECN profile (Kmin, Kmax, Pmax) marking CE |
+| ECMP | 5-tuple hash with configurable seed and fields (teaches polarisation and RoCE entropy via UDP source port) |
+| Scaling | `time_scale` / `rate_scale` profile: e.g. a 1 Gb/s link represents 400G, with buffers and thresholds scaled to match |
+| `mira-cli` | SONiC-like config schema (QoS maps, buffer profiles, PFC, ECN, watchdog); show commands modelled on real NOS output |
+| Exporter | Per port/queue: occupancy, drops, ECN marks, PFC TX/RX per priority, pause duration, watchdog events |
+
+**Decision D1 (proposed):** AF_XDP userspace data plane instead of pure tc/eBPF, because Linux qdiscs can't pause individual priorities or model ingress-PG accounting cleanly. Language: **Rust** (memory safety, performance). Alternative: C with libxdp.
+
+### 4.3 `mira-ibsim` (container image)
+
+- ibsim + umad2sim, OpenSM, infiniband-diags.
+- A fabric generator turns a `.clab.yml`-style IB topology (fat-tree, dragonfly) into an ibsim net file.
+- Labs cover: SM election and priority, LID assignment, routing engines (minhop, updn, ftree, dfsssp), partitions (P_Keys), `ibnetdiscover` and `ibroute`.
+- Clearly labelled **management-plane only**.
+
+### 4.4 `mira-ns3` (later phase)
+
+- Port the HPCC/DCQCN/PFC models to current ns-3 (CMake build).
+- **Fidelity mode:** real-time ns-3 switch bridged to veths (low rate, model-accurate MMU).
+- **Offline mode:** import the lab topology plus a traffic profile, run in batch, produce flow-completion-time, PFC and queue reports that learners compare against fast mode.
+
+### 4.5 GUI: MIRA RDMA pack for TopoViewer
+
+| Feature | Mechanism |
+|---|---|
+| Node templates | `mira-host`, `mira-switch`, `mira-ibsim`, VictoriaMetrics, Grafana |
+| Live overlay | Link colour by utilisation; badges for PFC pauses, ECN marks, drops, CNPs |
+| Dashboards | Grafana bundles: Fabric, Lossless Health, Congestion Control, Per-Flow |
+| Lab panel | Current lab step, hints, check status (via the `mira` CLI API) |
+| Delivery | Templates and annotations work today; deeper overlay features get contributed upstream (talk to maintainers before building) |
+
+### 4.6 `mira` CLI (learner entry point)
+
+`doctor`, `lab list | start | check | hint | reset | solution`, `scale set`, `report`.
+
+- `doctor` checks: kernel version, rxe netns support, siw, AF_XDP, eBPF, memory and CPU.
+- Lab checks are assertions on metrics and state, e.g. "zero drops on TC3", "PFC pauses observed on leaf1:eth3", "rate converged within ±10%".
+- Language: Go (matches the Containerlab ecosystem).
+
+---
+
+## 5. Learning curriculum
+
+| Module | Topic | Learner outcome |
+|---|---|---|
+| M0 | RDMA fundamentals | Verbs, QPs, MRs, rdma-cm; run `ib_write_bw`/`ib_send_lat` |
+| M1 | RoCEv2 on a lossy fabric | See go-back-N, retransmits and throughput collapse under drops |
+| M2 | Traffic classification | DSCP/PCP, DSCP→TC mapping, ETS bandwidth allocation |
+| M3 | PFC and lossless Ethernet | XOFF/XON, headroom sizing, pause propagation, head-of-line blocking |
+| M4 | PFC failure modes | Pause storms, PFC deadlock (cyclic buffer dependency), watchdog |
+| M5 | ECN and DCQCN | Kmin/Kmax/Pmax tuning, CNP flow, rate convergence, fairness |
+| M6 | AI fabric design | Leaf-spine vs rail-optimised, oversubscription, BGP underlay, ECMP entropy and polarisation |
+| M7 | AI traffic patterns | Allreduce, all-to-all, incast; job-completion-time impact |
+| M8 | iWARP vs RoCEv2 | Loss tolerance, behaviour differences, when each fits |
+| M9 | InfiniBand management | SM, LIDs, routing engines, partitions (simulated plane) |
+| M10 | Capstone troubleshooting | Broken-fabric scenarios with mixed faults |
+
+Each lab ships: topology, startup configs, a task sheet, automated checks, hints, a solution and a "what's real vs modelled" note.
+
+---
+
+## 6. Platform support
+
+| Platform | Approach | Status target |
+|---|---|---|
+| Linux amd64/arm64 | Native Containerlab | v0.1 |
+| macOS Apple Silicon (M-series) | Prebuilt Ubuntu arm64 VM image (UTM/Parallels/VMware) with a validated kernel, Containerlab and images preloaded | v0.1 |
+| Windows | Not supported (D4); use a Linux VM or cloud VM | Dropped |
+| Cloud | Any Linux VM with module loading (not Codespaces-style sandboxes) | v0.2 docs |
+
+**Kernel strategy:** require the netns-aware rxe. If the distro kernel lacks it, ship a **DKMS backport of rdma_rxe**; the VM image carries a pinned kernel. `mira doctor` enforces this.
+
+---
+
+## 7. Repository layout (monorepo)
+
+```text
+clab-mira-rdma/
+├── images/
+│   ├── mira-host/        # Dockerfile, init, mira-rp, exporter
+│   ├── mira-switch/      # FRR, mira-swd, mira-cli, exporter
+│   ├── mira-ibsim/
+│   └── mira-ns3/         # later
+├── swd/                  # Rust AF_XDP data plane (MMU, PFC, ETS, ECN)
+├── rp/                   # DCQCN reaction point (eBPF + agent)
+├── cli/                  # Go: mira CLI, lab engine, checks
+├── traffic/              # mira-traffic AI patterns
+├── gui/                  # TopoViewer templates, overlays, Grafana bundles
+├── labs/                 # M0–M10: topology, configs, checks, docs
+├── kernel/               # DKMS rxe backport, kernel validation
+├── vm/                   # Packer/cloud-init for macOS VM image
+├── validation/           # golden scenarios + reference results
+├── docs/                 # mkdocs-material site
+└── .github/              # CI, release, issue templates
+```
+
+---
+
+## 8. Phased delivery
+
+Estimates assume **1 engineer directing Claude Code with subagents** (D3): agents implement, a parallel subagent reviews every change, and up to about 3 workstreams run at once (e.g. P5 GUI next to P3–P4, lab content next to code). Agents don't remove these bottlenecks: maintainer review, kernel/VM debug loops that share one machine, fidelity validation, and upstream/external dependencies. **Target: v1.0, full scope (no cuts), in about 3.5–4 months including buffer.** v0.1–v0.4 are internal milestones (git tags, not announced); v1.0 is the first public release.
+
+| Phase | Scope | Duration | Exit criteria | Release |
+|---|---|---|---|---|
+| **P0 Foundations** | Kernel validation, DKMS rxe, `mira doctor`, `mira-host` image, macOS VM image | 1 wk | Two containers run `ib_write_bw` over rxe and siw on the M-series VM and on Linux | — |
+| **P1 MVP** | Lossy fabric (plain Linux router), lab engine, M0–M1 | 1–2 wks | Learner completes M0–M1 end to end with checks | **v0.1 alpha** |
+| **P2 Switch v1** | `mira-swd` forwarding + FIB sync, DSCP→TC, ETS, ECN, exporter, `mira-cli` | 2–3 wks | ECN marks observed and counted; M2 lab | v0.2 |
+| **P3 Lossless** | MMU, PFC gen/honour, headroom, watchdog, scaling profiles | 3 wks | Zero-drop under incast with PFC; deadlock reproducible; M3–M4 | v0.3 beta |
+| **P4 Congestion control** | `mira-rp` DCQCN, CNP path | 2 wks | Flows converge to fair share; M5 | v0.4 |
+| **P5 GUI + observability** | TopoViewer pack, Grafana bundles, lab panel (parallel to P3–P4) | 1–2 wks | Live pause/ECN overlay on the topology | with v0.4 |
+| **P6 Curriculum v1** | M6–M10, `mira-traffic`, `mira-ibsim` | 2–3 wks | All modules pass CI checks; docs site complete | **v1.0** |
+| **P7 Fidelity** | ns-3 port, fidelity and offline modes, comparison reports | 4–6 wks | Golden scenarios agree qualitatively between fast mode and ns-3 | v1.x |
+| **P8 MCP / AI tutor** | MCP server over the lab engine + metrics; tutor hints | TBD | Next design discussion | v2.x |
+
+---
+
+## 9. Validation strategy
+
+| Level | What |
+|---|---|
+| Unit | MMU thresholds, PFC state machine, WRED, ETS scheduler, DCQCN rate math (property-based tests) |
+| Component | `mira-swd` packet tests via veth pairs; PFC frame encode/decode; FIB sync |
+| Golden scenarios | 1) PFC-only parking-lot unfairness. 2) DCQCN convergence to fair share. 3) Incast with/without ECN. 4) PFC deadlock on a cyclic topology + watchdog recovery. 5) ECMP polarisation. 6) RoCE vs iWARP under loss. |
+| Cross-check | Fast mode vs ns-3 offline: same trends, documented tolerance |
+| Lab CI | Every lab's solution must pass its own checks on amd64 and arm64 |
+| Performance | Max sustainable scaled rate per port and per topology size on reference hardware (M-series VM, 8-core Linux) |
+
+---
+
+## 10. CI/CD and release
+
+- GitHub Actions: lint, unit tests, multi-arch image builds.
+- Lab and integration tests on **VM-based or self-hosted runners**, since they need kernel modules.
+- Images on GHCR, signed with cosign, with an SBOM per release.
+- Semantic versioning; each release pins Containerlab and kernel compatibility.
+- VM image as a release artifact for macOS users.
+- Docs: mkdocs-material, with versioned docs per release.
+
+---
+
+## 11. Licensing and governance
+
+| Part | License |
+|---|---|
+| CLI, images, labs, GUI pack, docs | Apache-2.0 |
+| eBPF programs, DKMS rxe backport | GPL-2.0 (kernel requirement) |
+| ns-3 port | GPL-2.0 (ns-3 requirement) |
+
+- Contributions under DCO; Code of Conduct; CONTRIBUTING; maintainer guide.
+- **Hosting:** GitHub org `mirastacklabs-ai` (`github.com/mirastacklabs-ai/clab-mira-rdma`).
+- **Naming check:** confirm with the Containerlab maintainers that the `clab-` prefix is fine for a community project, and check "MIRA" for trademark conflicts.
+- No vendor trademarks in product naming; vendor-neutral content.
+
+---
+
+## 12. Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| rxe netns support not in distro kernels | Blocks containers | DKMS backport; pinned-kernel VM image |
+| siw netns behaviour unverified | iWARP labs blocked | Validate in P0; fallback to VM nodes for iWARP |
+| AF_XDP on veth throughput too low | Small labs only | Scaling profiles; benchmark early in P2; tc/eBPF fallback for simple modes |
+| PFC/MMU timing fidelity in userspace | Misleading behaviour | Scaled time; golden scenarios; ns-3 cross-check; honest notes per lab |
+| rxe doesn't implement DCQCN reaction (to verify) | No closed congestion loop | `mira-rp` eBPF reaction point; later propose rxe DCQCN upstream |
+| TopoViewer has no plugin API | GUI pack limited | Templates/annotations now; upstream collaboration; fallback panel using the TopoViewer React package |
+| Apple Silicon VM friction | macOS users drop off | One-command VM image; tested on M-series |
+| Scope creep (IB data plane, GPUs) | Delays v1.0 | Non-goals enforced; roadmap parking lot |
+| Maintainer review bandwidth (solo + agents, D3) | Agents produce faster than one person can review; quality slips or work queues | Small PRs; automated gates (unit, golden scenarios, lab CI) before human review; read-only reviewer subagent on every change; good-first-issues and community labs |
+
+---
+
+## 13. Success metrics (12 months after v1.0)
+
+- Time from install to first `ib_write_bw` under 20 minutes on a MacBook.
+- At least 90% of lab solutions pass CI on both architectures.
+- Community: stars, contributors, community-submitted labs.
+- Learner completion rate per module (opt-in telemetry only, off by default).
+- At least one upstream contribution accepted (Containerlab, TopoViewer or rxe).
+
+---
+
+## 14. Decisions (decided 2026-11-29)
+
+| # | Decision | Choice |
+|---|---|---|
+| D1 | `mira-swd` language | Rust + AF_XDP |
+| D2 | Config schema style | SONiC-like (skills transfer to real AI fabrics) |
+| D3 | Team size and timeline | Solo + Claude Code subagents; full scope; v1.0 (first public release) in about 3.5–4 months; v0.x are internal milestones |
+| D4 | Windows support | Dropped; Linux and macOS (Apple Silicon VM) only |
+| D5 | Default scale profile | 1 Gb/s sim link = 400G real, with buffers scaled |
+| D6 | Telemetry stack | VictoriaMetrics + Grafana as lab nodes (PromQL-compatible, lighter on laptops) |
+| D7 | Project hosting | GitHub org `mirastacklabs-ai` |

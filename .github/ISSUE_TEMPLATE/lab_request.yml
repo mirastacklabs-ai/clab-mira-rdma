@@ -1,0 +1,36 @@
+name: Lab request
+description: Propose a new lab or scenario
+labels: [lab-request]
+body:
+  - type: input
+    id: title
+    attributes:
+      label: Lab title
+    validations:
+      required: true
+  - type: textarea
+    id: objective
+    attributes:
+      label: Learning objective
+      description: What should a learner understand or be able to troubleshoot afterwards?
+    validations:
+      required: true
+  - type: textarea
+    id: topology
+    attributes:
+      label: Topology and failure scenario
+      description: Nodes, links, traffic pattern, and the fault to diagnose (PFC storm, ECN misconfiguration, and so on).
+    validations:
+      required: true
+  - type: textarea
+    id: fidelity
+    attributes:
+      label: Real versus modelled
+      description: Which behaviours need the real RDMA stack and which can be simulated.
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and docs/plan.md for this lab
+          required: true

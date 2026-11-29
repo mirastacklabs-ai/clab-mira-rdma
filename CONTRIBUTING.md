@@ -1,0 +1,54 @@
+# Contributing
+
+Thanks for helping. The project is pre-release (phase P0); read the [engineering plan](docs/plan.md)
+before design work, and open an issue before large changes.
+
+## Containers only
+
+Install nothing on your host except Docker. Builds, tests, linters and the docs preview all run in
+pinned containers through `make`:
+
+| Target | What it does |
+|---|---|
+| `make help` | list all targets |
+| `make lint` | markdown, Dockerfile and shell linters |
+| `make go-test` / `make go-lint` / `make go-build` | Go CLI in `cli/` |
+| `make rust-test` / `make rust-lint` | Rust data plane in `swd/` |
+| `make docs-serve` / `make docs-build` | docs preview and strict build |
+
+`make clean-cache` removes the named Docker cache volumes (Go, Cargo, rustup).
+
+Override the Docker command with `make DOCKER="docker --context <name>" <target>`.
+
+## Pull requests
+
+- Keep PRs small and focused; one change per PR. Branch off `main`.
+- Tests and `make lint` must pass. Update docs and lab notes with the change.
+- Every lab ships a solution, automated checks, and a "what is real vs modelled" note. Never claim
+  fidelity the simulation does not have.
+- No vendor trademarks in names, commands or output; keep content vendor-neutral.
+
+## Sign-off (DCO)
+
+Contributions are made under the [Developer Certificate of Origin](https://developercertificate.org/).
+Sign every commit to certify you have the right to submit it:
+
+```sh
+git commit -s -m "your message"
+```
+
+This adds a `Signed-off-by: Your Name <you@example.com>` trailer using your git identity.
+
+## License headers
+
+Every source file starts with an SPDX identifier, using the comment style of the language:
+
+- Apache-2.0 (default): `// SPDX-License-Identifier: Apache-2.0`
+- GPL-2.0 for `rp/` eBPF programs, `kernel/` and the ns-3 port: `// SPDX-License-Identifier: GPL-2.0-only`
+
+See plan section 11 for the licensing split. Use `#` comments in shell, Python, YAML and Dockerfiles.
+
+## Conduct and security
+
+Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities as
+described in [SECURITY.md](SECURITY.md), not in public issues.
