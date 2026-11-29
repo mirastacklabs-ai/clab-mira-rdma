@@ -40,6 +40,32 @@ Suspected cause (not yet proven by packet capture): rxe's UDP/4791 tunnel socket
 
 ## Open
 
-- Why rxe drops data (capture on veth and in init netns).
-- Whether a kernel newer than 7.0 (or an upstream patch series) adds rxe netns support, which decides between
-  a DKMS rxe backport and per-host microVMs.
+- ~~Why rxe drops data~~: resolved. rxe hardcodes `init_net` before 7.1 (`rxe_net.c` route lookup and UDP socket).
+- ~~Whether a newer kernel adds rxe netns support~~: resolved. It landed in 7.1; see the update below.
+
+## Update: mainline 7.3.6 (same day) — rxe works
+
+Kernel `7.3.6-070306-generic` from kernel.ubuntu.com/mainline (arm64 build status 0). It contains the upstream
+rxe netns commits. It does **not** contain fix `4af07308d822` (KASAN use-after-free in the IPv6 route lookup
+when `rdma link del` races with traffic), which lands in 7.4.
+
+| Test (shared netns, user bridge) | Result |
+|---|---|
+| rxe `ib_write_bw -R` / `-x 1` (IPv4 RoCEv2 GID = index 1) | 542 / 543 MB/s |
+| rxe `ib_send_lat -R`, 2 B | 7.37 us avg, 2.71 us min, 12.5 us p99 |
+| rxe `rping` | OK |
+| rxe, two pairs at once (a->c, b->c) | 356 + 354 MB/s |
+| siw regression `ib_write_bw -R` | 1076 MB/s |
+| 5 create/traffic/delete cycles plus ungraceful `docker rm -f` mid-traffic | clean: no devices, no 4791 sockets, no WARN/BUG/KASAN in dmesg |
+| `exclusive` netns mode | still no: the device lands in init netns |
+
+- Each container netns gets its own `0.0.0.0:4791` / `[::]:4791` socket, and init netns has none.
+- rxe devices are removed automatically when their netns is destroyed.
+- Doctor probe: after `modprobe rdma_rxe`, the symbols `rxe_ns_init` and `rxe_ns_pernet_sk4` are in `/proc/kallsyms`.
+- **Install gotcha:** the mainline image deb's postinst trigger fails (`run-parts: missing operand`), leaving the
+  package half-configured. initrd and the GRUB entry are written anyway, and 7.3.6 boots as GRUB entry 0.
+  Download 326 MB in about 4.5 min, restart about 30 s.
+- Not tested: IPv6 RoCE, multi-homed routing, the 4af07308d822 race.
+
+**Decision:** pin the mira VM to mainline **7.3.6** now, IPv4 RoCE only. Move to **7.4.y stable** when it ships
+(it carries 4af07308d822). Linux hosts need >= 7.1 for rxe labs.
