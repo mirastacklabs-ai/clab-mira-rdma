@@ -38,6 +38,9 @@ one multi-arch manifest. Pull requests only build. Images are published to both 
 - `ghcr.io/mirastacklabs-ai/mira-host`
 - `docker.io/mirastack/mira-host` (skipped with a warning if the Docker Hub secrets are unset)
 
+Build jobs push to GHCR only. After the GHCR manifest is created and signed, the merge job copies it to
+Docker Hub and signs that too. If the Docker Hub step fails, GHCR stays published and the run fails last.
+
 | Trigger | Tags |
 |---|---|
 | push to `main` | `edge`, `sha-<short>` |
