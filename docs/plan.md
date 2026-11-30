@@ -306,3 +306,8 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 | D11 | amd64 emulation | QEMU and `lima-additional-guestagents` installed on the Mac via Homebrew for Colima's x86_64 VM: the only approved exceptions to "install nothing on the host" (2026-11-30) |
 | D12 | Missing lab VM | `smoke-all` skips an arch whose Colima profile doesn't exist, with a loud WARN; it fails only on real test failures |
 | D13 | Diagram tooling | PlatformCosmo (`pcosmo`) diagrams in `docs/diagrams/`. `node`, `ffmpeg`, `poppler` and `mupdf-tools` installed on the Mac via Homebrew as approved host exceptions (2026-11-30) |
+| D14 | Image publishing | CI builds `mira-host` on PRs (no push); pushes to `main` publish `:edge` + `:sha-<short>`; `vX.Y.Z` tags publish versioned images (2026-11-30) |
+| D15 | Image signing | cosign keyless (GitHub OIDC / Sigstore) signature, plus SBOM and provenance attestations |
+| D16 | Multi-arch build | Native runners (`ubuntu-24.04` amd64, `ubuntu-24.04-arm` arm64), merged into one multi-arch manifest |
+| D17 | Kernel 7.4 | Stay on 7.3.6 (IPv4 RoCE) until the first 7.4.y stable, then bump via `mira-vm.sh` + `smoke-all` |
+| D18 | Registries | Publish to both `ghcr.io/mirastacklabs-ai/mira-host` and `docker.io/mirastack/mira-host` (same tags and signatures); Docker Hub uses repo secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` and is skipped if they're absent |
