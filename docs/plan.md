@@ -205,7 +205,7 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 
 | Phase | Scope | Duration | Exit criteria | Release |
 |---|---|---|---|---|
-| **P0 Foundations** | Kernel validation, `mira doctor`, `mira-host` image, macOS Colima VM setup, Linux validation | 1 wk | Two containers run `ib_write_bw` over rxe and siw on the M-series VM and on Linux | — |
+| **P0 Foundations** | Kernel validation, `mira doctor`, `mira-host` image, macOS Colima VM setup, Linux validation | 1 wk | Two containers run `ib_write_bw` over rxe and siw on Linux arm64 and amd64 kernels (the Mac's `mira` and `mira-amd64` VMs, D8) | — |
 | **P1 MVP** | Lossy fabric (plain Linux router), lab engine, M0–M1 | 1–2 wks | Learner completes M0–M1 end to end with checks | **v0.1 alpha** |
 | **P2 Switch v1** | `mira-swd` forwarding + FIB sync, DSCP→TC, ETS, ECN, exporter, `mira-cli` | 2–3 wks | ECN marks observed and counted; M2 lab | v0.2 |
 | **P3 Lossless** | MMU, PFC gen/honour, headroom, watchdog, scaling profiles | 3 wks | Zero-drop under incast with PFC; deadlock reproducible; M3–M4 | v0.3 beta |
@@ -233,7 +233,7 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 ## 10. CI/CD and release
 
 - GitHub Actions: lint, unit tests, multi-arch image builds.
-- Lab and integration tests on **VM-based or self-hosted runners**, since they need kernel modules.
+- Lab and integration tests run **locally on the Mac** (`make smoke-all` on the arm64 and amd64 VMs, via a pre-push hook; D8, D10), since they need kernel >= 7.1 modules that hosted runners lack.
 - Images on GHCR, signed with cosign, with an SBOM per release.
 - Semantic versioning; each release pins Containerlab and kernel compatibility.
 - macOS: `vm/colima/mira-vm.sh` with pinned, checksum-verified kernel debs. No VM image artifact.
@@ -295,3 +295,8 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 | D5 | Default scale profile | 1 Gb/s sim link = 400G real, with buffers scaled |
 | D6 | Telemetry stack | VictoriaMetrics + Grafana as lab nodes (PromQL-compatible, lighter on laptops) |
 | D7 | Project hosting | GitHub org `mirastacklabs-ai` |
+| D8 | Linux lab validation | Local on the Mac, not CI: GitHub-hosted runner kernels are < 7.1. arm64 uses the `mira` VM; amd64 uses an emulated x86_64 Colima VM, `mira-amd64` (QEMU) (decided 2026-11-30) |
+| D9 | Lab host kernel | Same pinned mainline (7.3.6) on both arches; users' Linux hosts need >= 7.1 (`mira doctor`) |
+| D10 | Lab-test cadence | `make smoke-all` on both VMs, run by a git pre-push hook when `images/`, `labs/`, `vm/` or `cli/` change; CI runs lint and unit tests only |
+| D11 | amd64 emulation | QEMU and `lima-additional-guestagents` installed on the Mac via Homebrew for Colima's x86_64 VM: the only approved exceptions to "install nothing on the host" (2026-11-30) |
+| D12 | Missing lab VM | `smoke-all` skips an arch whose Colima profile doesn't exist, with a loud WARN; it fails only on real test failures |

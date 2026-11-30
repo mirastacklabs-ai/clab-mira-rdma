@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Run `make smoke-all` before pushing changes under images/, labs/, vm/, cli/, Makefile or .githooks/
+# (markdown-only changes are ignored). Enable with `make hooks`. Bypass with `git push --no-verify`.
+set -uo pipefail
+
+pattern='^(images|labs|vm|cli|\.githooks)/|^Makefile$'
+head_sha=$(git rev-parse HEAD 2>/dev/null || true)
+run=0
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  [ -n "${local_sha:-}" ] || continue
+  # Branch deletion (all-zero local sha): nothing to test.
+  [[ "$local_sha" =~ ^0+$ ]] && continue
+  if [ "$local_sha" != "$head_sha" ]; then
+    echo "pre-push: WARN: pushing $local_sha, not HEAD; smoke-all tests HEAD, so this push is not checked" >&2
+    continue
+  fi
+  if [[ "$remote_sha" =~ ^0+$ ]]; then
+    base=$(git merge-base origin/main "$local_sha" 2>/dev/null) || base=""
+    [ -n "$base" ] || { run=1; continue; }  # no common base: be safe, test
+  else
+    base="$remote_sha"
+    git cat-file -e "$base^{commit}" 2>/dev/null || { run=1; continue; }
+  fi
+  changed=$(git diff --name-only "$base" "$local_sha")
+  filtered=$(grep -v '\.md$' <<<"$changed" || true)
+  if grep -qE "$pattern" <<<"$filtered"; then run=1; fi
+done
+
+if [ "$run" -eq 0 ]; then
+  echo "pre-push: no lab-affecting changes; skipping smoke-all"
+  exit 0
+fi
+
+if [ -n "$(git status --porcelain -- images labs vm cli Makefile .githooks 2>/dev/null)" ]; then
+  echo "pre-push: WARN: uncommitted changes in lab paths; smoke-all tests the working tree, not the pushed commit" >&2
+fi
+
+echo "pre-push: lab-affecting changes; running make smoke-all"
+if ! make smoke-all; then
+  echo "pre-push: smoke-all failed; push blocked. Bypass with: git push --no-verify" >&2
+  exit 1
+fi

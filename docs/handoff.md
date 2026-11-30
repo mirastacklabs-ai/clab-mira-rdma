@@ -8,7 +8,8 @@ Last updated 2026-11-30. Start here when resuming.
 - **P0 on macOS: done.** `make smoke-p0` runs two `mira-host` containers under Containerlab in the Colima `mira` VM:
   - rxe: about 1.3 GB/s, about 3–7 us
   - siw: about 3.2 GB/s, about 2.6–4.5 us
-- **P0 on Linux: open.** This is the last P0 exit criterion.
+- **P0 on Linux: done (2026-11-30).** `make smoke-all` passes on Linux arm64 (`mira`, native) and amd64
+  (`mira-amd64`, QEMU-emulated) kernels, both pinned to 7.3.6 (plan D8–D12). **P0 is complete.**
 
 ## What exists
 
@@ -19,30 +20,27 @@ Last updated 2026-11-30. Start here when resuming.
 | macOS lab VM | `vm/colima/mira-vm.sh` | `up` (idempotent, also repairs), `status`, `down`, `ssh`. Pinned mainline 7.3.6, SHA-256 verified |
 | Host image | `images/mira-host/` | rxe/siw device per node (`<type>-<hostname>`), mknod, waits for netdev |
 | Smoke lab | `labs/p0-smoke/` | `make smoke-p0`: deploy, then `ib_write_bw` + `ib_send_lat` over rxe and siw, then destroy |
+| Both-arch gate | `make smoke-all`, `.githooks/pre-push` | Runs the smoke lab on every existing lab VM; the hook (`make hooks`) runs it on lab-affecting pushes |
 | CLI | `cli/` | `mira doctor` (kernel, modules, rxe netns, AF_XDP, eBPF, tools, resources), `mira version` |
 | Tooling | `Makefile`, `.github/` | Everything runs in containers. CI: amd64 + arm64, darwin vet/build |
 
 ## Next, in order
 
-1. **Linux validation (P0 exit).** GitHub-hosted runners have kernels below 7.1, so rxe can't run there. Choose one:
-   - a self-hosted runner with a >= 7.1 kernel;
-   - a nested VM in CI with the pinned kernel;
-   - siw-only on hosted runners plus rxe on self-hosted.
-
-   Then run `make smoke-p0` on Linux amd64 and arm64.
-2. **Follow-ups found in P0:**
+1. **Follow-ups found in P0:**
    - **Device names.** `mira-host-init` should include the lab name in device names, so two labs with the same node names can run at once. Use containerlab's `CLAB_LABEL_*` env vars.
    - **Kernel pin.** Bump to 7.4.y stable when it ships (fix 4af07308d822; enables IPv6 RoCE).
+   - **GRUB rollback (review Q12).** Boot a new kernel once with `grub-reboot`, and make it the default only after
+     `uname -r` matches. That gives rollback if a future pin fails to boot.
    - **CI image build.** Add `image-mira-host` to CI (multi-arch buildx), and publish to GHCR with cosign later (plan §10).
-3. **P1 MVP:** lossy fabric (plain Linux router), lab engine (`mira lab ...`), modules M0–M1.
+2. **P1 MVP:** lossy fabric (plain Linux router), lab engine (`mira lab ...`), modules M0–M1.
 
 ## Environment (verify on resume)
 
 ```sh
 docker context show                      # expect: colima
-colima list                              # default (untouched) + mira (8 CPU/16 GiB/60 GiB)
+colima list                              # default (untouched), mira (arm64), mira-amd64 (x86_64, QEMU)
 vm/colima/mira-vm.sh status              # expect kernel 7.3.6, modules loaded, pin OK
-make DOCKER="docker --context colima-mira" image-mira-host && make smoke-p0   # expect PASS
+make smoke-all                           # both arches; expect aarch64 PASS, x86_64 PASS (~5 min)
 ```
 
 ## Working rules

@@ -63,10 +63,15 @@ when `rdma link del` races with traffic), which lands in 7.4.
 - rxe devices are removed automatically when their netns is destroyed.
 - Doctor probe: after `modprobe rdma_rxe`, the symbols `rxe_ns_init` and `rxe_ns_pernet_sk4` are in `/proc/kallsyms`.
 - **Install gotchas** (found on a fresh VM, fixed in `vm/colima/mira-vm.sh`):
-  - **The image postinst fails, and it is not harmless.** The mainline image postinst calls
-    `run-parts` with two directories, which Ubuntu 24.04's `run-parts` rejects (`missing operand`). The package
-    stays half-configured (`iF`), apt fails on every later run (including Lima's boot-time cloud-init), and the
-    kernel hooks never run. Fix: patch that call to `/etc/kernel/postinst.d` only, then `dpkg --configure -a`.
+  - **Mainline maintainer scripts call `run-parts` with two directories.** This happens in all four scripts
+    (preinst, postinst, prerm, postrm), and Ubuntu 24.04's `run-parts` accepts one (`missing operand`).
+    - On arm64 the postinst failed. The package stayed half-configured (`iF`), apt failed on every later run
+      (including Lima's boot-time cloud-init), and the kernel hooks never ran.
+    - On amd64 the preinst failed, so nothing unpacked (`iHR`).
+    - Removing or upgrading the kernel would fail too.
+    - Fix: `mira-vm.sh` installs a `run-parts` shim in `/usr/local/sbin` (first on dpkg's PATH) that runs
+      `/usr/bin/run-parts` once per directory. Then it reinstalls or configures the packages.
+    - An earlier fix that patched only the postinst covered arm64 alone.
   - **`linux-modules` depends on `wireless-regdb`.** That package is absent on a fresh Colima image, so plain
     `dpkg -i` leaves modules unconfigured with no `modules.dep`. The kernel then boots unable to load any module:
     no docker, no virtiofs home mount. Fix: install the debs with `apt-get install -f ./…deb`, and refuse to reboot
@@ -81,3 +86,25 @@ when `rdma link del` races with traffic), which lands in 7.4.
 
 **Decision:** pin the mira VM to mainline **7.3.6** now, IPv4 RoCE only. Move to **7.4.y stable** when it ships
 (it carries 4af07308d822). Linux hosts need >= 7.1 for rxe labs.
+
+## Update: Linux amd64 (emulated) and both-arch smoke (2026-11-30)
+
+`mira-amd64` is a Colima x86_64 VM under QEMU. It needs Homebrew `qemu` and `lima-additional-guestagents` on the
+Mac (plan D11). It runs the same pinned mainline 7.3.6 (amd64 build).
+
+- **Boot:** no initrd (`root=PARTUUID`, `console=ttyS0`). VIRTIO_BLK, VIRTIO_PCI and EXT4_FS are `=y`.
+- **Install:** `up` takes 120 s after the download. A re-run is a 2.4 s no-op. A restart takes 61 s, after
+  which the modules auto-load and systemd reports `running`.
+- **Colima quirk:** if a profile's first creation fails (e.g. a missing guest agent), the next `start` fails
+  with "cannot restart, VM not previously started". Delete that never-started profile and recreate it.
+
+`make smoke-all` (274 s, exit 0):
+
+| Arch | rxe write BW | rxe send lat | siw write BW | siw send lat |
+|---|---|---|---|---|
+| aarch64 (`mira`, native) | 1433 MB/s | 6.4 us | 3973 MB/s | 2.4 us |
+| x86_64 (`mira-amd64`, QEMU) | 67 MB/s | 48 us | 79 MB/s | 28 us |
+
+The x86_64 numbers measure emulation, not amd64 hardware: they prove function only.
+
+**P0 exit criterion met:** two containers run `ib_write_bw` over rxe and siw on Linux arm64 and amd64 kernels.

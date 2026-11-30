@@ -13,6 +13,11 @@ fabric design and troubleshooting for AI workloads. Real Linux RDMA stack on hos
   (no stray waiters/containers, no duplicate jobs), in scope (no over-engineering past its brief).
   Redirect it (SendMessage) or stop it when it isn't. Never leave one unchecked.
 - Escalation: if Sonnet fails to fix the same bug twice, Opus takes over and fixes it.
+- Preflight prerequisites before dispatch, and ask all at once. Never watch blind: waiters exit on failure
+  markers (`FAIL|ERROR|level=fatal|exit [1-9]`) or job death. Infra jobs: check every 5 min. Blocked
+  subagents report at once and stop.
+- Open questions: ask with the question tool (AskUserQuestion), 2–4 options each, recommended option first and
+  labelled "(Recommended)", one-line trade-off per option; batch up to 4. Record answers in plan §14.
 
 ## Decisions (see plan §14)
 
@@ -33,6 +38,7 @@ fabric design and troubleshooting for AI workloads. Real Linux RDMA stack on hos
 ## Containers only: install nothing on the host
 
 Every build, test, lint and doc preview runs in a container on Colima's Docker runtime (aarch64).
+Approved host exceptions (plan D11): `qemu` and `lima-additional-guestagents` via Homebrew, for the emulated x86_64 lab VM.
 Pin exact image tags once `rust-toolchain.toml` / `go.mod` exist; `rust:1` / `golang:1` until then.
 
 ```sh

@@ -20,6 +20,12 @@ pinned containers through `make`:
 
 Override the Docker command with `make DOCKER="docker --context <name>" <target>`.
 
+## Git hooks
+
+`make hooks` enables the repo hooks (`git config core.hooksPath .githooks`). The `pre-push` hook runs
+`make smoke-all` (the lab smoke test on the arm64 and emulated amd64 Colima VMs) when a push changes
+`images/`, `labs/`, `vm/` or `cli/`, and blocks the push if it fails. Skip it with `git push --no-verify`.
+
 ## Pull requests
 
 - Keep PRs small and focused; one change per PR. Branch off `main`.

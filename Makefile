@@ -82,10 +82,37 @@ _need-cli:
 
 MIRA_HOST_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-host:dev
 
-.PHONY: image-mira-host smoke-p0
+.PHONY: image-mira-host smoke-p0 smoke-all hooks
 
 image-mira-host: ## Build the mira-host image for the local arch (use DOCKER="docker --context colima-mira")
 	$(DOCKER) build -t $(MIRA_HOST_IMAGE) images/mira-host
 
 smoke-p0: ## Run the P0 smoke lab (rxe and siw) in the mira VM
 	labs/p0-smoke/smoke.sh
+
+SMOKE_ARCHES ?= aarch64 x86_64
+
+smoke-all: ## Build mira-host and run the P0 smoke lab in each existing lab VM (SMOKE_ARCHES="aarch64 x86_64", SMOKE_ALLOW_EMPTY=1)
+	@command -v colima >/dev/null || { echo "smoke-all: colima not found on PATH"; exit 1; }; \
+	rc=0; ran=0; summary=""; \
+	for a in $(SMOKE_ARCHES); do \
+	  case $$a in aarch64) p=mira;; x86_64) p=mira-amd64;; *) echo "unknown arch $$a"; exit 2;; esac; \
+	  st=$$(colima list 2>/dev/null | awk -v p="$$p" '$$1==p{print $$2}'); \
+	  if [ -z "$$st" ]; then \
+	    echo "WARN: $$a VM '$$p' not found; skipping (create it with MIRA_ARCH=$$a vm/colima/mira-vm.sh up)"; \
+	    summary="$$summary$$a: SKIPPED (VM '$$p' not found)\n"; continue; fi; \
+	  [ "$$st" = Running ] || echo "INFO: starting $$p ($$st); it stays running afterwards"; \
+	  echo "=== smoke-all: $$a (profile $$p) ==="; ran=$$((ran + 1)); \
+	  if env -u MIRA_PROFILE MIRA_ARCH=$$a vm/colima/mira-vm.sh up \
+	     && docker --context colima-$$p build -t $(MIRA_HOST_IMAGE) images/mira-host \
+	     && env -u MIRA_PROFILE DOCKER="docker --context colima-$$p" labs/p0-smoke/smoke.sh; \
+	  then summary="$$summary$$a: PASS\n"; else summary="$$summary$$a: FAIL\n"; rc=1; fi; \
+	done; \
+	echo; echo "=== smoke-all summary ==="; printf "$$summary"; \
+	if [ "$$ran" -eq 0 ]; then \
+	  if [ "$${SMOKE_ALLOW_EMPTY:-}" = 1 ]; then echo "WARN: no lab VM ran (SMOKE_ALLOW_EMPTY=1): nothing was tested"; \
+	  else echo "ERROR: no lab VM ran: nothing was tested (set SMOKE_ALLOW_EMPTY=1 to allow)"; rc=1; fi; fi; \
+	exit $$rc
+
+hooks: ## Enable the repo git hooks (.githooks/pre-push runs smoke-all on lab-affecting pushes)
+	git config core.hooksPath .githooks

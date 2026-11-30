@@ -17,6 +17,8 @@ make smoke-p0                                                # deploy, test rxe 
 MODES=rxe make smoke-p0                                      # one transport only
 ```
 
+`make smoke-all` builds the image and runs this lab in both the arm64 (`mira`) and emulated amd64 (`mira-amd64`) VMs.
+
 `smoke.sh` deploys with containerlab `0.83.0` in a container, waits for the devices, prints a
 PASS/FAIL summary with bandwidth and latency, and always destroys the lab. The topology reads
 `MIRA_RDMA` (default `rxe`), so it can also be deployed by hand with `MIRA_RDMA=siw`.
