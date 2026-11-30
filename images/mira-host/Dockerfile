@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # mira-host: Linux RDMA host (soft-RoCE rxe / soft-iWARP siw) for clab-mira-rdma labs.
 
-# ubuntu:24.04 (multi-arch index digest)
+# ubuntu:26.04 (multi-arch index digest)
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 
 LABEL org.opencontainers.image.source="https://github.com/mirastacklabs-ai/clab-mira-rdma" \

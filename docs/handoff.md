@@ -31,8 +31,7 @@ Last updated 2026-11-30 (paused: user travelling). Start here when resuming.
    - Versions: rdma-core 61.0, perftest 25.01, UCX 1.20, Open MPI 5.0.10.
    - The build used reachable mirrors (`ports.ubuntu.com` for arm64, `mirror.us.leaseweb.net` for amd64), because
      this network couldn't reach `archive.ubuntu.com` or `security.ubuntu.com`.
-   - **Still to do:** fix the stale `# ubuntu:24.04` comment above `FROM` in `images/mira-host/Dockerfile`.
-     This touches `images/`, so the pre-push hook runs `smoke-all`, which needs `archive.ubuntu.com` to be reachable.
+   - The stale Dockerfile comment is fixed. That push re-ran `smoke-all` against the official Ubuntu archive.
 1. **Follow-ups found in P0:**
    - **Device names.** `mira-host-init` should include the lab name in device names, so two labs with the same node names can run at once. Use containerlab's `CLAB_LABEL_*` env vars.
    - **Kernel pin.** Bump to 7.4.y stable when it ships (fix 4af07308d822; enables IPv6 RoCE).
