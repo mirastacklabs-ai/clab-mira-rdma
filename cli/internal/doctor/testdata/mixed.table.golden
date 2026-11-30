@@ -2,7 +2,7 @@ PASS  os                      linux
 PASS  kernel.version          6.8.0-45-generic
 WARN  kernel.module.rdma_rxe  available but not loaded
 FAIL  kernel.module.siw       not found for kernel 6.8.0-45-generic
-PASS  kernel.rxe_netns        kernel exports rxe_ns_init
+PASS  kernel.rxe_netns        rxe is netns-aware
 PASS  kernel.af_xdp           socket(AF_XDP) succeeded
 PASS  kernel.ebpf             BPF_SYSCALL and XDP_SOCKETS enabled; bpffs present
 PASS  tool.docker             /usr/bin/docker

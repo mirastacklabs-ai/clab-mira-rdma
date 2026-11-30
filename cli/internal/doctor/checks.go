@@ -23,9 +23,16 @@ const (
 	MinKernelMinor = 8
 )
 
+// rxeNetnsMinKernel is the first kernel (major, minor) with network-namespace-aware rxe.
+// On 6.8 and 7.0 rxe creates a device but passes no data between containers.
+const (
+	rxeNetnsMinMajor = 7
+	rxeNetnsMinMinor = 1
+)
+
 // rxeNetnsSymbols lists kallsyms symbols whose presence indicates a
-// network-namespace-aware rxe. TODO(p0): confirm symbol from experiment.
-var rxeNetnsSymbols = []string{"rxe_ns_init", "rxe_net_ns"}
+// network-namespace-aware rxe. They are only visible once rdma_rxe is loaded.
+var rxeNetnsSymbols = []string{"rxe_ns_init", "rxe_ns_pernet_sk4"}
 
 const (
 	containerlabFix = "docker run --rm -it --privileged --network host --pid host " +
@@ -93,13 +100,14 @@ func moduleCheck(name string) func(probe.Probe) Result {
 		if err != nil {
 			return Result{Status: Fail, Detail: "uname failed: " + err.Error()}
 		}
-		for _, f := range []string{"modules.dep", "modules.builtin"} {
-			if listsModule(fsys, path.Join("lib/modules", rel, f), name) {
-				return Result{
-					Status: Warn,
-					Detail: "available but not loaded",
-					Fix:    "sudo modprobe " + name,
-				}
+		if listsModule(fsys, path.Join("lib/modules", rel, "modules.builtin"), name) {
+			return Result{Status: Pass, Detail: "built-in"}
+		}
+		if listsModule(fsys, path.Join("lib/modules", rel, "modules.dep"), name) {
+			return Result{
+				Status: Warn,
+				Detail: "available but not loaded",
+				Fix:    "sudo modprobe " + name,
 			}
 		}
 		return Result{
@@ -130,29 +138,41 @@ func listsModule(fsys fs.FS, file, name string) bool {
 }
 
 func checkRxeNetns(p probe.Probe) Result {
-	unverified := Result{
-		Status: Warn,
-		Detail: "unverified: netns-aware rxe not confirmed on this kernel",
-		Fix:    "labs need rxe per network namespace; use the mira VM image (pinned kernel) if labs fail to start",
-	}
-	data, err := fs.ReadFile(p.FS(), "proc/kallsyms")
-	if err != nil {
-		return unverified
-	}
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
-	for sc.Scan() {
-		fields := strings.Fields(sc.Text())
-		if len(fields) < 3 {
-			continue
-		}
-		for _, sym := range rxeNetnsSymbols {
-			if fields[2] == sym {
-				return Result{Status: Pass, Detail: "kernel exports " + sym}
+	if data, err := fs.ReadFile(p.FS(), "proc/kallsyms"); err == nil {
+		sc := bufio.NewScanner(bytes.NewReader(data))
+		sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
+		for sc.Scan() {
+			fields := strings.Fields(sc.Text())
+			if len(fields) < 3 {
+				continue
+			}
+			for _, sym := range rxeNetnsSymbols {
+				if fields[2] == sym {
+					return Result{Status: Pass, Detail: "rxe is netns-aware"}
+				}
 			}
 		}
 	}
-	return unverified
+	if rel, err := p.KernelRelease(); err == nil {
+		if major, minor, err := parseRelease(rel); err == nil &&
+			(major < rxeNetnsMinMajor || (major == rxeNetnsMinMajor && minor < rxeNetnsMinMinor)) {
+			return Result{
+				Status: Warn,
+				Detail: fmt.Sprintf("kernel < %d.%d: rxe can't pass traffic between containers; siw labs only",
+					rxeNetnsMinMajor, rxeNetnsMinMinor),
+				Fix: fmt.Sprintf("use the mira VM kernel (vm/colima) or a Linux kernel >= %d.%d",
+					rxeNetnsMinMajor, rxeNetnsMinMinor),
+			}
+		}
+	}
+	if !exists(p.FS(), "sys/module/rdma_rxe") {
+		return Result{Status: Warn, Detail: "load rdma_rxe to verify", Fix: "sudo modprobe rdma_rxe"}
+	}
+	return Result{
+		Status: Warn,
+		Detail: "unverified",
+		Fix:    "netns-aware rxe symbols not found in /proc/kallsyms; if labs fail to start, use the mira VM kernel",
+	}
 }
 
 func checkAFXDP(p probe.Probe) Result {
@@ -183,7 +203,7 @@ func checkEBPF(p probe.Probe) Result {
 	if err != nil {
 		return Result{
 			Status: Warn,
-			Detail: "kernel config not found (/proc/config.gz, /boot/config-*); could not verify",
+			Detail: "kernel config not found (/proc/config.gz, /boot/config-*); could not verify: " + err.Error(),
 			Fix:    "load the configs module (`sudo modprobe configs`) or install your kernel's config file",
 		}
 	}
@@ -211,10 +231,13 @@ func checkEBPF(p probe.Probe) Result {
 }
 
 // readKernelConfig returns the set of options configured =y and the file it came from.
+// If /proc/config.gz exists but is unreadable, falls back to /boot/config-<release>; when
+// that also fails the returned error includes the gzip error.
 func readKernelConfig(p probe.Probe) (map[string]bool, string, error) {
 	fsys := p.FS()
 	var raw []byte
 	var src string
+	var gzErr error
 	if f, err := fsys.Open("proc/config.gz"); err == nil {
 		defer func() { _ = f.Close() }()
 		zr, err := gzip.NewReader(f)
@@ -225,16 +248,17 @@ func readKernelConfig(p probe.Probe) (map[string]bool, string, error) {
 			src = "/proc/config.gz"
 		} else {
 			raw = nil
+			gzErr = fmt.Errorf("/proc/config.gz: %w", err)
 		}
 	}
 	if src == "" {
 		rel, err := p.KernelRelease()
 		if err != nil {
-			return nil, "", err
+			return nil, "", joinErr(gzErr, fmt.Errorf("uname: %w", err))
 		}
 		src = "/boot/config-" + rel
 		if raw, err = fs.ReadFile(fsys, "boot/config-"+rel); err != nil {
-			return nil, "", err
+			return nil, "", joinErr(gzErr, err)
 		}
 	}
 	cfg := map[string]bool{}
@@ -244,6 +268,13 @@ func readKernelConfig(p probe.Probe) (map[string]bool, string, error) {
 		}
 	}
 	return cfg, src, nil
+}
+
+func joinErr(a, b error) error {
+	if a == nil {
+		return b
+	}
+	return fmt.Errorf("%v; %w", a, b)
 }
 
 func toolCheck(bin string, required bool, fix string) func(probe.Probe) Result {
@@ -259,6 +290,8 @@ func toolCheck(bin string, required bool, fix string) func(probe.Probe) Result {
 	}
 }
 
+// checkMemory reads system RAM (sysinfo) and ignores cgroup limits, so inside a
+// memory-limited container it reports the host or VM total.
 func checkMemory(p probe.Probe) Result {
 	b, err := p.MemTotalBytes()
 	if err != nil {
@@ -266,10 +299,12 @@ func checkMemory(p probe.Probe) Result {
 	}
 	g := float64(b) / gib
 	detail := fmt.Sprintf("%.1f GiB", g)
+	// MemTotal is a few percent below the configured VM size (kernel reservations: a 16 GiB
+	// Colima VM reports about 15.6 GiB), so the thresholds allow about 6% slack.
 	switch {
-	case b < 8*gib:
+	case b < 15*gib/2: // 7.5 GiB, i.e. an 8 GiB machine
 		return Result{Status: Fail, Detail: detail + " (need >= 8 GiB)", Fix: "give the machine/VM at least 8 GiB RAM (16 GiB recommended)"}
-	case b < 16*gib:
+	case b < 15*gib: // i.e. a 16 GiB machine
 		return Result{Status: Warn, Detail: detail + " (16 GiB recommended)", Fix: "larger labs may run out of memory; 16 GiB or more is recommended"}
 	}
 	return Result{Status: Pass, Detail: detail}

@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# mira-host-init: create a soft-RDMA device (rxe or siw) on a netdev, then exec the command.
+#   MIRA_RDMA          rxe|siw|none (default rxe)
+#   MIRA_RDMA_NETDEV   netdev to attach to (default eth1)
+#   MIRA_NETDEV_TIMEOUT  seconds to wait for the netdev (default 60)
+set -euo pipefail
+
+log() { echo "mira-host-init: $*"; }
+die() { echo "mira-host-init: ERROR: $*" >&2; exit 1; }
+
+MIRA_RDMA="${MIRA_RDMA:-rxe}"
+NETDEV="${MIRA_RDMA_NETDEV:-eth1}"
+TIMEOUT="${MIRA_NETDEV_TIMEOUT:-60}"
+
+case "$MIRA_RDMA" in
+  none) log "MIRA_RDMA=none, skipping RDMA setup"; exec "$@" ;;
+  rxe|siw) ;;
+  *) die "MIRA_RDMA must be rxe, siw or none (got '$MIRA_RDMA')" ;;
+esac
+
+[[ "$TIMEOUT" =~ ^[0-9]+$ ]] || die "MIRA_NETDEV_TIMEOUT must be an integer (got '$TIMEOUT')"
+
+mod="rdma_${MIRA_RDMA}"
+[[ "$MIRA_RDMA" == siw ]] && mod=siw
+if [[ ! -d "/sys/module/$mod" ]]; then
+  die "kernel module '$mod' is not loaded on the host. Run 'vm/colima/mira-vm.sh up' or 'mira doctor' for the fix."
+fi
+log "kernel module $mod present"
+
+# Containerlab attaches data links after the container starts.
+for ((i = 0; i < TIMEOUT; i++)); do
+  [[ -e "/sys/class/net/$NETDEV" ]] && break
+  sleep 1
+done
+[[ -e "/sys/class/net/$NETDEV" ]] || die "netdev '$NETDEV' did not appear within ${TIMEOUT}s (is the link wired in the topology?)"
+log "netdev $NETDEV present"
+
+# RDMA devices are shared across netns, so the name must be globally unique. IB name max is 63 chars.
+name="${MIRA_RDMA}-$(hostname)"
+name="${name//[^A-Za-z0-9_-]/-}"
+name="${name:0:63}"
+
+if err=$(rdma link add "$name" type "$MIRA_RDMA" netdev "$NETDEV" 2>&1); then
+  log "created $MIRA_RDMA device $name on $NETDEV"
+else
+  if [[ "$err" == *"Too many open files in system"* ]]; then
+    die "device name '$name' already exists (RDMA devices are shared across containers; hostnames must be unique). Raw error: $err"
+  fi
+  die "rdma link add $name failed: $err"
+fi
+
+# Privileged containers snapshot /dev at start: create the device nodes by hand.
+mkdir -p /dev/infiniband
+for d in /sys/class/infiniband_verbs/uverbs*; do
+  [[ -e "$d/dev" ]] || continue
+  node="/dev/infiniband/$(basename "$d")"
+  [[ -e "$node" ]] || mknod "$node" c "$(cut -d: -f1 "$d/dev")" "$(cut -d: -f2 "$d/dev")"
+done
+log "uverbs device nodes ready"
+if [[ -e /sys/class/misc/rdma_cm/dev && ! -e /dev/infiniband/rdma_cm ]]; then
+  mknod /dev/infiniband/rdma_cm c "$(cut -d: -f1 /sys/class/misc/rdma_cm/dev)" "$(cut -d: -f2 /sys/class/misc/rdma_cm/dev)"
+fi
+if [[ -e /dev/infiniband/rdma_cm ]]; then
+  log "rdma_cm device node ready"
+else
+  log "WARNING: rdma_cm not available (load rdma_ucm on the host)"
+fi
+
+log "starting: $*"
+exec "$@"

@@ -1,0 +1,30 @@
+# P0 smoke lab
+
+Two `mira-host` containers (`h1`, `h2`) joined by one link. The lab runs `ib_write_bw` and
+`ib_send_lat` between them over soft-RoCE (rxe) and then soft-iWARP (siw).
+
+## What it proves
+
+This is the P0 exit criterion on the Mac: two containers run `ib_write_bw` over rxe and over siw
+on the Apple Silicon Colima VM (kernel 7.3.6, from `vm/colima/mira-vm.sh up`). The same lab
+works on a Linux host that passes `mira doctor`.
+
+## Run
+
+```sh
+make DOCKER="docker --context colima-mira" image-mira-host   # build the image in the mira VM
+make smoke-p0                                                # deploy, test rxe then siw, destroy
+MODES=rxe make smoke-p0                                      # one transport only
+```
+
+`smoke.sh` deploys with containerlab `0.83.0` in a container, waits for the devices, prints a
+PASS/FAIL summary with bandwidth and latency, and always destroys the lab. The topology reads
+`MIRA_RDMA` (default `rxe`), so it can also be deployed by hand with `MIRA_RDMA=siw`.
+
+## What's real vs modelled
+
+- Real: the Linux RDMA stack (rdma-core, verbs, rdma_cm, perftest) and the in-kernel rxe/siw
+  drivers, including RoCEv2 framing for rxe.
+- Modelled: there is no RDMA NIC. Packets are processed in software on a veth link, so
+  bandwidth and latency numbers say nothing about real hardware. There is no switch here, no
+  PFC, no ECN and no lossless behaviour.

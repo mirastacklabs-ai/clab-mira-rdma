@@ -162,11 +162,16 @@ Each lab ships: topology, startup configs, a task sheet, automated checks, hints
 | Platform | Approach | Status target |
 |---|---|---|
 | Linux amd64/arm64 | Native Containerlab | v0.1 |
-| macOS Apple Silicon (M-series) | Prebuilt Ubuntu arm64 VM image (UTM/Parallels/VMware) with a validated kernel, Containerlab and images preloaded | v0.1 |
+| macOS Apple Silicon (M-series) | Colima `mira` profile set up by `vm/colima/mira-vm.sh`: Ubuntu 24.04 VM with a pinned mainline kernel and RDMA modules; Containerlab runs as a container | v0.1 |
 | Windows | Not supported (D4); use a Linux VM or cloud VM | Dropped |
 | Cloud | Any Linux VM with module loading (not Codespaces-style sandboxes) | v0.2 docs |
 
-**Kernel strategy:** require the netns-aware rxe. If the distro kernel lacks it, ship a **DKMS backport of rdma_rxe**; the VM image carries a pinned kernel. `mira doctor` enforces this.
+**Kernel strategy (validated in P0, see [findings](findings/p0-rdma-on-colima.md)):** rxe passes traffic between containers only on kernels **>= 7.1**, where upstream added rxe netns support. siw works on 6.8 and later.
+
+- The macOS VM pins mainline **7.3.6** (IPv4 RoCE only) and moves to **7.4.y stable**, which carries fix 4af07308d822.
+- Linux hosts need >= 7.1 for rxe labs. Older kernels run siw labs only.
+- A DKMS rdma_rxe backport is a fallback, not the default. 7.0 lacks the core `dellink` hook, so teardown could leak.
+- `mira doctor` enforces this.
 
 ---
 
@@ -186,7 +191,7 @@ clab-mira-rdma/
 ├── gui/                  # TopoViewer templates, overlays, Grafana bundles
 ├── labs/                 # M0–M10: topology, configs, checks, docs
 ├── kernel/               # DKMS rxe backport, kernel validation
-├── vm/                   # Packer/cloud-init for macOS VM image
+├── vm/                   # macOS lab VM setup (Colima profile + pinned kernel)
 ├── validation/           # golden scenarios + reference results
 ├── docs/                 # mkdocs-material site
 └── .github/              # CI, release, issue templates
@@ -200,7 +205,7 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 
 | Phase | Scope | Duration | Exit criteria | Release |
 |---|---|---|---|---|
-| **P0 Foundations** | Kernel validation, DKMS rxe, `mira doctor`, `mira-host` image, macOS VM image | 1 wk | Two containers run `ib_write_bw` over rxe and siw on the M-series VM and on Linux | — |
+| **P0 Foundations** | Kernel validation, `mira doctor`, `mira-host` image, macOS Colima VM setup, Linux validation | 1 wk | Two containers run `ib_write_bw` over rxe and siw on the M-series VM and on Linux | — |
 | **P1 MVP** | Lossy fabric (plain Linux router), lab engine, M0–M1 | 1–2 wks | Learner completes M0–M1 end to end with checks | **v0.1 alpha** |
 | **P2 Switch v1** | `mira-swd` forwarding + FIB sync, DSCP→TC, ETS, ECN, exporter, `mira-cli` | 2–3 wks | ECN marks observed and counted; M2 lab | v0.2 |
 | **P3 Lossless** | MMU, PFC gen/honour, headroom, watchdog, scaling profiles | 3 wks | Zero-drop under incast with PFC; deadlock reproducible; M3–M4 | v0.3 beta |
@@ -231,7 +236,7 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 - Lab and integration tests on **VM-based or self-hosted runners**, since they need kernel modules.
 - Images on GHCR, signed with cosign, with an SBOM per release.
 - Semantic versioning; each release pins Containerlab and kernel compatibility.
-- VM image as a release artifact for macOS users.
+- macOS: `vm/colima/mira-vm.sh` with pinned, checksum-verified kernel debs. No VM image artifact.
 - Docs: mkdocs-material, with versioned docs per release.
 
 ---
@@ -255,13 +260,15 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| rxe netns support not in distro kernels | Blocks containers | DKMS backport; pinned-kernel VM image |
-| siw netns behaviour unverified | iWARP labs blocked | Validate in P0; fallback to VM nodes for iWARP |
+| rxe netns support needs kernel >= 7.1 (confirmed in P0) | rxe labs blocked on older distro kernels | Pinned mainline kernel in the macOS VM; `mira doctor` gates rxe labs; siw labs on older kernels; DKMS backport as last resort |
+| ~~siw netns behaviour unverified~~ | Resolved in P0: siw works between containers on 6.8+ | Shared netns mode, unique device names, bound source IPs |
 | AF_XDP on veth throughput too low | Small labs only | Scaling profiles; benchmark early in P2; tc/eBPF fallback for simple modes |
 | PFC/MMU timing fidelity in userspace | Misleading behaviour | Scaled time; golden scenarios; ns-3 cross-check; honest notes per lab |
 | rxe doesn't implement DCQCN reaction (to verify) | No closed congestion loop | `mira-rp` eBPF reaction point; later propose rxe DCQCN upstream |
 | TopoViewer has no plugin API | GUI pack limited | Templates/annotations now; upstream collaboration; fallback panel using the TopoViewer React package |
-| Apple Silicon VM friction | macOS users drop off | One-command VM image; tested on M-series |
+| Apple Silicon VM friction | macOS users drop off | One-command Colima setup (`mira-vm.sh up`); tested on M-series |
+| Hosted CI runners have kernels < 7.1 | rxe labs can't run in GitHub-hosted CI | Self-hosted or VM-based runner with the pinned kernel; siw-only checks on hosted runners |
+| Mainline kernel is pre-7.4 and lacks fix 4af07308d822 | IPv6 RoCE teardown race (KASAN UAF) | IPv4 RoCE only until 7.4.y; bump the pin in `mira-vm.sh` |
 | Scope creep (IB data plane, GPUs) | Delays v1.0 | Non-goals enforced; roadmap parking lot |
 | Maintainer review bandwidth (solo + agents, D3) | Agents produce faster than one person can review; quality slips or work queues | Small PRs; automated gates (unit, golden scenarios, lab CI) before human review; read-only reviewer subagent on every change; good-first-issues and community labs |
 

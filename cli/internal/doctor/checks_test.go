@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"errors"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -55,7 +56,7 @@ func TestChecks(t *testing.T) {
 		{"siw builtin", "kernel.module.siw", func(_ *testing.T, f *fake) {
 			delete(f.fsys, "sys/module/siw/x")
 			f.fsys["lib/modules/6.8.0-45-generic/modules.builtin"] = file("kernel/drivers/infiniband/sw/siw/siw.ko\n")
-		}, Warn},
+		}, Pass},
 		{"siw absent", "kernel.module.siw", func(_ *testing.T, f *fake) {
 			delete(f.fsys, "sys/module/siw/x")
 			f.fsys["lib/modules/6.8.0-45-generic/modules.dep"] = file("kernel/drivers/other/foo.ko: \n")
@@ -68,9 +69,22 @@ func TestChecks(t *testing.T) {
 
 		{"netns symbol found", "kernel.rxe_netns", nil, Pass},
 		{"netns second symbol", "kernel.rxe_netns", func(_ *testing.T, f *fake) {
-			f.fsys["proc/kallsyms"] = file("0 t foo\n0 T rxe_net_ns [rdma_rxe]\n")
+			f.fsys["proc/kallsyms"] = file("0 t foo\n0 T rxe_ns_pernet_sk4 [rdma_rxe]\n")
 		}, Pass},
-		{"netns symbol absent", "kernel.rxe_netns", func(_ *testing.T, f *fake) {
+		{"netns old kernel", "kernel.rxe_netns", func(_ *testing.T, f *fake) {
+			f.fsys["proc/kallsyms"] = file("0 T other_sym\n")
+		}, Warn},
+		{"netns 7.0 no symbol", "kernel.rxe_netns", func(_ *testing.T, f *fake) {
+			f.release = "7.0.3"
+			f.fsys["proc/kallsyms"] = file("0 T other_sym\n")
+		}, Warn},
+		{"netns 7.3 not loaded", "kernel.rxe_netns", func(_ *testing.T, f *fake) {
+			f.release = "7.3.6-070306-generic"
+			delete(f.fsys, "sys/module/rdma_rxe/x")
+			f.fsys["proc/kallsyms"] = file("0 T other_sym\n")
+		}, Warn},
+		{"netns 7.3 loaded no symbol", "kernel.rxe_netns", func(_ *testing.T, f *fake) {
+			f.release = "7.3.6"
 			f.fsys["proc/kallsyms"] = file("0 T other_sym\n")
 		}, Warn},
 		{"netns no kallsyms", "kernel.rxe_netns", func(_ *testing.T, f *fake) { delete(f.fsys, "proc/kallsyms") }, Warn},
@@ -100,9 +114,10 @@ func TestChecks(t *testing.T) {
 		{"rdma missing", "tool.rdma", func(_ *testing.T, f *fake) { f.tools["rdma"] = false }, Warn},
 
 		{"mem 4G", "resources.memory", func(_ *testing.T, f *fake) { f.mem = 4 << 30 }, Fail},
-		{"mem just under 8G", "resources.memory", func(_ *testing.T, f *fake) { f.mem = 8<<30 - 1 }, Fail},
-		{"mem 8G", "resources.memory", func(_ *testing.T, f *fake) { f.mem = 8 << 30 }, Warn},
-		{"mem just under 16G", "resources.memory", func(_ *testing.T, f *fake) { f.mem = 16<<30 - 1 }, Warn},
+		{"mem just under 7.5G", "resources.memory", func(_ *testing.T, f *fake) { f.mem = 15<<29 - 1 }, Fail},
+		{"mem 8G VM reports 7.6G", "resources.memory", func(_ *testing.T, f *fake) { f.mem = 76 << 30 / 10 }, Warn},
+		{"mem just under 15G", "resources.memory", func(_ *testing.T, f *fake) { f.mem = 15<<30 - 1 }, Warn},
+		{"mem 16G VM reports 15.6G", "resources.memory", func(_ *testing.T, f *fake) { f.mem = 156 << 30 / 10 }, Pass},
 		{"mem 16G", "resources.memory", nil, Pass},
 		{"mem error", "resources.memory", func(_ *testing.T, f *fake) { f.memErr = errors.New("x") }, Fail},
 		{"cpu 2", "resources.cpu", func(_ *testing.T, f *fake) { f.cpus = 2 }, Fail},
@@ -144,6 +159,66 @@ func TestFixHints(t *testing.T) {
 	f.fsys["lib/modules/6.8.0-45-generic/modules.dep"] = file("kernel/a/siw.ko: \n")
 	if got := moduleCheck("siw")(f).Fix; got != "sudo modprobe siw" {
 		t.Errorf("fix = %q", got)
+	}
+}
+
+func TestRxeNetnsMessages(t *testing.T) {
+	cases := []struct {
+		name        string
+		setup       func(f *fake)
+		detail, fix string
+	}{
+		{"pass", nil, "rxe is netns-aware", ""},
+		{"old kernel", func(f *fake) { f.fsys["proc/kallsyms"] = file("0 T x\n") },
+			"kernel < 7.1: rxe can't pass traffic between containers; siw labs only",
+			"use the mira VM kernel (vm/colima) or a Linux kernel >= 7.1"},
+		{"not loaded", func(f *fake) {
+			f.release = "7.3.6"
+			delete(f.fsys, "sys/module/rdma_rxe/x")
+			delete(f.fsys, "proc/kallsyms")
+		}, "load rdma_rxe to verify", "sudo modprobe rdma_rxe"},
+		{"unverified", func(f *fake) { f.release = "7.1.0"; delete(f.fsys, "proc/kallsyms") }, "unverified", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := healthy()
+			if tc.setup != nil {
+				tc.setup(f)
+			}
+			got := checkRxeNetns(f)
+			if got.Detail != tc.detail || (tc.fix != "" && got.Fix != tc.fix) {
+				t.Errorf("got %q / %q", got.Detail, got.Fix)
+			}
+			if got.Status == Fail {
+				t.Error("must never FAIL")
+			}
+		})
+	}
+}
+
+func TestModuleBuiltinHasNoFix(t *testing.T) {
+	f := healthy()
+	delete(f.fsys, "sys/module/siw/x")
+	f.fsys["lib/modules/6.8.0-45-generic/modules.builtin"] = file("kernel/drivers/infiniband/sw/siw/siw.ko\n")
+	if got := moduleCheck("siw")(f); got.Detail != "built-in" || got.Fix != "" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestEBPFWarnSurfacesErrors(t *testing.T) {
+	f := healthy()
+	delete(f.fsys, "boot/config-6.8.0-45-generic")
+	f.fsys["proc/config.gz"] = file("not gzip")
+	got := checkEBPF(f)
+	if got.Status != Warn || !strings.Contains(got.Detail, "/proc/config.gz") || !strings.Contains(got.Detail, "unexpected EOF") {
+		t.Errorf("gzip err not surfaced: %+v", got)
+	}
+	f = healthy()
+	delete(f.fsys, "boot/config-6.8.0-45-generic")
+	f.relErr = errors.New("uname boom")
+	got = checkEBPF(f)
+	if got.Status != Warn || !strings.Contains(got.Detail, "uname boom") {
+		t.Errorf("uname err not surfaced: %+v", got)
 	}
 }
 

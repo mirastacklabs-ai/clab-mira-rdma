@@ -12,6 +12,7 @@ fabric design and troubleshooting for AI workloads. Real Linux RDMA stack on hos
 - Check every subagent that has run more than 10 minutes: progressing (not stuck or looping), healthy
   (no stray waiters/containers, no duplicate jobs), in scope (no over-engineering past its brief).
   Redirect it (SendMessage) or stop it when it isn't. Never leave one unchecked.
+- Escalation: if Sonnet fails to fix the same bug twice, Opus takes over and fixes it.
 
 ## Decisions (see plan §14)
 
@@ -63,6 +64,8 @@ install clang on the host.
   between containers, while siw works. See [docs/findings/p0-rdma-on-colima.md](docs/findings/p0-rdma-on-colima.md).
 - `colima start/restart -p mira` flips the active docker context to `colima-mira`. Run
   `docker context use colima` afterwards, or always pass `--context`.
+- Lab VM setup and checks: `vm/colima/mira-vm.sh up|status`. Build the image with
+  `make DOCKER="docker --context colima-mira" image-mira-host`, then run `make smoke-p0` (rxe + siw end to end).
 - Always tear down: `containerlab destroy -t <topo> --cleanup`. Never leave lab containers or veths behind;
   check `docker ps` after every lab/test run.
 

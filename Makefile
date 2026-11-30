@@ -79,3 +79,13 @@ clean-cache: ## Remove the named cache volumes (mira-go, mira-cargo, mira-rustup
 
 _need-cli:
 	@test -f cli/go.mod || { echo "cli/go.mod not found: the Go CLI has not been created yet"; exit 1; }
+
+MIRA_HOST_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-host:dev
+
+.PHONY: image-mira-host smoke-p0
+
+image-mira-host: ## Build the mira-host image for the local arch (use DOCKER="docker --context colima-mira")
+	$(DOCKER) build -t $(MIRA_HOST_IMAGE) images/mira-host
+
+smoke-p0: ## Run the P0 smoke lab (rxe and siw) in the mira VM
+	labs/p0-smoke/smoke.sh

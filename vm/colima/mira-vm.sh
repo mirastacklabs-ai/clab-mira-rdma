@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Turn a Mac with Colima into a mira lab host: a Colima VM on the pinned mainline kernel
+# with rdma_rxe, siw and rdma_ucm loaded at every boot.  Usage: mira-vm.sh up|status|down|ssh
+set -euo pipefail
+
+# --- Kernel pin (SHA-256 from <KBASE>CHECKSUMS) ---------------------------------------------
+# Move to 7.4.y stable when released: it carries rxe fix 4af07308d822.
+KVER="7.3.6-070306-generic"
+KBASE="https://kernel.ubuntu.com/mainline/v7.3.6/arm64/"
+KIMG="linux-image-unsigned-7.3.6-070306-generic_7.3.6-070306.202611231154_arm64.deb"
+KIMG_SHA="ace504acef31d8b966981db5773b479a9e672f10c6a3d78afdcca1050a12a9ec"
+KMOD="linux-modules-7.3.6-070306-generic_7.3.6-070306.202611231154_arm64.deb"
+KMOD_SHA="4bfe2ca5897c32c968b9e5945664b7218509174c4bc8ac79a555155c25b2eae1"
+# ---------------------------------------------------------------------------------------------
+
+P="${MIRA_PROFILE:-mira}"
+CPU="${MIRA_CPU:-8}"
+MEM="${MIRA_MEMORY:-16}"
+DISK="${MIRA_DISK:-60}"
+MODS="rdma_rxe siw rdma_ucm"
+
+die() { echo "mira-vm: $*" >&2; exit 1; }
+vm() { colima ssh -p "$P" -- "$@"; }   # run a command in the VM
+vmsh() { colima ssh -p "$P" -- sudo bash -euo pipefail -c "$1"; }
+
+PREV_CTX=""
+restore_ctx() {
+  if [ -n "$PREV_CTX" ]; then docker context use "$PREV_CTX" >/dev/null 2>&1 || true; fi
+}
+save_ctx() {
+  PREV_CTX="$(docker context show 2>/dev/null || true)"
+  trap restore_ctx EXIT
+}
+
+running() { colima list 2>/dev/null | awk -v p="$P" '$1==p && $2=="Running"{f=1} END{exit !f}'; }
+exists() { colima list 2>/dev/null | awk -v p="$P" '$1==p{f=1} END{exit !f}'; }
+
+check_host() {
+  [ "$(uname -m)" = "arm64" ] || die "Apple Silicon (arm64) Mac required, found $(uname -m)"
+  command -v colima >/dev/null || die "colima not found; install Colima first (https://github.com/abiosoft/colima)"
+  command -v docker >/dev/null || die "docker CLI not found"
+}
+
+# Configure the kernel packages fully. The mainline image postinst calls run-parts with two
+# directories, which Ubuntu 24.04's run-parts rejects ('missing operand'), leaving the package
+# half-configured: apt then fails on every later run, and the kernel hooks never run.
+# Patch that call to the one directory 24.04 uses, then finish configuration. Idempotent.
+fix_kernel_pkgs() {
+  vmsh "
+    pi=/var/lib/dpkg/info/linux-image-unsigned-${KVER}.postinst
+    [ ! -f \$pi ] || sed -i 's# /usr/share/kernel/postinst.d\$##' \$pi
+    dpkg --configure -a
+    for p in linux-modules-${KVER} linux-image-unsigned-${KVER}; do
+      dpkg-query -W -f='\${Status}' \$p | grep -q 'install ok installed' \
+        || { echo \"\$p is not fully configured\" >&2; exit 1; }
+    done
+    [ -e /lib/modules/${KVER}/modules.dep ] || { echo 'no modules.dep for ${KVER}' >&2; exit 1; }
+  "
+}
+
+install_kernel() {
+  echo "Installing kernel $KVER (about 330 MB download)..."
+  vmsh "
+    mkdir -p /var/tmp/mira-kernel && cd /var/tmp/mira-kernel
+    # Resumable, and abort-and-retry on a stalled mirror.
+    for f in '${KIMG}' '${KMOD}'; do
+      curl -fsSL -C - --retry 20 --retry-all-errors --speed-limit 100000 --speed-time 30 -O \"${KBASE}\$f\"
+    done
+    echo '${KIMG_SHA}  ${KIMG}' >  sums
+    echo '${KMOD_SHA}  ${KMOD}' >> sums
+    sha256sum -c sums
+    # apt (not dpkg -i) so dependencies such as wireless-regdb resolve on a fresh Colima image;
+    # -f also repairs a half-installed state left by an earlier failed attempt. The image
+    # postinst fails here on 24.04; fix_kernel_pkgs (below) completes it before any reboot.
+    apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -f --no-install-recommends ./'${KMOD}' ./'${KIMG}' \
+      || echo 'apt reported errors; completing configuration next'
+  "
+  # Never reboot into a kernel whose packages aren't configured: without modules.dep it
+  # boots unable to load any module (no docker, no virtiofs mounts).
+  fix_kernel_pkgs
+  vmsh "
+    [ -e /boot/vmlinuz-${KVER} ] || { echo 'missing /boot/vmlinuz-${KVER}' >&2; exit 1; }
+    # Colima's Ubuntu image boots without an initrd (root=PARTUUID, virtio-blk and ext4 built in).
+    # Build one only if initramfs-tools is present; otherwise require those drivers built in.
+    if command -v update-initramfs >/dev/null; then
+      [ -e /boot/initrd.img-${KVER} ] || update-initramfs -c -k ${KVER}
+    else
+      for c in VIRTIO_BLK VIRTIO_PCI EXT4_FS; do
+        grep -q \"^CONFIG_\$c=y\" /boot/config-${KVER} \
+          || { echo \"no initramfs-tools and CONFIG_\$c is not built in: cannot boot ${KVER}\" >&2; exit 1; }
+      done
+    fi
+    update-grub
+    # Make the pinned kernel the GRUB default, by menu entry title.
+    entry=\$(grep -oE \"menuentry 'Ubuntu, with Linux ${KVER}'\" /boot/grub/grub.cfg | head -1 | cut -d\\' -f2)
+    [ -n \"\$entry\" ] || { echo 'no GRUB entry for ${KVER}' >&2; exit 1; }
+    mkdir -p /etc/default/grub.d
+    echo \"GRUB_DEFAULT='Advanced options for Ubuntu>\$entry'\" > /etc/default/grub.d/99-mira.cfg
+    update-grub
+  "
+  colima restart -p "$P"
+  [ "$(vm uname -r)" = "$KVER" ] || die "after restart kernel is $(vm uname -r), expected $KVER"
+}
+
+setup_modules() {
+  vmsh "
+    printf '%s\n' ${MODS} > /etc/modules-load.d/mira.conf
+    for m in ${MODS}; do modprobe \$m; done
+    [ \"\$(rdma system show | grep -o 'netns [a-z]*')\" = 'netns shared' ] || rdma system set netns shared
+  "
+}
+
+summary() {
+  echo "profile:  $P"
+  echo "kernel:   $(vm uname -r)"
+  echo "modules:  $(vm lsmod | awk -v m="$MODS" 'BEGIN{n=split(m,a," ")} {l[$1]=1} END{for(i=1;i<=n;i++) if(l[a[i]]) printf "%s ", a[i]}')"
+  echo "context:  colima-$P"
+}
+
+cmd_up() {
+  check_host
+  save_ctx
+  if running; then :
+  elif exists; then colima start -p "$P"
+  else colima start -p "$P" --vm-type vz --arch aarch64 --runtime docker --cpu "$CPU" --memory "$MEM" --disk "$DISK"
+  fi
+  if [ "$(vm uname -r)" != "$KVER" ]; then install_kernel; else echo "Kernel $KVER already installed."; fi
+  fix_kernel_pkgs
+  setup_modules
+  summary
+  echo "Next: docker --context colima-$P run --rm -it --privileged ubuntu:24.04 bash"
+}
+
+cmd_status() {
+  check_host
+  if ! running; then echo "profile $P: not running"; exists || echo "(does not exist; run: $0 up)"; return 0; fi
+  echo "profile $P: running"
+  summary
+  [ "$(vm uname -r)" = "$KVER" ] && echo "pin:      OK ($KVER)" || echo "pin:      MISMATCH (want $KVER; run: $0 up)"
+}
+
+cmd_down() {
+  check_host
+  save_ctx
+  colima stop -p "$P"
+}
+
+case "${1:-}" in
+  up) cmd_up ;;
+  status) cmd_status ;;
+  down) cmd_down ;;
+  ssh) shift; command -v colima >/dev/null || die "colima not found"; colima ssh -p "$P" -- "$@" ;;
+  *) echo "usage: $0 up|status|down|ssh [cmd...]" >&2; exit 2 ;;
+esac

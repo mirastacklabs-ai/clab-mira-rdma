@@ -32,7 +32,7 @@
       "id": "kernel.rxe_netns",
       "name": "rxe network-namespace support",
       "status": "PASS",
-      "detail": "kernel exports rxe_ns_init",
+      "detail": "rxe is netns-aware",
       "fix": ""
     },
     {

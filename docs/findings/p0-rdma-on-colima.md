@@ -62,9 +62,21 @@ when `rdma link del` races with traffic), which lands in 7.4.
 - Each container netns gets its own `0.0.0.0:4791` / `[::]:4791` socket, and init netns has none.
 - rxe devices are removed automatically when their netns is destroyed.
 - Doctor probe: after `modprobe rdma_rxe`, the symbols `rxe_ns_init` and `rxe_ns_pernet_sk4` are in `/proc/kallsyms`.
-- **Install gotcha:** the mainline image deb's postinst trigger fails (`run-parts: missing operand`), leaving the
-  package half-configured. initrd and the GRUB entry are written anyway, and 7.3.6 boots as GRUB entry 0.
-  Download 326 MB in about 4.5 min, restart about 30 s.
+- **Install gotchas** (found on a fresh VM, fixed in `vm/colima/mira-vm.sh`):
+  - **The image postinst fails, and it is not harmless.** The mainline image postinst calls
+    `run-parts` with two directories, which Ubuntu 24.04's `run-parts` rejects (`missing operand`). The package
+    stays half-configured (`iF`), apt fails on every later run (including Lima's boot-time cloud-init), and the
+    kernel hooks never run. Fix: patch that call to `/etc/kernel/postinst.d` only, then `dpkg --configure -a`.
+  - **`linux-modules` depends on `wireless-regdb`.** That package is absent on a fresh Colima image, so plain
+    `dpkg -i` leaves modules unconfigured with no `modules.dep`. The kernel then boots unable to load any module:
+    no docker, no virtiofs home mount. Fix: install the debs with `apt-get install -f ./…deb`, and refuse to reboot
+    until both packages are `install ok installed` and `modules.dep` exists.
+  - **Colima's image boots without an initrd.** It uses `root=PARTUUID`, and `initramfs-tools` isn't installed.
+    7.3.6 has virtio-blk, virtio-pci and ext4 built in (`=y`), so it boots the same way.
+  - Download 326 MB in about 4.5 min on a good link, restart about 30 s.
+- **Fresh-VM validation (4 CPU, 8 GiB):** `mira-vm.sh up`, then a re-run (a 2 s no-op), a reboot (modules auto-load,
+  systemd `running`, apt healthy), then `make smoke-p0`: rxe 1263 MB/s, siw 3177 MB/s. The first fresh attempt
+  hit both bugs above; the recovery path (`up` repairs a half-installed state) was exercised too.
 - Not tested: IPv6 RoCE, multi-homed routing, the 4af07308d822 race.
 
 **Decision:** pin the mira VM to mainline **7.3.6** now, IPv4 RoCE only. Move to **7.4.y stable** when it ships

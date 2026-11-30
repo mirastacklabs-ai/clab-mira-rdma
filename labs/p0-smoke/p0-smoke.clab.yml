@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# P0 smoke lab: two mira-host nodes, one link, RDMA over rxe or siw (MIRA_RDMA=rxe|siw).
+name: p0-smoke
+
+topology:
+  defaults:
+    kind: linux
+    image: ghcr.io/mirastacklabs-ai/mira-host:dev
+    env:
+      MIRA_RDMA: ${MIRA_RDMA:-rxe}
+  nodes:
+    h1:
+      exec:
+        - ip addr add 10.0.0.1/24 dev eth1
+        - ip link set eth1 up
+    h2:
+      exec:
+        - ip addr add 10.0.0.2/24 dev eth1
+        - ip link set eth1 up
+  links:
+    - endpoints: ["h1:eth1", "h2:eth1"]
