@@ -30,6 +30,31 @@ Override the Docker command with `make DOCKER="docker --context <name>" <target>
 
 *Docs-only pushes skip the lab; lab-affecting pushes must pass `make smoke-all`.*
 
+## Container images
+
+CI (`.github/workflows/image.yml`) builds `mira-host` natively on amd64 and arm64 and merges the results into
+one multi-arch manifest. Pull requests only build. Images are published to both registries:
+
+- `ghcr.io/mirastacklabs-ai/mira-host`
+- `docker.io/mirastack/mira-host` (skipped with a warning if the Docker Hub secrets are unset)
+
+| Trigger | Tags |
+|---|---|
+| push to `main` | `edge`, `sha-<short>` |
+| tag `vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest` |
+
+Every manifest is signed with cosign (keyless, GitHub OIDC) and carries SBOM and provenance attestations.
+Verify a signature:
+
+```sh
+cosign verify ghcr.io/mirastacklabs-ai/mira-host:edge \
+  --certificate-identity-regexp '^https://github.com/mirastacklabs-ai/clab-mira-rdma/\.github/workflows/image\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+`make image-push TAG=0.1.0-dev1` pushes a multi-arch image from your machine (needs `docker login` for both
+registries; QEMU binfmt is installed inside the Docker VM). It refuses an empty `TAG`, `edge` and `latest`.
+
 ## Pull requests
 
 - Keep PRs small and focused; one change per PR. Branch off `main`.

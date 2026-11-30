@@ -82,10 +82,24 @@ _need-cli:
 
 MIRA_HOST_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-host:dev
 
-.PHONY: image-mira-host smoke-p0 smoke-all hooks
+.PHONY: image-mira-host image-push smoke-p0 smoke-all hooks
 
 image-mira-host: ## Build the mira-host image for the local arch (use DOCKER="docker --context colima-mira")
 	$(DOCKER) build -t $(MIRA_HOST_IMAGE) images/mira-host
+
+IMAGE_REPOS ?= ghcr.io/mirastacklabs-ai/mira-host docker.io/mirastack/mira-host
+BUILDER     ?= mira-multiarch
+
+image-push: ## Multi-arch push of mira-host to GHCR and Docker Hub (TAG=0.1.0-dev1, never edge/latest; needs docker login)
+	@case "$(TAG)" in \
+	  "") echo "image-push: TAG is required, e.g. make image-push TAG=0.1.0-dev1 (CI publishes edge, latest and releases)"; exit 1;; \
+	  edge|latest) echo "image-push: TAG=$(TAG) is reserved for CI; pick another tag"; exit 1;; \
+	esac
+	@$(DOCKER) buildx inspect $(BUILDER) >/dev/null 2>&1 || $(DOCKER) buildx create --name $(BUILDER) --driver docker-container >/dev/null
+	@# QEMU binfmt is installed inside the Docker VM (privileged container), not on the host; no-op if present.
+	$(DOCKER) run --rm --privileged tonistiigi/binfmt:latest --install arm64,amd64 >/dev/null
+	$(DOCKER) buildx build --builder $(BUILDER) --platform linux/amd64,linux/arm64 \
+	  $(foreach r,$(IMAGE_REPOS),-t $(r):$(TAG)) --provenance=mode=max --sbom=true --push images/mira-host
 
 smoke-p0: ## Run the P0 smoke lab (rxe and siw) in the mira VM
 	labs/p0-smoke/smoke.sh
