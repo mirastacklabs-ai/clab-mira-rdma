@@ -55,6 +55,8 @@ cosign verify ghcr.io/mirastacklabs-ai/mira-host:edge \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+Verification needs **cosign v3 or newer**: v3 stores signatures in the new bundle format, so cosign v2 reports "no signatures found". For example: `docker run --rm ghcr.io/sigstore/cosign/cosign:latest verify ...`.
+
 `make image-push TAG=0.1.0-dev1` pushes a multi-arch image from your machine (needs `docker login` for both
 registries; QEMU binfmt is installed inside the Docker VM). It refuses an empty `TAG`, `edge` and `latest`.
 
