@@ -38,7 +38,14 @@ The first `up` downloads about 330 MB and takes several minutes. Run labs with `
 
 ## What it changes in the VM
 
-- Installs the pinned kernel debs (SHA-256 verified) and makes it the GRUB default, then restarts the VM.
+- Installs the pinned kernel debs (SHA-256 verified), boots it once, and restarts the VM. Only after
+  `uname -r` matches the pin does it become the GRUB default (`GRUB_DEFAULT=saved` in
+  `/etc/default/grub.d/99-mira.cfg`, then `grub-set-default`).
+- Rollback: if the new kernel does not boot, the previous kernel is still the saved default, so the next
+  `colima restart -p <profile>` returns to it and `up` reports the mismatch. Re-running `up` migrates an
+  older permanent-default setup to this mechanism (a no-op once migrated).
+- If a new kernel hangs at boot, the one-shot GRUB entry is already consumed, so
+  `colima stop -f -p <profile> && colima start -p <profile>` boots the previous kernel.
 - Writes `/etc/modules-load.d/mira.conf` and sets `rdma system` netns mode to `shared`.
 
 Colima start and restart switch your active docker context to `colima-<profile>`. The script restores the

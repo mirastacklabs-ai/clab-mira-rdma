@@ -27,6 +27,16 @@ MODES=rxe make smoke-p0                                      # one transport onl
 PASS/FAIL summary with bandwidth and latency, and always destroys the lab. The topology reads
 `MIRA_RDMA` (default `rxe`), so it can also be deployed by hand with `MIRA_RDMA=siw`.
 
+## Device naming
+
+RDMA devices are global across network namespaces, so `mira-host-init` names each one
+`<rxe|siw>-<lab>-<node>-<hash6>` from Containerlab's `CLAB_LABEL_CONTAINERLAB` and `CLAB_LABEL_CLAB_NODE_NAME`.
+Characters outside `[A-Za-z0-9_-]` become `-`, and the readable part is cut so the name fits 63 characters.
+The 6-hex hash of the raw `lab/node` pair keeps pairs that sanitize alike distinct. Without the variables
+it falls back to `<type>-<hostname>`. Two labs with the same node names can therefore run at once.
+`smoke.sh` discovers each device with `rdma link show` (the one whose
+netdev is `eth1`) rather than assuming a name.
+
 ## What's real vs modelled
 
 - Real: the Linux RDMA stack (rdma-core, verbs, rdma_cm, perftest) and the in-kernel rxe/siw

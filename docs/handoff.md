@@ -33,11 +33,18 @@ Last updated 2026-11-30 (paused: user travelling). Start here when resuming.
      this network couldn't reach `archive.ubuntu.com` or `security.ubuntu.com`.
    - The stale Dockerfile comment is fixed. That push re-ran `smoke-all` against the official Ubuntu archive.
 1. **Follow-ups found in P0:**
-   - **Device names.** `mira-host-init` should include the lab name in device names, so two labs with the same node names can run at once. Use containerlab's `CLAB_LABEL_*` env vars.
-   - **Kernel pin.** Bump to 7.4.y stable when it ships (fix 4af07308d822; enables IPv6 RoCE).
-   - **GRUB rollback (review Q12).** Boot a new kernel once with `grub-reboot`, and make it the default only after
-     `uname -r` matches. That gives rollback if a future pin fails to boot.
-   - **CI image build.** Add `image-mira-host` to CI (multi-arch buildx), and publish to GHCR with cosign later (plan §10).
+   - **Done (2026-11-30):**
+     - Lab-scoped device names: `<type>-<lab>-<node>-<hash6>` from Containerlab's `CLAB_LABEL_*` vars, so labs can't
+       collide. Two labs ran side by side.
+     - Idempotent init: an existing device on the same netdev is reused.
+     - GRUB one-shot boot with rollback in `mira-vm.sh` (the 6.8 to 7.3.6 round trip was tested).
+     - CI image build, sign and publish to GHCR and Docker Hub (PR #2).
+   - **Containerlab limitation:** `docker restart` of a lab node recreates its netns, so its links and rxe device are
+     lost and it can't recover. Redeploy the lab instead: `containerlab deploy --reconfigure`.
+   - **Open:**
+     - **Kernel pin:** bump to 7.4.y stable when it ships (D17; mainline was at 7.4-rc5).
+     - **Docker Hub publish:** confirm it on `main`. The org access token's username is `mirastack`.
+     - **CI fix:** merge the Docker Hub failure fix, so a Docker Hub failure no longer blocks GHCR.
 2. **P1 MVP:** lossy fabric (plain Linux router), lab engine (`mira lab ...`), modules M0–M1.
 3. **Close-out, after all planned tasks (plan §8): diagrams refresh.** Regenerate every diagram in
    `docs/diagrams/` (see its README for the commands) to match the as-built system. Drop the "(planned)" labels,

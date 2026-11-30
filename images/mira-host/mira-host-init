@@ -36,16 +36,33 @@ done
 [[ -e "/sys/class/net/$NETDEV" ]] || die "netdev '$NETDEV' did not appear within ${TIMEOUT}s (is the link wired in the topology?)"
 log "netdev $NETDEV present"
 
-# RDMA devices are shared across netns, so the name must be globally unique. IB name max is 63 chars.
-name="${MIRA_RDMA}-$(hostname)"
-name="${name//[^A-Za-z0-9_-]/-}"
-name="${name:0:63}"
+# RDMA devices are shared across netns, so the name must be globally unique and fit the IB name
+# limit (63 chars). Name: <type>-<lab>-<node> from Containerlab's labels; else <type>-<hostname>.
+lab="${CLAB_LABEL_CONTAINERLAB:-}"
+node="${CLAB_LABEL_CLAB_NODE_NAME:-}"
+if [[ -n "$lab" && -n "$node" ]]; then
+  # Sanitizing can merge distinct pairs (a/b-c vs a-b/c), so always append a hash of the raw pair.
+  h="$(printf '%s' "$lab/$node" | sha256sum | cut -c1-6)"
+  base="${lab}-${node}"; base="${base//[^A-Za-z0-9_-]/-}"
+  base="${MIRA_RDMA}-${base}"
+  name="${base:0:56}-${h}"   # 56 + '-' + 6 = 63 max
+  how="containerlab lab+node"
+else
+  host="${HOSTNAME:-$(cat /proc/sys/kernel/hostname)}"
+  name="${MIRA_RDMA}-${host//[^A-Za-z0-9_-]/-}"
+  name="${name:0:63}"
+  how="hostname fallback (no CLAB_LABEL_* variables)"
+fi
+log "device naming: $how"
 
-if err=$(rdma link add "$name" type "$MIRA_RDMA" netdev "$NETDEV" 2>&1); then
+# A container restart re-runs this script in the same netns: reuse a device already bound to NETDEV.
+if rdma link show "$name/1" 2>/dev/null | awk -v n="$NETDEV" '$NF == n {f=1} END{exit !f}'; then
+  log "device $name exists on $NETDEV; reusing"
+elif err=$(rdma link add "$name" type "$MIRA_RDMA" netdev "$NETDEV" 2>&1); then
   log "created $MIRA_RDMA device $name on $NETDEV"
 else
   if [[ "$err" == *"Too many open files in system"* ]]; then
-    die "device name '$name' already exists (RDMA devices are shared across containers; hostnames must be unique). Raw error: $err"
+    die "device name '$name' already exists (RDMA devices are shared across containers; lab and node names must be unique). Raw error: $err"
   fi
   die "rdma link add $name failed: $err"
 fi

@@ -25,6 +25,10 @@ clab() {
 destroy() { clab destroy -t "$TOPO" --cleanup >/dev/null 2>&1 || true; }
 trap 'destroy; rm -f "$LOG"' EXIT
 
+# Name of the RDMA device attached to eth1 in the given container (devices are shared across netns,
+# but only the local one shows a netdev). Prints nothing if absent.
+own_dev() { dk exec "$1" rdma link show 2>/dev/null | awk '$NF == "eth1" {sub("/.*","",$2); print $2; exit}'; }
+
 # bash 3.2 (macOS) has no associative arrays: run_mode sets these globals and appends to SUMMARY.
 SUMMARY=()
 RC=0
@@ -32,16 +36,16 @@ BW=0 LAT=0 RES=""
 
 run_mode() {
   BW=0 LAT=0 RES=""
-  local mode=$1 n1="clab-$LAB-h1" n2="clab-$LAB-h2" out dev1 dev2 i
+  local mode=$1 n1="clab-$LAB-h1" n2="clab-$LAB-h2" out dev1="" dev2="" i
   echo "=== MIRA_RDMA=$mode ==="
   destroy
   if ! MIRA_RDMA=$mode clab deploy -t "$TOPO" --reconfigure >"$LOG" 2>&1; then
     tail -20 "$LOG"; RES="FAIL (deploy)"; return
   fi
-  dev1="$mode-h1"; dev2="$mode-h2"  # init names devices <type>-<hostname>; clab hostname = node name
+  # Device names are chosen by mira-host-init; discover each host's own device (the one on its eth1).
   for ((i = 0; i < 60; i++)); do
-    out=$(dk exec "$n1" rdma link show 2>/dev/null || true)
-    if grep -q "$dev1/" <<<"$out" && grep -q "$dev2/" <<<"$out" \
+    dev1=$(own_dev "$n1"); dev2=$(own_dev "$n2")
+    if [[ -n "$dev1" && -n "$dev2" && "$dev1" != "$dev2" ]] \
        && dk exec "$n1" test -e /dev/infiniband/rdma_cm 2>/dev/null \
        && dk exec "$n2" test -e /dev/infiniband/rdma_cm 2>/dev/null \
        && dk exec "$n2" ping -c1 -W1 10.0.0.1 >/dev/null 2>&1; then break; fi
@@ -49,6 +53,7 @@ run_mode() {
   done
   if ((i == 60)); then RES="FAIL (devices/link not ready)"; dk logs "$n1" 2>&1 | tail -5; return; fi
 
+  echo "devices: h1=$dev1 h2=$dev2"
   # Server on h1 (bound), client on h2.
   dk exec -d "$n1" sh -c "ib_write_bw -R -F --bind_source_ip=10.0.0.1 -d $dev1 >/tmp/bw.srv 2>&1"
   sleep 2

@@ -121,6 +121,37 @@ fix_kernel_pkgs() {
   "
 }
 
+# GRUB helpers, run inside the VM as root. The pinned kernel boots once (grub-reboot) and becomes the
+# default (grub-set-default, GRUB_DEFAULT=saved) only after it is verified, so a kernel that fails
+# to boot falls back to the previous default on the next restart.
+IFS= read -r -d '' GRUB_LIB <<'LIB' || true
+grub_entry() {
+  local e
+  e=$(grep -oF "menuentry 'Ubuntu, with Linux $1'" /boot/grub/grub.cfg | head -1 | cut -d"'" -f2) || true
+  [ -n "$e" ] || { echo "no GRUB entry for $1" >&2; exit 1; }
+  echo "Advanced options for Ubuntu>$e"
+}
+grub_saved_mode() {
+  local f=/etc/default/grub.d/99-mira.cfg
+  if grep -qx 'GRUB_DEFAULT=saved' "$f" 2>/dev/null; then return 0; fi
+  mkdir -p /etc/default/grub.d
+  echo 'GRUB_DEFAULT=saved' > "$f"
+  update-grub
+}
+LIB
+
+# Switch an existing install (permanent default, or none) to the saved-default mechanism, keeping
+# the running pinned kernel as the saved default. Idempotent: a no-op once migrated.
+ensure_saved_default() {
+  vmsh "
+    [ \"\$(uname -r)\" = '${KVER}' ] || { echo \"running kernel \$(uname -r) is not ${KVER}; not changing the GRUB default\" >&2; exit 1; }
+    $GRUB_LIB
+    grub_saved_mode
+    want=\$(grub_entry ${KVER})
+    [ \"\$(grub-editenv list | sed -n 's/^saved_entry=//p')\" = \"\$want\" ] || grub-set-default \"\$want\"
+  "
+}
+
 install_kernel() {
   echo "Installing kernel $KVER (about 330 MB download)..."
   install_runparts_shim
@@ -162,15 +193,19 @@ install_kernel() {
       done
     fi
     update-grub
-    # Make the pinned kernel the GRUB default, by menu entry title.
-    entry=\$(grep -oE \"menuentry 'Ubuntu, with Linux ${KVER}'\" /boot/grub/grub.cfg | head -1 | cut -d\\' -f2)
-    [ -n \"\$entry\" ] || { echo 'no GRUB entry for ${KVER}' >&2; exit 1; }
-    mkdir -p /etc/default/grub.d
-    echo \"GRUB_DEFAULT='Advanced options for Ubuntu>\$entry'\" > /etc/default/grub.d/99-mira.cfg
+    $GRUB_LIB
+    new=\$(grub_entry ${KVER})
+    cur=\$(grub_entry \$(uname -r))
+    grub_saved_mode
+    # Keep the current kernel as the saved default; boot the new one once.
+    grub-set-default \"\$cur\"
+    grub-reboot \"\$new\"
     update-grub
   "
   colima restart -p "$P"
-  [ "$(vm uname -r)" = "$KVER" ] || die "after restart kernel is $(vm uname -r), expected $KVER"
+  [ "$(vm uname -r)" = "$KVER" ] \
+    || die "after restart kernel is $(vm uname -r), expected $KVER. The previous kernel is still the GRUB default, so the next 'colima restart -p $P' returns to it."
+  ensure_saved_default   # verified: make it the default
 }
 
 setup_modules() {
@@ -197,6 +232,7 @@ cmd_up() {
   fi
   if [ "$(vm uname -r)" != "$KVER" ]; then install_kernel; else echo "Kernel $KVER already installed."; fi
   fix_kernel_pkgs
+  ensure_saved_default
   setup_modules
   summary
   echo "Next: docker --context colima-$P run --rm -it --privileged ubuntu:24.04 bash"
