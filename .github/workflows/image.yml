@@ -50,22 +50,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Check Docker Hub credentials
-        id: hub
-        if: env.PUBLISH == 'true'
-        env:
-          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
-          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          if [ -n "$DH_USER" ] && [ -n "$DH_TOKEN" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::Docker Hub secrets are not set; skipping Docker Hub, publishing to GHCR only"
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # Build jobs never log in to Docker Hub: its org token is scoped to mirastack/* and would break
+      # anonymous pulls of the base image and the buildkit SBOM scanner. Docker Hub is handled in merge.
       - name: Log in to GHCR
         if: env.PUBLISH == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -73,36 +61,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Log in to Docker Hub
-        id: hublogin
-        if: env.PUBLISH == 'true' && steps.hub.outputs.enabled == 'true'
-        continue-on-error: true # a Docker Hub failure must not block GHCR; the merge job fails the run at the end
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Compute image names and Docker Hub status
-        id: names
-        if: env.PUBLISH == 'true'
-        env:
-          HUB_ENABLED: ${{ steps.hub.outputs.enabled }}
-          LOGIN_OUTCOME: ${{ steps.hublogin.outcome }}
-        run: |
-          names="$GHCR_IMAGE"
-          status=disabled
-          if [ "$HUB_ENABLED" = "true" ]; then
-            if [ "$LOGIN_OUTCOME" = "success" ]; then
-              names="$names,$HUB_IMAGE"
-              status=ok
-            else
-              status=failed
-              echo "::error::Docker Hub login failed (check DOCKERHUB_USERNAME/DOCKERHUB_TOKEN; org access tokens use the org name as username)"
-            fi
-          fi
-          echo "names=$names" >> "$GITHUB_OUTPUT"
-          echo "status=$status" >> "$GITHUB_OUTPUT"
 
       - name: Build only (pull request)
         if: env.PUBLISH != 'true'
@@ -121,7 +79,7 @@ jobs:
         with:
           context: images/mira-host
           platforms: ${{ matrix.platform }}
-          outputs: type=image,"name=${{ steps.names.outputs.names }}",push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=${{ env.GHCR_IMAGE }},push-by-digest=true,name-canonical=true,push=true
           sbom: true
           provenance: mode=max
           cache-from: type=gha,scope=mira-host-${{ matrix.arch }}
@@ -131,12 +89,9 @@ jobs:
         if: env.PUBLISH == 'true'
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
-          HUB_STATUS: ${{ steps.names.outputs.status }}
         run: |
           mkdir -p "$RUNNER_TEMP/digests"
           touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
-          mkdir -p "$RUNNER_TEMP/hubstatus"
-          echo "$HUB_STATUS" > "$RUNNER_TEMP/hubstatus/status"
 
       - name: Upload digest
         if: env.PUBLISH == 'true'
@@ -144,15 +99,6 @@ jobs:
         with:
           name: digests-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Upload Docker Hub status
-        if: env.PUBLISH == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: hubstatus-${{ matrix.arch }}
-          path: ${{ runner.temp }}/hubstatus/status
           if-no-files-found: error
           retention-days: 1
 
@@ -166,6 +112,72 @@ jobs:
       packages: write
       id-token: write # cosign keyless (GitHub OIDC)
     steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.GHCR_IMAGE }}
+          tags: |
+            type=edge,branch=main
+            type=sha,prefix=sha-,format=short
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          flavor: |
+            latest=auto
+
+      - name: Create GHCR multi-arch manifest
+        id: ghcr
+        env:
+          TAGS_JSON: ${{ steps.meta.outputs.json }}
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          set -euo pipefail
+          tags=()
+          while IFS= read -r t; do tags+=("$t"); done < <(jq -r '.tags[]' <<<"$TAGS_JSON")
+          [ "${#tags[@]}" -gt 0 ] || { echo "::error::no tags"; exit 1; }
+          tag_args=()
+          for t in "${tags[@]}"; do tag_args+=(-t "$t"); done
+          srcs=()
+          for d in *; do srcs+=("$GHCR_IMAGE@sha256:$d"); done
+          docker buildx imagetools create "${tag_args[@]}" "${srcs[@]}"
+          digest=$(docker buildx imagetools inspect "${tags[0]}" --format '{{json .Manifest}}' | jq -r .digest)
+          case "$digest" in sha256:*) ;; *) echo "::error::bad digest: $digest"; exit 1;; esac
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "### $GHCR_IMAGE"
+            echo
+            echo "Digest: \`$digest\`"
+            echo
+            echo "Tags:"
+            for t in "${tags[@]}"; do echo "- \`$t\`"; done
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign GHCR manifest (cosign keyless)
+        env:
+          DIGEST: ${{ steps.ghcr.outputs.digest }}
+        run: |
+          cosign sign --yes "$GHCR_IMAGE@$DIGEST"
+          echo "Signed: \`$GHCR_IMAGE@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # Docker Hub comes last: GHCR is fully published and signed before anything here can fail.
       - name: Check Docker Hub credentials
         id: hub
         env:
@@ -179,122 +191,45 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: ${{ runner.temp }}/digests
-          pattern: digests-*
-          merge-multiple: true
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: ${{ runner.temp }}/hubstatus
-          pattern: hubstatus-*
-
-      - name: Docker Hub status of all arches
-        id: hubarch
-        env:
-          HUB_ENABLED: ${{ steps.hub.outputs.enabled }}
-        run: |
-          ok=false
-          if [ "$HUB_ENABLED" = "true" ]; then
-            ok=true
-            for f in "$RUNNER_TEMP"/hubstatus/*/status; do
-              [ "$(cat "$f")" = "ok" ] || ok=false
-            done
-            [ "$ok" = "true" ] || echo "::error::Docker Hub push failed for at least one arch; Docker Hub manifest and signature skipped"
-          fi
-          echo "ok=$ok" >> "$GITHUB_OUTPUT"
-
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Log in to Docker Hub
         id: hublogin
-        if: steps.hubarch.outputs.ok == 'true'
+        if: steps.hub.outputs.enabled == 'true'
         continue-on-error: true
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Decide Docker Hub publishing
-        id: hubuse
-        env:
-          LOGIN_OUTCOME: ${{ steps.hublogin.outcome }}
-        run: |
-          if [ "$LOGIN_OUTCOME" = "success" ]; then echo "use=true" >> "$GITHUB_OUTPUT"; else echo "use=false" >> "$GITHUB_OUTPUT"; fi
-
-      - name: Image tags
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: |
-            ${{ env.GHCR_IMAGE }}
-            ${{ steps.hubuse.outputs.use == 'true' && env.HUB_IMAGE || '' }}
-          tags: |
-            type=edge,branch=main
-            type=sha,prefix=sha-,format=short
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-          flavor: |
-            latest=auto
-
-      - name: Create multi-arch manifests
+      - name: Copy to Docker Hub and sign
+        id: hubpush
+        if: steps.hublogin.outcome == 'success'
+        continue-on-error: true
         env:
           TAGS_JSON: ${{ steps.meta.outputs.json }}
-          HUB_ENABLED: ${{ steps.hubuse.outputs.use }}
-        working-directory: ${{ runner.temp }}/digests
+          GHCR_DIGEST: ${{ steps.ghcr.outputs.digest }}
         run: |
           set -euo pipefail
-          registries="$GHCR_IMAGE"
-          if [ "$HUB_ENABLED" = "true" ]; then registries="$registries $HUB_IMAGE"; fi
-          : > "$RUNNER_TEMP/signed.txt"
-          for reg in $registries; do
-            tags=()
-            while IFS= read -r t; do tags+=("$t"); done \
-              < <(jq -r --arg reg "$reg" '.tags[] | select(startswith($reg + ":"))' <<<"$TAGS_JSON")
-            [ "${#tags[@]}" -gt 0 ] || { echo "::error::no tags for $reg"; exit 1; }
-            tag_args=()
-            for t in "${tags[@]}"; do tag_args+=(-t "$t"); done
-            srcs=()
-            for d in *; do srcs+=("$reg@sha256:$d"); done
-            docker buildx imagetools create "${tag_args[@]}" "${srcs[@]}"
-            digest=$(docker buildx imagetools inspect "${tags[0]}" --format '{{json .Manifest}}' | jq -r .digest)
-            case "$digest" in sha256:*) ;; *) echo "::error::bad digest for $reg: $digest"; exit 1;; esac
-            echo "$reg@$digest" >> "$RUNNER_TEMP/signed.txt"
-            {
-              echo "### $reg"
-              echo
-              echo "Digest: \`$digest\`"
-              echo
-              echo "Tags:"
-              for t in "${tags[@]}"; do echo "- \`$t\`"; done
-              echo
-            } >> "$GITHUB_STEP_SUMMARY"
-          done
-
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-
-      - name: Sign manifests (cosign keyless)
-        run: |
-          set -euo pipefail
-          while IFS= read -r ref; do
-            cosign sign --yes "$ref"
-            echo "Signed: \`$ref\`" >> "$GITHUB_STEP_SUMMARY"
-          done < "$RUNNER_TEMP/signed.txt"
-
-      - name: Inspect published images
-        run: |
-          while IFS= read -r ref; do docker buildx imagetools inspect "$ref"; done < "$RUNNER_TEMP/signed.txt"
+          tag_args=()
+          first=
+          while IFS= read -r t; do
+            h="$HUB_IMAGE:${t#"$GHCR_IMAGE":}"
+            [ -n "$first" ] || first="$h"
+            tag_args+=(-t "$h")
+          done < <(jq -r '.tags[]' <<<"$TAGS_JSON")
+          docker buildx imagetools create "${tag_args[@]}" "$GHCR_IMAGE@$GHCR_DIGEST"
+          digest=$(docker buildx imagetools inspect "$first" --format '{{json .Manifest}}' | jq -r .digest)
+          case "$digest" in sha256:*) ;; *) echo "::error::bad Docker Hub digest: $digest"; exit 1;; esac
+          cosign sign --yes "$HUB_IMAGE@$digest"
+          {
+            echo "### $HUB_IMAGE"
+            echo
+            echo "Digest: \`$digest\`"
+            echo
+            echo "Signed: \`$HUB_IMAGE@$digest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Fail if Docker Hub was enabled but failed
-        if: always() && steps.hub.outputs.enabled == 'true' && steps.hubuse.outputs.use != 'true'
+        if: always() && steps.hub.outputs.enabled == 'true' && steps.hubpush.outcome != 'success'
         run: |
-          echo "::error::Docker Hub publishing failed (GHCR was published and signed). Check DOCKERHUB_USERNAME/DOCKERHUB_TOKEN; org access tokens use the org name as username."
+          echo "::error::Docker Hub publishing failed (GHCR was published and signed). Check DOCKERHUB_USERNAME/DOCKERHUB_TOKEN: org access tokens use the org name as username and need push on mirastack/*."
           exit 1
