@@ -1,0 +1,192 @@
+{
+  "$schema": "https://platformcosmo.io/schema/v1.json",
+  "meta": {
+    "version": "1",
+    "title": "Contributor push gate",
+    "description": "The pre-push hook runs make smoke-all on both lab VMs only when a push touches lab-affecting paths. Markdown-only pushes skip it."
+  },
+  "canvas": {
+    "theme": "light",
+    "grid": true
+  },
+  "nodes": [
+    {
+      "id": "dev",
+      "type": "client",
+      "label": "Developer"
+    },
+    {
+      "id": "push",
+      "type": "pipeline",
+      "label": "git push",
+      "icon": "lucide:git-branch"
+    },
+    {
+      "id": "hook",
+      "type": "gateway",
+      "label": ".githooks/pre-push",
+      "icon": "lucide:terminal"
+    },
+    {
+      "id": "filter",
+      "type": "firewall",
+      "label": "Path filter",
+      "badge": ".md ignored",
+      "icon": "lucide:shield"
+    },
+    {
+      "id": "arm",
+      "type": "vm",
+      "label": "smoke-all on mira",
+      "badge": "arm64",
+      "group": "lab"
+    },
+    {
+      "id": "amd",
+      "type": "vm",
+      "label": "smoke-all on mira-amd64",
+      "badge": "amd64",
+      "group": "lab"
+    },
+    {
+      "id": "gh",
+      "type": "repo",
+      "label": "GitHub main"
+    },
+    {
+      "id": "ci",
+      "type": "pipeline",
+      "label": "CI: lint + unit tests"
+    }
+  ],
+  "groups": [
+    {
+      "id": "lab",
+      "label": "Local lab VMs",
+      "style": "cluster"
+    }
+  ],
+  "edges": [
+    {
+      "id": "dev-push",
+      "from": "dev",
+      "to": "push"
+    },
+    {
+      "id": "push-hook",
+      "from": "push",
+      "to": "hook"
+    },
+    {
+      "id": "hook-filter",
+      "from": "hook",
+      "to": "filter"
+    },
+    {
+      "id": "filter-arm",
+      "from": "filter",
+      "to": "arm",
+      "style": "dashed"
+    },
+    {
+      "id": "filter-amd",
+      "from": "filter",
+      "to": "amd",
+      "style": "dashed"
+    },
+    {
+      "id": "filter-gh",
+      "from": "filter",
+      "to": "gh"
+    },
+    {
+      "id": "gh-ci",
+      "from": "gh",
+      "to": "ci"
+    }
+  ],
+  "steps": [
+    {
+      "caption": "1. A docs-only push (.md files): the filter skips the lab and the push goes through.",
+      "flows": [
+        {
+          "edge": "dev-push"
+        },
+        {
+          "edge": "push-hook"
+        },
+        {
+          "edge": "hook-filter"
+        },
+        {
+          "edge": "filter-gh"
+        },
+        {
+          "edge": "gh-ci"
+        }
+      ],
+      "duration": 5
+    },
+    {
+      "caption": "2. A push touching images, labs, vm, cli, Makefile or .githooks runs smoke-all on both VMs. On pass, the push goes through.",
+      "set": {
+        "arm": "healthy",
+        "amd": "healthy"
+      },
+      "flows": [
+        {
+          "edge": "dev-push"
+        },
+        {
+          "edge": "push-hook"
+        },
+        {
+          "edge": "hook-filter"
+        },
+        {
+          "edge": "filter-arm",
+          "kind": "heavy"
+        },
+        {
+          "edge": "filter-amd",
+          "kind": "heavy"
+        },
+        {
+          "edge": "filter-gh"
+        },
+        {
+          "edge": "gh-ci"
+        }
+      ],
+      "duration": 5
+    },
+    {
+      "caption": "3. A smoke-all failure blocks the push. Bypass with git push --no-verify.",
+      "set": {
+        "arm": "down",
+        "gh": "highlighted"
+      },
+      "flows": [
+        {
+          "edge": "dev-push"
+        },
+        {
+          "edge": "push-hook"
+        },
+        {
+          "edge": "hook-filter"
+        },
+        {
+          "edge": "filter-arm",
+          "kind": "failed"
+        },
+        {
+          "edge": "filter-amd",
+          "kind": "failed"
+        }
+      ],
+      "duration": 5
+    }
+  ],
+  "legend": "auto"
+}

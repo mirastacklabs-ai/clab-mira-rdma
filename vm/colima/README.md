@@ -4,6 +4,10 @@
 `rdma_rxe`, `siw` and `rdma_ucm` loaded at every boot. rxe needs kernel 7.1 or later to pass traffic between
 containers; the stock Ubuntu 24.04 kernels (6.8, 7.0) do not.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/lab-vms.dark.svg"><img alt="Isometric diagram of the Mac layout: macOS host, Colima default VM, and the mira (arm64) and mira-amd64 lab VMs on kernel 7.3.6." src="../../docs/diagrams/lab-vms.svg"></picture>
+
+*Three Colima VMs: `default` for builds and lint, plus the two lab VMs on the pinned kernel.*
+
 ## Requirements
 
 - Apple Silicon Mac, [Colima](https://github.com/abiosoft/colima) and the Docker CLI.

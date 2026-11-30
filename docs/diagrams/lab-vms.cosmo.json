@@ -1,0 +1,158 @@
+{
+  "$schema": "https://platformcosmo.io/schema/v1.json",
+  "meta": {
+    "version": "1",
+    "title": "Mac lab VM layout",
+    "description": "A macOS host runs Colima with a default VM for builds and lint, and two lab VMs (arm64 native, amd64 emulated) on the pinned mainline kernel 7.3.6 with RDMA modules."
+  },
+  "canvas": {
+    "theme": "light",
+    "grid": true
+  },
+  "nodes": [
+    {
+      "id": "script",
+      "type": "pipeline",
+      "icon": "lucide:terminal",
+      "label": "mira-vm.sh up",
+      "group": "mac"
+    },
+    {
+      "id": "smoke",
+      "type": "pipeline",
+      "icon": "lucide:terminal",
+      "label": "make smoke-all",
+      "group": "mac"
+    },
+    {
+      "id": "default",
+      "type": "vm",
+      "label": "Colima default",
+      "badge": "builds only",
+      "group": "mac"
+    },
+    {
+      "id": "mira",
+      "type": "vm",
+      "label": "mira (arm64, vz)",
+      "badge": "colima-mira",
+      "group": "mac"
+    },
+    {
+      "id": "amd64",
+      "type": "vm",
+      "label": "mira-amd64 (QEMU)",
+      "badge": "x86_64",
+      "group": "mac"
+    },
+    {
+      "id": "k-arm",
+      "type": "server",
+      "label": "Kernel 7.3.6 + rxe/siw",
+      "badge": "arm64",
+      "group": "mac"
+    },
+    {
+      "id": "k-amd",
+      "type": "server",
+      "label": "Kernel 7.3.6 + rxe/siw",
+      "badge": "amd64",
+      "group": "mac"
+    }
+  ],
+  "groups": [
+    {
+      "id": "mac",
+      "label": "macOS host (Apple Silicon)",
+      "style": "platform"
+    }
+  ],
+  "edges": [
+    {
+      "id": "script-mira",
+      "from": "script",
+      "to": "mira"
+    },
+    {
+      "id": "script-amd",
+      "from": "script",
+      "to": "amd64"
+    },
+    {
+      "id": "smoke-mira",
+      "from": "smoke",
+      "to": "mira"
+    },
+    {
+      "id": "smoke-amd",
+      "from": "smoke",
+      "to": "amd64"
+    },
+    {
+      "id": "mira-k",
+      "from": "mira",
+      "to": "k-arm",
+      "style": "dotted"
+    },
+    {
+      "id": "amd-k",
+      "from": "amd64",
+      "to": "k-amd",
+      "style": "dotted"
+    }
+  ],
+  "steps": [
+    {
+      "caption": "1. mira-vm.sh up installs the pinned kernel 7.3.6 in each lab VM. Colima default is not touched.",
+      "flows": [
+        {
+          "edge": "script-mira",
+          "kind": "heavy"
+        },
+        {
+          "edge": "script-amd",
+          "kind": "heavy"
+        }
+      ],
+      "duration": 4
+    },
+    {
+      "caption": "2. The VMs reboot into 7.3.6 and the RDMA modules load automatically.",
+      "set": {
+        "k-arm": "highlighted",
+        "k-amd": "highlighted"
+      },
+      "flows": [
+        {
+          "edge": "mira-k",
+          "kind": "health"
+        },
+        {
+          "edge": "amd-k",
+          "kind": "health"
+        }
+      ],
+      "duration": 4
+    },
+    {
+      "caption": "3. make smoke-all runs the smoke lab on both VMs, each through its own Docker context (colima-mira, colima-mira-amd64).",
+      "set": {
+        "k-arm": "healthy",
+        "k-amd": "healthy",
+        "smoke": "highlighted"
+      },
+      "flows": [
+        {
+          "edge": "smoke-mira",
+          "kind": "heavy"
+        },
+        {
+          "edge": "smoke-amd",
+          "kind": "heavy"
+        }
+      ],
+      "duration": 5
+    }
+  ],
+  "legend": "auto"
+}

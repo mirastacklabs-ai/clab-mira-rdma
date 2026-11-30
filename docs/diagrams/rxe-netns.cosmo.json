@@ -1,0 +1,125 @@
+{
+  "$schema": "https://platformcosmo.io/schema/v1.json",
+  "meta": {
+    "version": "1",
+    "title": "Why rxe needs kernel 7.1 or later",
+    "description": "Before kernel 7.1 rxe keeps its UDP/4791 socket in the init network namespace, so traffic between containers fails. From 7.1 each namespace has its own socket."
+  },
+  "canvas": {
+    "theme": "light",
+    "grid": true
+  },
+  "nodes": [
+    {
+      "id": "init",
+      "type": "vm",
+      "label": "VM init netns",
+      "badge": "UDP/4791 socket",
+      "group": "vmgrp"
+    },
+    {
+      "id": "br",
+      "type": "gateway",
+      "label": "veth + bridge",
+      "group": "vmgrp",
+      "icon": "lucide:ethernet-port"
+    },
+    {
+      "id": "a",
+      "type": "container",
+      "label": "Container A",
+      "badge": "rxe-a",
+      "group": "vmgrp"
+    },
+    {
+      "id": "b",
+      "type": "container",
+      "label": "Container B",
+      "badge": "rxe-b",
+      "group": "vmgrp"
+    }
+  ],
+  "groups": [
+    {
+      "id": "vmgrp",
+      "label": "Colima lab VM",
+      "style": "vpc"
+    }
+  ],
+  "edges": [
+    {
+      "id": "a-br",
+      "from": "a",
+      "to": "br",
+      "bidirectional": true
+    },
+    {
+      "id": "br-b",
+      "from": "br",
+      "to": "b",
+      "bidirectional": true
+    },
+    {
+      "id": "a-init",
+      "from": "a",
+      "to": "init",
+      "style": "dashed"
+    },
+    {
+      "id": "b-init",
+      "from": "b",
+      "to": "init",
+      "style": "dashed"
+    }
+  ],
+  "steps": [
+    {
+      "caption": "Kernel 6.8 or 7.0: the handshake works, but data goes to the init_net socket. The flow fails.",
+      "set": {
+        "init": "highlighted",
+        "a": "degraded",
+        "b": "degraded"
+      },
+      "flows": [
+        {
+          "from": "a",
+          "to": "br",
+          "kind": "failed"
+        },
+        {
+          "from": "br",
+          "to": "b",
+          "kind": "failed"
+        },
+        {
+          "from": "a",
+          "to": "init",
+          "kind": "failed"
+        }
+      ],
+      "duration": 5
+    },
+    {
+      "caption": "Kernel 7.1 and later (7.3.6): each netns has its own 4791 socket. The flow is healthy.",
+      "set": {
+        "init": "healthy",
+        "a": "healthy",
+        "b": "healthy"
+      },
+      "flows": [
+        {
+          "from": "a",
+          "to": "br",
+          "kind": "heavy"
+        },
+        {
+          "from": "br",
+          "to": "b",
+          "kind": "heavy"
+        }
+      ],
+      "duration": 5
+    }
+  ],
+  "legend": "auto"
+}

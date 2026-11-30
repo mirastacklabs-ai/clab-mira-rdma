@@ -1,0 +1,276 @@
+{
+  "$schema": "https://platformcosmo.io/schema/v1.json",
+  "meta": {
+    "version": "1",
+    "title": "MIRA RDMA lab architecture",
+    "description": "Real RDMA hosts around a simulated lossless switch. Metric values are illustrative. The switch, DCQCN agent, GUI and ibsim are planned, not built yet."
+  },
+  "canvas": {
+    "theme": "light",
+    "grid": true
+  },
+  "nodes": [
+    {
+      "id": "cli",
+      "type": "client",
+      "label": "mira CLI (planned)",
+      "icon": "lucide:terminal"
+    },
+    {
+      "id": "topoviewer",
+      "type": "client",
+      "label": "TopoViewer (planned)",
+      "icon": "lucide:laptop"
+    },
+    {
+      "id": "clab",
+      "type": "pipeline",
+      "label": "containerlab"
+    },
+    {
+      "id": "h1",
+      "type": "server",
+      "label": "mira-host h1",
+      "badge": "rxe/siw",
+      "group": "fabric"
+    },
+    {
+      "id": "h2",
+      "type": "server",
+      "label": "mira-host h2",
+      "badge": "rxe/siw",
+      "group": "fabric"
+    },
+    {
+      "id": "h3",
+      "type": "server",
+      "label": "mira-host h3 (rx)",
+      "badge": "rxe/siw",
+      "group": "fabric"
+    },
+    {
+      "id": "sw",
+      "type": "gateway",
+      "label": "mira-switch (planned)",
+      "badge": "FRR + mira-swd",
+      "group": "fabric",
+      "icon": "lucide:network"
+    },
+    {
+      "id": "ibsim",
+      "type": "server",
+      "label": "mira-ibsim (planned)",
+      "badge": "IB mgmt only"
+    },
+    {
+      "id": "vm",
+      "type": "metrics",
+      "label": "VictoriaMetrics"
+    },
+    {
+      "id": "grafana",
+      "type": "metrics",
+      "label": "Grafana"
+    }
+  ],
+  "groups": [
+    {
+      "id": "fabric",
+      "label": "Lab fabric (containerlab)",
+      "style": "cluster"
+    }
+  ],
+  "edges": [
+    {
+      "id": "cli-clab",
+      "from": "cli",
+      "to": "clab"
+    },
+    {
+      "id": "tv-clab",
+      "from": "topoviewer",
+      "to": "clab"
+    },
+    {
+      "id": "clab-sw",
+      "from": "clab",
+      "to": "sw",
+      "style": "dashed"
+    },
+    {
+      "id": "h1-sw",
+      "from": "h1",
+      "to": "sw",
+      "bidirectional": true
+    },
+    {
+      "id": "h2-sw",
+      "from": "h2",
+      "to": "sw",
+      "bidirectional": true
+    },
+    {
+      "id": "sw-h3",
+      "from": "sw",
+      "to": "h3",
+      "bidirectional": true
+    },
+    {
+      "id": "sw-vm",
+      "from": "sw",
+      "to": "vm",
+      "style": "dotted"
+    },
+    {
+      "id": "vm-grafana",
+      "from": "vm",
+      "to": "grafana"
+    },
+    {
+      "id": "clab-ibsim",
+      "from": "clab",
+      "to": "ibsim",
+      "style": "dotted"
+    }
+  ],
+  "flows": [
+    {
+      "from": "h1",
+      "to": "sw"
+    },
+    {
+      "from": "sw",
+      "to": "h3"
+    }
+  ],
+  "metrics": [
+    {
+      "id": "queue",
+      "label": "Queue depth",
+      "value": "5%"
+    },
+    {
+      "id": "ecn",
+      "label": "ECN marks",
+      "value": 0
+    },
+    {
+      "id": "pfc",
+      "label": "PFC pauses",
+      "value": 0
+    }
+  ],
+  "steps": [
+    {
+      "caption": "1. Healthy: RDMA writes cross the switch and the queue stays near empty. Values shown are illustrative.",
+      "duration": 4
+    },
+    {
+      "caption": "2. Incast: h1 and h2 send to h3 at once, so the queue toward h3 fills faster than it drains.",
+      "set": {
+        "sw": "degraded"
+      },
+      "flows": [
+        {
+          "from": "h1",
+          "to": "sw",
+          "kind": "heavy"
+        },
+        {
+          "from": "h2",
+          "to": "sw",
+          "kind": "heavy"
+        },
+        {
+          "from": "sw",
+          "to": "h3",
+          "kind": "heavy"
+        }
+      ],
+      "metrics": {
+        "queue": "72%"
+      },
+      "duration": 4
+    },
+    {
+      "caption": "3. Past the ECN threshold the switch marks packets. h3 returns CNPs (purple) and the sender cuts its rate.",
+      "flows": [
+        {
+          "from": "h1",
+          "to": "sw"
+        },
+        {
+          "from": "h2",
+          "to": "sw",
+          "kind": "heavy"
+        },
+        {
+          "from": "sw",
+          "to": "h3",
+          "kind": "heavy"
+        },
+        {
+          "from": "h3",
+          "to": "sw",
+          "color": "#7c3aed"
+        },
+        {
+          "from": "sw",
+          "to": "h1",
+          "color": "#7c3aed"
+        }
+      ],
+      "metrics": {
+        "queue": "58%",
+        "ecn": 1840
+      },
+      "duration": 5
+    },
+    {
+      "caption": "4. If the queue keeps rising, PFC pause (red) stops the sender so nothing drops. Overuse risks head-of-line blocking.",
+      "set": {
+        "h2": "highlighted"
+      },
+      "flows": [
+        {
+          "from": "h1",
+          "to": "sw"
+        },
+        {
+          "from": "sw",
+          "to": "h3",
+          "kind": "heavy"
+        },
+        {
+          "from": "sw",
+          "to": "h2",
+          "color": "#dc2626"
+        }
+      ],
+      "metrics": {
+        "queue": "81%",
+        "ecn": 3920,
+        "pfc": 37
+      },
+      "duration": 5
+    }
+  ],
+  "legend": [
+    {
+      "label": "RDMA write",
+      "color": "#0f766e"
+    },
+    {
+      "label": "Incast (heavy)",
+      "color": "#f97316"
+    },
+    {
+      "label": "CNP back to sender",
+      "color": "#7c3aed"
+    },
+    {
+      "label": "PFC pause",
+      "color": "#dc2626"
+    }
+  ]
+}

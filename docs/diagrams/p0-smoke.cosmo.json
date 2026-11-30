@@ -1,0 +1,179 @@
+{
+  "$schema": "https://platformcosmo.io/schema/v1.json",
+  "meta": {
+    "version": "1",
+    "title": "P0 smoke lab",
+    "description": "Two mira-host containers h1 and h2 on the Colima lab VM run ib_write_bw over soft-RoCE (rxe) or soft-iWARP (siw) on kernel 7.3.6."
+  },
+  "canvas": {
+    "theme": "light",
+    "grid": true
+  },
+  "nodes": [
+    {
+      "id": "runner",
+      "type": "pipeline",
+      "label": "containerlab runner",
+      "badge": "0.83.0",
+      "icon": "lucide:terminal"
+    },
+    {
+      "id": "h1",
+      "type": "container",
+      "label": "h1 10.0.0.1",
+      "badge": "eth1",
+      "group": "vm"
+    },
+    {
+      "id": "h2",
+      "type": "container",
+      "label": "h2 10.0.0.2",
+      "badge": "eth1",
+      "group": "vm"
+    },
+    {
+      "id": "rxe-h1",
+      "type": "server",
+      "label": "rxe-h1 device",
+      "group": "vm",
+      "icon": "lucide:ethernet-port"
+    },
+    {
+      "id": "rxe-h2",
+      "type": "server",
+      "label": "rxe-h2 device",
+      "group": "vm",
+      "icon": "lucide:ethernet-port"
+    },
+    {
+      "id": "kernel",
+      "type": "vm",
+      "label": "Kernel 7.3.6",
+      "badge": "rdma_rxe, siw",
+      "group": "vm"
+    }
+  ],
+  "groups": [
+    {
+      "id": "vm",
+      "label": "Colima lab VM (mira)",
+      "style": "vpc"
+    }
+  ],
+  "edges": [
+    {
+      "id": "runner-h1",
+      "from": "runner",
+      "to": "h1",
+      "style": "dashed"
+    },
+    {
+      "id": "runner-h2",
+      "from": "runner",
+      "to": "h2",
+      "style": "dashed"
+    },
+    {
+      "id": "h1-h2",
+      "from": "h1",
+      "to": "h2",
+      "label": "veth eth1-eth1",
+      "bidirectional": true
+    },
+    {
+      "id": "h1-dev",
+      "from": "h1",
+      "to": "rxe-h1",
+      "style": "dotted"
+    },
+    {
+      "id": "h2-dev",
+      "from": "h2",
+      "to": "rxe-h2",
+      "style": "dotted"
+    },
+    {
+      "id": "dev-kernel1",
+      "from": "rxe-h1",
+      "to": "kernel",
+      "style": "dotted"
+    },
+    {
+      "id": "dev-kernel2",
+      "from": "rxe-h2",
+      "to": "kernel",
+      "style": "dotted"
+    }
+  ],
+  "steps": [
+    {
+      "caption": "1. Deploy: containerlab creates h1 and h2 and links eth1 to eth1.",
+      "set": {
+        "h1": "highlighted",
+        "h2": "highlighted"
+      },
+      "flows": [
+        {
+          "edge": "runner-h1"
+        },
+        {
+          "edge": "runner-h2"
+        }
+      ],
+      "duration": 4
+    },
+    {
+      "caption": "2. mira-host-init creates rxe-h1 and rxe-h2 on top of eth1.",
+      "set": {
+        "h1": "healthy",
+        "h2": "healthy",
+        "rxe-h1": "highlighted",
+        "rxe-h2": "highlighted"
+      },
+      "flows": [
+        {
+          "edge": "h1-dev",
+          "kind": "health"
+        },
+        {
+          "edge": "h2-dev",
+          "kind": "health"
+        }
+      ],
+      "duration": 4
+    },
+    {
+      "caption": "3. ib_write_bw runs h2 to h1 over the veth link, through the kernel rxe driver.",
+      "set": {
+        "rxe-h1": "healthy",
+        "rxe-h2": "healthy"
+      },
+      "flows": [
+        {
+          "from": "h2",
+          "to": "h1",
+          "kind": "heavy"
+        },
+        {
+          "edge": "dev-kernel1"
+        },
+        {
+          "edge": "dev-kernel2"
+        }
+      ],
+      "duration": 5
+    },
+    {
+      "caption": "4. Teardown: destroy --cleanup removes the lab and both rxe devices.",
+      "set": {
+        "h1": "down",
+        "h2": "down",
+        "rxe-h1": "down",
+        "rxe-h2": "down"
+      },
+      "flows": [],
+      "duration": 4
+    }
+  ],
+  "legend": "auto"
+}

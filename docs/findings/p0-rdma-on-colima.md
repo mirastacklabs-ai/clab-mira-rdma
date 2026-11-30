@@ -18,6 +18,10 @@ Two containers on a Docker user bridge (veth). Containerlab 0.83.0 runs in the V
 Suspected cause (not yet proven by packet capture): rxe's UDP/4791 tunnel socket lives in `init_net`
 (`ss -uanp` shows `0.0.0.0:4791`), and neither kernel has rxe netns symbols. Upstream status is being researched.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../diagrams/rxe-netns.dark.svg"><img alt="Isometric diagram: before kernel 7.1 rxe keeps its UDP 4791 socket in the init netns and container traffic fails; from 7.1 each netns has its own socket." src="../diagrams/rxe-netns.svg"></picture>
+
+*Why rxe needs kernel 7.1 or later: the UDP/4791 socket moved from `init_net` to each network namespace.*
+
 ## Operational facts for images and labs
 
 - **6.8 kernel:** rxe and siw ship in `linux-modules-extra-$(uname -r)`. **7.0 HWE kernel:** they ship in

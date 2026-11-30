@@ -26,6 +26,10 @@ Override the Docker command with `make DOCKER="docker --context <name>" <target>
 `make smoke-all` (the lab smoke test on the arm64 and emulated amd64 Colima VMs) when a push changes
 `images/`, `labs/`, `vm/` or `cli/`, and blocks the push if it fails. Skip it with `git push --no-verify`.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/push-gate.dark.svg"><img alt="Isometric diagram of the push gate: the pre-push hook and path filter run smoke-all on both lab VMs only for lab-affecting pushes." src="docs/diagrams/push-gate.svg"></picture>
+
+*Docs-only pushes skip the lab; lab-affecting pushes must pass `make smoke-all`.*
+
 ## Pull requests
 
 - Keep PRs small and focused; one change per PR. Branch off `main`.

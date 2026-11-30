@@ -51,7 +51,8 @@ Clean up at the end of every task, and before the user goes offline.
 
 - Every build, test, lint and doc preview runs in a container on Colima's Docker runtime, via `make` (`make help`).
   On this Mac: `make DOCKER="docker --context colima" lint go-test go-build docs-build`.
-- Approved host exceptions (plan D11): `qemu` and `lima-additional-guestagents` via Homebrew, for the x86_64 lab VM.
+- Approved host exceptions (Homebrew only): `qemu`, `lima-additional-guestagents` (x86_64 lab VM, plan D11);
+  `node`, `ffmpeg`, `poppler`, `mupdf-tools` (PlatformCosmo diagrams: `pcosmo`, plan D13).
 - eBPF (`rp/`) needs clang/libbpf: add an `images/dev/` toolchain image when `rp/` work starts.
 
 ## Running labs (kernel modules required)

@@ -26,18 +26,13 @@ Last updated 2026-11-30 (paused: user travelling). Start here when resuming.
 
 ## Next, in order
 
-0. **Validate the merged ubuntu:26.04 base image (PR #1, merged 2026-11-30 as 95c4b8b without a local lab run).**
-   `main`'s `mira-host` now builds from `ubuntu:26.04`, which hasn't been tested:
-   - GitHub CI doesn't build images or run labs.
-   - The local `smoke-all` was blocked: `archive.ubuntu.com` and `security.ubuntu.com` were unreachable from this
-     network (port-80 timeouts; `ports.ubuntu.com` worked).
-
-   On resume:
-   1. Check reachability: `curl -I http://archive.ubuntu.com/ubuntu/dists/resolute/InRelease`.
-   2. Start both VMs, then run `make smoke-all`.
-   3. If it passes, fix the stale `# ubuntu:24.04` comment above `FROM` in `images/mira-host/Dockerfile`.
-   4. If the image build or the labs fail on 26.04 (package names, rdma-core, perftest, UCX), revert 95c4b8b,
-      or fix the package list, before any other lab work. The pre-push hook would block lab pushes until then.
+0. **PR #1 (ubuntu:26.04 base): validated 2026-11-30.**
+   - `smoke-all` passes on both arches with the 26.04 image: arm64 rxe 1440 MB/s, siw 4437 MB/s.
+   - Versions: rdma-core 61.0, perftest 25.01, UCX 1.20, Open MPI 5.0.10.
+   - The build used reachable mirrors (`ports.ubuntu.com` for arm64, `mirror.us.leaseweb.net` for amd64), because
+     this network couldn't reach `archive.ubuntu.com` or `security.ubuntu.com`.
+   - **Still to do:** fix the stale `# ubuntu:24.04` comment above `FROM` in `images/mira-host/Dockerfile`.
+     This touches `images/`, so the pre-push hook runs `smoke-all`, which needs `archive.ubuntu.com` to be reachable.
 1. **Follow-ups found in P0:**
    - **Device names.** `mira-host-init` should include the lab name in device names, so two labs with the same node names can run at once. Use containerlab's `CLAB_LABEL_*` env vars.
    - **Kernel pin.** Bump to 7.4.y stable when it ships (fix 4af07308d822; enables IPv6 RoCE).
@@ -45,6 +40,9 @@ Last updated 2026-11-30 (paused: user travelling). Start here when resuming.
      `uname -r` matches. That gives rollback if a future pin fails to boot.
    - **CI image build.** Add `image-mira-host` to CI (multi-arch buildx), and publish to GHCR with cosign later (plan §10).
 2. **P1 MVP:** lossy fabric (plain Linux router), lab engine (`mira lab ...`), modules M0–M1.
+3. **Close-out, after all planned tasks (plan §8): diagrams refresh.** Regenerate every diagram in
+   `docs/diagrams/` (see its README for the commands) to match the as-built system. Drop the "(planned)" labels,
+   use measured metrics, and add diagrams for new labs.
 
 ## Environment (verify on resume)
 

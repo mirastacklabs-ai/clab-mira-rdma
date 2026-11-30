@@ -3,6 +3,10 @@
 Two `mira-host` containers (`h1`, `h2`) joined by one link. The lab runs `ib_write_bw` and
 `ib_send_lat` between them over soft-RoCE (rxe) and then soft-iWARP (siw).
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/p0-smoke.dark.svg"><img alt="Isometric diagram of the P0 smoke lab: h1 and h2 linked eth1 to eth1 inside the Colima lab VM, each with an rxe device." src="../../docs/diagrams/p0-smoke.svg"></picture>
+
+*Deploy, create the rxe devices, run `ib_write_bw` from h2 to h1, then tear down.*
+
 ## What it proves
 
 This is the P0 exit criterion on the Mac: two containers run `ib_write_bw` over rxe and over siw

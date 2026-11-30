@@ -42,6 +42,10 @@ An open-source, free, laptop-runnable lab platform where **network engineers lea
 
 ## 3. Architecture
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/architecture.dark.svg"><img alt="Isometric diagram: RDMA hosts connected through a simulated lossless switch, with telemetry, showing incast, ECN and CNP feedback, and PFC pause." src="diagrams/architecture.svg"></picture>
+
+*Animated overview. The switch, DCQCN agent, GUI and ibsim are planned; hosts, containerlab and the lab VMs work today.*
+
 ```text
 ┌──────────────────────────────── Learner ────────────────────────────────┐
 │  TopoViewer (VS Code / Desktop / Web) + MIRA RDMA pack   │  mira CLI   │
@@ -214,6 +218,7 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 | **P6 Curriculum v1** | M6–M10, `mira-traffic`, `mira-ibsim` | 2–3 wks | All modules pass CI checks; docs site complete | **v1.0** |
 | **P7 Fidelity** | ns-3 port, fidelity and offline modes, comparison reports | 4–6 wks | Golden scenarios agree qualitatively between fast mode and ns-3 | v1.x |
 | **P8 MCP / AI tutor** | MCP server over the lab engine + metrics; tutor hints | TBD | Next design discussion | v2.x |
+| **Close-out: diagrams refresh** | After all planned tasks: regenerate every PlatformCosmo diagram in `docs/diagrams/` from the as-built system. Drop the "(planned)" labels, replace illustrative metric values with measured ones, and add diagrams for new labs and components | about 1 day | Every diagram matches the shipped system; lint and docs-build pass | with the final release |
 
 ---
 
@@ -300,3 +305,4 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 | D10 | Lab-test cadence | `make smoke-all` on both VMs, run by a git pre-push hook when `images/`, `labs/`, `vm/` or `cli/` change; CI runs lint and unit tests only |
 | D11 | amd64 emulation | QEMU and `lima-additional-guestagents` installed on the Mac via Homebrew for Colima's x86_64 VM: the only approved exceptions to "install nothing on the host" (2026-11-30) |
 | D12 | Missing lab VM | `smoke-all` skips an arch whose Colima profile doesn't exist, with a loud WARN; it fails only on real test failures |
+| D13 | Diagram tooling | PlatformCosmo (`pcosmo`) diagrams in `docs/diagrams/`. `node`, `ffmpeg`, `poppler` and `mupdf-tools` installed on the Mac via Homebrew as approved host exceptions (2026-11-30) |
