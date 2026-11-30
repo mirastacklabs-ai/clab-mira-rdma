@@ -56,6 +56,7 @@ make smoke-all                                                         # both ar
 ## Working rules
 
 See CLAUDE.md:
+
 - **Golden rules:** orchestrator health checks, escalation, preflight, waiter discipline, open questions as
   options, clean workspace.
 - **Containers only:** with the approved host exceptions listed above.
