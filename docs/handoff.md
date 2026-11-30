@@ -1,6 +1,6 @@
 # Handoff: P0 Foundations
 
-Last updated 2026-11-30. Start here when resuming.
+Last updated 2026-11-30 (paused: user travelling). Start here when resuming.
 
 ## Status
 
@@ -26,6 +26,15 @@ Last updated 2026-11-30. Start here when resuming.
 
 ## Next, in order
 
+0. **Dependabot PR #1 (mira-host base `ubuntu:24.04` to `26.04`): not merged, not yet validated.**
+   - GitHub CI is green, but CI doesn't build the image or run labs.
+   - The local `smoke-all` test on 2026-11-30 couldn't build the image: `archive.ubuntu.com` and
+     `security.ubuntu.com` were unreachable from this network (port-80 timeouts; `ports.ubuntu.com` worked).
+     That was an environment failure, not a 26.04 packaging failure.
+   - On resume, check reachability (`curl -I http://archive.ubuntu.com/ubuntu/dists/resolute/InRelease`).
+     Then apply the PR onto `main` in a temp branch (its branch predates `smoke-all`) and run `make smoke-all`.
+     Merge only if it passes, and fix the stale `# ubuntu:24.04` Dockerfile comment.
+
 1. **Follow-ups found in P0:**
    - **Device names.** `mira-host-init` should include the lab name in device names, so two labs with the same node names can run at once. Use containerlab's `CLAB_LABEL_*` env vars.
    - **Kernel pin.** Bump to 7.4.y stable when it ships (fix 4af07308d822; enables IPv6 RoCE).
@@ -37,6 +46,7 @@ Last updated 2026-11-30. Start here when resuming.
 ## Environment (verify on resume)
 
 ```sh
+vm/colima/mira-vm.sh up && MIRA_ARCH=x86_64 vm/colima/mira-vm.sh up   # lab VMs are stopped when idle
 docker context show                      # expect: colima
 colima list                              # default (untouched), mira (arm64), mira-amd64 (x86_64, QEMU)
 vm/colima/mira-vm.sh status              # expect kernel 7.3.6, modules loaded, pin OK
