@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[package]
+name = "swd-ebpf"
+description = "swd XDP program (aya-ebpf); compiled for bpfel-unknown-none by `make swd-build`"
+version = "0.2.0-alpha.0"
+edition = "2024"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+aya-ebpf = "=0.3.0"
+
+[[bin]]
+name = "swd-ebpf"
+path = "src/main.rs"
+
+# Own workspace: not part of the stable workspace in ../Cargo.toml.
+[workspace]
+
+[profile.dev]
+opt-level = 3
+debug = 2
+panic = "abort"
+overflow-checks = false
+
+[profile.release]
+lto = true
+panic = "abort"
+codegen-units = 1
+debug = 2
