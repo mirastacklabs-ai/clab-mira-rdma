@@ -4,15 +4,12 @@
 use std::{
     alloc::{Layout, alloc_zeroed},
     collections::VecDeque,
-    num::NonZeroU32,
     ptr::NonNull,
     sync::{Arc, atomic::AtomicU64},
     time::Instant,
 };
 
-use xdpilone::{
-    DeviceQueue, IfInfo, RingRx, RingTx, Socket, SocketConfig, Umem, UmemConfig, xdp::XdpDesc,
-};
+use crate::xsk::{XdpDesc, Xsk};
 
 pub const FRAME: u32 = 4096;
 const RX_FRAMES: u32 = 1024;
@@ -94,12 +91,8 @@ pub struct Port {
     pub fifo: VecDeque<(u64, u32)>,
     pending_fill: Vec<u64>,
     pub shaper: Shaper,
-    pub(crate) rx: RingRx,
-    pub(crate) tx: RingTx,
-    pub(crate) dq: DeviceQueue,
+    xsk: Xsk,
     base: NonNull<u8>,
-    sock_fd: i32,
-    _umem: Umem,
 }
 
 // SAFETY: the UMEM area is leaked, process-lifetime memory; a Port is only ever used by one thread at a time.
@@ -111,43 +104,21 @@ impl Port {
         let layout = Layout::from_size_align(total, 4096).map_err(|e| e.to_string())?;
         // SAFETY: non-zero size, valid layout; the memory is intentionally leaked (lives as long as the process).
         let base = NonNull::new(unsafe { alloc_zeroed(layout) }).ok_or("out of memory")?;
-        let area = NonNull::slice_from_raw_parts(base, total);
-        let cfg = UmemConfig {
-            fill_size: 2048,
-            complete_size: 2048,
-            frame_size: FRAME,
-            headroom: 0,
-            flags: 0,
-        };
         // SAFETY: the area is page aligned, writable and never freed.
-        let umem = unsafe { Umem::new(cfg, area) }.map_err(|e| format!("umem: {e}"))?;
-        let mut info = IfInfo::invalid();
-        let cname = std::ffi::CString::new(name).map_err(|e| e.to_string())?;
-        info.from_name(&cname)
-            .map_err(|e| format!("ifinfo {name}: {e}"))?;
-        info.set_queue(0);
-        let sock = Socket::with_shared(&info, &umem).map_err(|e| format!("socket: {e}"))?;
-        let mut dq = umem.fq_cq(&sock).map_err(|e| format!("fq/cq: {e}"))?;
-        let rxtx = umem
-            .rx_tx(
-                &sock,
-                &SocketConfig {
-                    rx_size: NonZeroU32::new(RX_FRAMES),
-                    tx_size: NonZeroU32::new(TX_FRAMES),
-                    bind_flags: SocketConfig::XDP_BIND_COPY,
-                },
+        let xsk = unsafe {
+            Xsk::open(
+                base.as_ptr(),
+                total,
+                FRAME,
+                ifindex,
+                0,
+                [2048, 2048, RX_FRAMES, TX_FRAMES],
             )
-            .map_err(|e| format!("rx_tx: {e}"))?;
-        let rx = rxtx.map_rx().map_err(|e| format!("map_rx: {e}"))?;
-        let tx = rxtx.map_tx().map_err(|e| format!("map_tx: {e}"))?;
-        umem.bind(&rxtx)
-            .map_err(|e| format!("bind {name} (queue 0, copy mode): {e}"))?;
-        {
-            let mut w = dq.fill(RX_FRAMES);
-            w.insert((0..RX_FRAMES).map(|i| u64::from(i) * u64::from(FRAME)));
-            w.commit();
         }
-        let sock_fd = dq.as_raw_fd();
+        .map_err(|e| format!("{name}: {e}"))?;
+        let pending_fill = (0..RX_FRAMES)
+            .map(|i| u64::from(i) * u64::from(FRAME))
+            .collect();
         let free_tx = (RX_FRAMES..RX_FRAMES + TX_FRAMES)
             .map(|i| u64::from(i) * u64::from(FRAME))
             .collect();
@@ -158,19 +129,20 @@ impl Port {
             ctr: Arc::new(Counters::default()),
             free_tx,
             fifo: VecDeque::new(),
-            pending_fill: Vec::new(),
+            pending_fill,
             shaper: Shaper::new(shaper_mbps),
-            rx,
-            tx,
-            dq,
+            xsk,
             base,
-            sock_fd,
-            _umem: umem,
         })
     }
 
     pub fn socket_fd(&self) -> i32 {
-        self.sock_fd
+        self.xsk.fd()
+    }
+
+    /// Dequeue received descriptors (the frames stay ours until returned with `refill`).
+    pub fn rx_pop(&mut self, out: &mut [XdpDesc]) -> usize {
+        self.xsk.rx.pop(out)
     }
 
     /// Frame bytes at UMEM offset `addr`.
@@ -190,75 +162,64 @@ impl Port {
 
     /// Reap TX completions back into the free pool; returns the number reaped.
     pub fn reap(&mut self) -> u32 {
-        let mut r = self.dq.complete(256);
-        let mut n = 0;
-        while let Some(a) = r.read() {
-            self.free_tx.push(a & !u64::from(FRAME - 1));
-            n += 1;
-        }
-        r.release();
-        n
+        let mut buf = [0u64; 256];
+        let n = self.xsk.comp.pop(&mut buf);
+        self.free_tx
+            .extend(buf[..n].iter().map(|a| a & !u64::from(FRAME - 1)));
+        n as u32
     }
 
-    /// Return RX frames to the fill ring. The ring's cached view can offer fewer slots than asked for, so frames
-    /// that do not fit stay in `pending_fill` and are retried on the next call (frames are never lost).
+    /// Return RX frames to the fill ring. The ring can take fewer entries than offered; the rest stays in
+    /// `pending_fill` and is retried on the next call (frames are never lost).
     pub fn refill(&mut self, addrs: &[u64]) {
         self.pending_fill
             .extend(addrs.iter().map(|a| a & !u64::from(FRAME - 1)));
-        while !self.pending_fill.is_empty() {
-            let want = self.pending_fill.len().min(256) as u32;
-            let mut w = self.dq.fill(want);
-            let cap = w.capacity() as usize;
-            if cap == 0 {
-                return;
-            }
-            let start = self.pending_fill.len() - cap;
-            w.insert(self.pending_fill[start..].iter().copied());
-            w.commit();
-            drop(w);
-            self.pending_fill.truncate(start);
+        if self.pending_fill.is_empty() {
+            return;
         }
+        let n = self.xsk.fill.push(&self.pending_fill);
+        self.pending_fill.drain(..n);
     }
 
     /// Move shaped frames from the FIFO to the TX ring; returns the number sent.
     pub fn release(&mut self, now: Instant) -> u32 {
+        use std::sync::atomic::Ordering::Relaxed;
         // Copy-mode TX sends at most one budget (32 frames) per syscall: keep kicking while descriptors are pending.
-        let backlog = self.tx.pending();
+        let backlog = self.xsk.tx.pending();
         if backlog > 0 {
-            self.tx.wake();
+            self.xsk.kick_tx();
         }
         if self.fifo.is_empty() {
             return backlog.min(1);
         }
         self.shaper.refill(now);
-        let mut w = self.tx.transmit(self.fifo.len().min(64) as u32);
-        let mut sent = 0u32;
-        let (mut pk, mut by) = (0u64, 0u64);
-        while sent < w.capacity() {
+        let cap = self.xsk.tx.free(self.fifo.len().min(64) as u32) as usize;
+        let mut batch = [XdpDesc::default(); 64];
+        let mut k = 0;
+        let mut by = 0u64;
+        while k < cap {
             let Some(&(addr, len)) = self.fifo.front() else {
                 break;
             };
             if !self.shaper.take(len) {
                 break;
             }
-            w.insert_once(XdpDesc {
+            batch[k] = XdpDesc {
                 addr,
                 len,
                 options: 0,
-            });
+            };
             self.fifo.pop_front();
-            sent += 1;
-            pk += 1;
+            k += 1;
             by += u64::from(len);
         }
-        w.commit();
-        drop(w);
-        if sent > 0 {
-            self.tx.wake();
-            use std::sync::atomic::Ordering::Relaxed;
-            self.ctr.tx_packets.fetch_add(pk, Relaxed);
+        if k > 0 {
+            let sent = self.xsk.tx.push(&batch[..k]);
+            debug_assert_eq!(sent, k);
+            self.xsk.kick_tx();
+            self.ctr.tx_packets.fetch_add(k as u64, Relaxed);
             self.ctr.tx_bytes.fetch_add(by, Relaxed);
         }
-        sent.max(backlog.min(1))
+        (k as u32).max(backlog.min(1))
     }
 }
