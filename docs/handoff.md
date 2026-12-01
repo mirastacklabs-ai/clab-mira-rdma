@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-01 10:55. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
+Last updated 2026-12-01 10:50. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
 not merged). `main` is clean at `v0.1.0-alpha.1`.
 
 ## Task list
@@ -10,7 +10,7 @@ not merged). `main` is clean at `v0.1.0-alpha.1`.
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, tagged `v0.1.0-alpha.1` | `main` |
 | P2.1 | Rust workspace skeleton, eBPF build image (`images/dev/rust-bpf`), Rust CI job | Done | `p2-switch-v1` |
-| P2.2 | Forwarding spike: XDP + AF_XDP (xdpilone), FIB sync, `mira-switch` image, benchmark both VMs | **Spike done on both arches** (benchmarked); D5 default needs a decision for amd64 | `p2-switch-v1` |
+| P2.2 | Forwarding spike: XDP + AF_XDP (xdpilone), FIB sync, `mira-switch` image, benchmark both VMs | **Spike done on both arches** (benchmarked); D26, D27 decided | `p2-switch-v1` |
 | P2.3 | `swd-qos`: classifier, WRED/ECN, shaper, strict + DWRR, egress port (18 tests) | Done | `p2-switch-v1` |
 | P2.4 | `swd-config` schema + control protocol, `mira-cli` (31 tests; MTU 1500, max 3498) | Done | `p2-switch-v1` |
 | P2.5 | Wire QoS, control socket, exporter into `mira-swd`; component tests; `mira-switch` CI publish | Next | — |
@@ -31,7 +31,7 @@ go offline on time); **run `caffeinate -i make smoke-all` before merging P2**.
 ## Status
 
 - Target: **v1.0, full scope, about 3.5–4 months** (solo + Claude Code subagents). v0.x are internal milestones.
-  See [plan.md](plan.md) §8 and §14 (decisions D1–D25).
+  See [plan.md](plan.md) §8 and §14 (decisions D1–D27).
 - **P0 Foundations: complete** (lab VMs `mira` arm64 and `mira-amd64` x86_64 on pinned 7.3.6; images published and
   signed to GHCR and Docker Hub; verifying needs cosign v3+).
 - **P1 MVP: complete, tagged `v0.1.0-alpha.1`.** Spec: [specs/p1-mvp.md](specs/p1-mvp.md).
@@ -52,14 +52,11 @@ go offline on time); **run `caffeinate -i make smoke-all` before merging P2**.
 
 ## P2 resume notes
 
-**Open decisions (ask first, in one round):**
+**Decided 2026-12-01 (plan §14):**
 
-1. **D5 default on amd64.** The QEMU amd64 VM's hosts push only ~395 Mbit/s TCP each (switch 0–33% busy, no drops),
-   so even 2:1 incast (~790 Mb/s) can't congest a 1000 Mb/s port: queues, ETS and ECN won't show on amd64. Options:
-   a per-arch default port speed (e.g. 200 Mb/s on amd64, same buffer scaling), a lower global default, or keep
-   1000 Mb/s and design labs with ≥ 3:1 incast.
-2. **Licence:** `xdpilone` (AF_XDP rings, D24) is **EUPL-1.2**. Decide whether that's acceptable for the
-Apache-2.0 `mira-swd` binary, or replace it (e.g. own AF_XDP ring code over libc, as `swd-fib` already does for netlink).
+- **D26:** per-arch default sim speed: 1000 Mb/s (= 400G) on arm64/native; the QEMU amd64 VM defaults to 200 Mb/s
+  with buffers scaled the same (its hosts push only ~395 Mbit/s each).
+- **D27:** replace `xdpilone` (EUPL-1.2) with our own AF_XDP ring code over libc; aya stays for the XDP program.
 
 Spike state (forwarding works end to end on arm64; `make rust-lint rust-test lint` pass):
 
@@ -86,8 +83,11 @@ On amd64 the VM, not the switch, is the limit. Shaped TCP retransmits (arm64) ar
 
 Next steps, in order:
 
-1. Ask the two open decisions above.
-2. P2.5: wire `swd-qos` + `swd-config` + control socket (`/run/mira/swd.sock`) + `/metrics` into `mira-swd`; FRR in the
+1. D27: replace xdpilone with own AF_XDP rings (UMEM, fill/completion/RX/TX rings over libc mmap + `setsockopt`
+   XDP_*); keep the `Port::refill` leftover handling and the TX re-kick; re-run `labs/p2-spike/bench.sh` on both arches.
+2. D26: per-arch default speed (detect amd64-under-QEMU or take it from the lab VM / `mira` context) in
+   `swd-config` defaults, `mira-switch-init` and the spec; update spec §3/§4.
+3. P2.5: wire `swd-qos` + `swd-config` + control socket (`/run/mira/swd.sock`) + `/metrics` into `mira-swd`; FRR in the
    image; component tests (ETS ±10%, ECN-marked > 0, tail drops); `mira-switch` in the image CI workflow;
    `MIRA_SWITCH_IMAGE` in the lab engine. Then P2.6 (M2 lab, `smoke-all`, merge, tag `v0.2.0-alpha.1`).
 

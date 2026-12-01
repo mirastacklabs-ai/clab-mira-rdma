@@ -318,3 +318,5 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 | D23 | Phase cadence to v1.0 | Each phase: plan → build → gate → merge → tag `v0.N.0-alpha.1` (publishes images), then a short report and on to the next phase without waiting (2026-12-01) |
 | D24 | AF_XDP stack | Pure Rust: aya (XDP redirect program + loader) and xdpilone (AF_XDP rings); no libxdp/C deps. eBPF build toolchain (nightly + bpf-linker) lives in a pinned container image (2026-12-01) |
 | D25 | `mira-cli` language | Rust, in the `swd/` workspace, sharing the config schema types with `mira-swd` (2026-12-01) |
+| D26 | Port speed on amd64 (amends D5) | Per-arch default sim speed: 1000 Mb/s = 400G on arm64 and native hosts; the QEMU amd64 VM defaults to 200 Mb/s with buffers and thresholds scaled the same, because its hosts push only ~395 Mbit/s each and could not congest a 1000 Mb/s port (2026-12-01) |
+| D27 | AF_XDP rings (amends D24) | Replace `xdpilone` (EUPL-1.2) with our own AF_XDP ring code over libc, keeping `mira-swd` Apache-2.0; aya stays for the XDP program and loader (2026-12-01) |
