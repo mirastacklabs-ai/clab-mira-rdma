@@ -315,3 +315,6 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 | D20 | M1 drop mechanism | tc netem random loss on the router first, then a stretch task with a `tbf` bottleneck and 2:1 incast tail-drop (2026-11-30) |
 | D21 | Lab gate | `make smoke-all` (and so the pre-push hook) runs `mira lab verify --all` on both lab VMs after the P0 smoke (2026-11-30) |
 | D22 | v0.1 tag | Tag `v0.1.0-alpha.1` once P1 passes the gate (2026-11-30) |
+| D23 | Phase cadence to v1.0 | Each phase: plan → build → gate → merge → tag `v0.N.0-alpha.1` (publishes images), then a short report and on to the next phase without waiting (2026-12-01) |
+| D24 | AF_XDP stack | Pure Rust: aya (XDP redirect program + loader) and xdpilone (AF_XDP rings); no libxdp/C deps. eBPF build toolchain (nightly + bpf-linker) lives in a pinned container image (2026-12-01) |
+| D25 | `mira-cli` language | Rust, in the `swd/` workspace, sharing the config schema types with `mira-swd` (2026-12-01) |

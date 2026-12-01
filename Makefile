@@ -22,9 +22,13 @@ GO_RUN           = $(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -e GOPATH=/
 RUST_RUN         = $(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -e CARGO_HOME=/usr/local/cargo \
                    -e RUSTUP_HOME=/usr/local/rustup -v mira-cargo:/usr/local/cargo -v mira-rustup:/usr/local/rustup \
                    -v "$(CURDIR)":/w -w /w/swd
+# eBPF toolchain image (images/dev/rust-bpf): only for swd-build. Rustup stays in the image; only the cargo cache is a volume.
+RUST_BPF_IMAGE   ?= mira-dev-rust-bpf:local
+RUST_BPF_RUN     = $(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -v mira-cargo-bpf:/usr/local/cargo \
+                   -v "$(CURDIR)":/w -w /w/swd
 
 .DEFAULT_GOAL := help
-.PHONY: help lint lint-md lint-docker lint-sh go-test go-lint go-build go-vet-darwin rust-test rust-lint docs-serve docs-build clean-cache _need-cli
+.PHONY: help lint lint-md lint-docker lint-sh go-test go-lint go-build go-vet-darwin rust-test rust-lint dev-image-rust-bpf swd-build docs-serve docs-build clean-cache _need-cli
 
 help: ## Show this help
 	@awk 'BEGIN{FS=":.*## "} /^[a-zA-Z_-]+:.*## /{printf "  \033[36m%-12s\033[0m %s\n",$$1,$$2}' $(MAKEFILE_LIST)
@@ -66,7 +70,15 @@ rust-test: ## Run cargo test in swd/ (no-op if swd/Cargo.toml is absent)
 
 rust-lint: ## Run cargo fmt --check and clippy in swd/ (no-op if swd/Cargo.toml is absent)
 	@if [ ! -f swd/Cargo.toml ]; then echo "rust-lint: swd/Cargo.toml absent, skipping"; else \
-	$(RUST_RUN) $(RUST_IMAGE) sh -c 'rustup component add clippy rustfmt && cargo fmt --check && cargo clippy -- -D warnings'; fi
+	$(RUST_RUN) $(RUST_IMAGE) sh -c 'rustup component add clippy rustfmt && cargo fmt --check && cargo clippy --all-targets -- -D warnings'; fi
+
+dev-image-rust-bpf: ## Build the pinned eBPF toolchain image (mira-dev-rust-bpf:local, images/dev/rust-bpf)
+	$(DOCKER) build -t $(RUST_BPF_IMAGE) images/dev/rust-bpf
+
+swd-build: ## Build the XDP object (nightly, bpfel) and release binaries for the local arch into swd/target/ (needs dev-image-rust-bpf)
+	$(RUST_BPF_RUN) $(RUST_BPF_IMAGE) sh -ec 'cd swd-ebpf && CARGO_TARGET_DIR=/w/swd/target/ebpf cargo +"$$MIRA_BPF_NIGHTLY" build --release; \
+	  cp /w/swd/target/ebpf/bpfel-unknown-none/release/swd-ebpf /w/swd/target/swd-xdp.o; \
+	  cd .. && SWD_EBPF_OBJ=/w/swd/target/swd-xdp.o cargo build --release'
 
 docs-serve: ## Preview docs at http://localhost:8000
 	$(DOCKER) run --rm --user $(UID_GID) -p $(DOCS_PORT):8000 -v "$(CURDIR)":/docs $(MKDOCS_IMAGE) serve -a 0.0.0.0:8000
@@ -74,8 +86,8 @@ docs-serve: ## Preview docs at http://localhost:8000
 docs-build: ## Build docs into site/ with --strict
 	$(DOCKER) run --rm --user $(UID_GID) -v "$(CURDIR)":/docs $(MKDOCS_IMAGE) build --strict
 
-clean-cache: ## Remove the named cache volumes (mira-go, mira-cargo, mira-rustup)
-	-$(DOCKER) volume rm mira-go mira-cargo mira-rustup
+clean-cache: ## Remove the named cache volumes (mira-go, mira-cargo, mira-rustup, mira-cargo-bpf)
+	-$(DOCKER) volume rm mira-go mira-cargo mira-rustup mira-cargo-bpf
 
 _need-cli:
 	@test -f cli/go.mod || { echo "cli/go.mod not found: the Go CLI has not been created yet"; exit 1; }

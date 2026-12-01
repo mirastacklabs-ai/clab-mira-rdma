@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "swd-qos"
+description = "swd pure QoS logic: classifier, queues, scheduler, shaper, WRED/ECN"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+swd-config.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
