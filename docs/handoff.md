@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-01 13:05. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
+Last updated 2026-12-01 13:15. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
 not merged). `main` is clean at `v0.1.0-alpha.1`.
 
 ## Task list
@@ -14,7 +14,7 @@ not merged). `main` is clean at `v0.1.0-alpha.1`.
 | P2.3 | `swd-qos`: classifier, WRED/ECN, shaper, strict + DWRR, egress port (18 tests) | Done | `p2-switch-v1` |
 | P2.4 | `swd-config` schema + control protocol, `mira-cli` (31 tests; MTU 1500, max 3498) | Done | `p2-switch-v1` |
 | P2.5a | D27: own AF_XDP rings replace xdpilone; re-benchmark both arches | **In progress** | `p2-switch-v1` (uncommitted) |
-| P2.5b | Lab engine `MIRA_SWITCH_IMAGE` + `MIRA_PORT_SPEED` (D26); `smoke-all` builds `mira-switch:dev`; CI publishes `mira-switch` | **In progress** | `p2-switch-v1` (uncommitted) |
+| P2.5b | Lab engine `MIRA_SWITCH_IMAGE` + `MIRA_PORT_SPEED` (D26); `smoke-all` builds `mira-switch:dev`; CI publishes `mira-switch` | Done (CI mira-switch path untested on runners) | `p2-switch-v1` |
 | P2.5c | Wire QoS, config, control socket, `/metrics`, FRR, `MIRA_PORT_SPEED` into `mira-swd`; component tests | Next (after P2.5a) | — |
 | P2.6 | Lab M2, gate (`smoke-all`), merge, tag `v0.2.0-alpha.1` | Queued | — |
 | P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | Queued | — |
@@ -28,7 +28,8 @@ not merged). `main` is clean at `v0.1.0-alpha.1`.
 
 Phase cadence (D23): plan → build → gate → merge → tag, then report and continue. Spec for P2:
 [specs/p2-switch-v1.md](specs/p2-switch-v1.md). The WIP branch was pushed with `--no-verify` (approved 2026-12-01 to
-go offline on time); **run `caffeinate -i make smoke-all` before merging P2**.
+go offline on time); WIP pushes on this branch skip the hook (approved 2026-12-01); **run `caffeinate -i make smoke-all`
+before merging P2**. Never `make -n smoke-all`: it used to run the real gate via `$(MAKE)` (now removed).
 
 ## Status
 
