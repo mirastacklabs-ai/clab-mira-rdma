@@ -51,19 +51,14 @@ port_stats() { dk exec "$SW" sh -c "grep 'swd: $1 ' /var/log/mira/swd.log | tail
 field() { sed -n "s/.*[ \\[]$2=\\([0-9]*\\).*/\\1/p" <<<"$1" | head -1; }
 rxtx() { sed -n "s/.* $2 \\([0-9]*\\)p.*/\\1/p" <<<"$1" | head -1; }
 
-# Drops during a test = delta of (tx_full + neigh_miss + no_route + xsk rx_dropped) over both ports, plus packets rx - tx.
+# Drops so far: port drops + queue tail/WRED drops, from the control socket.
 drop_total() {
-  local t=0 p s
-  for p in eth1 eth2; do
-    s="$(port_stats $p)"
-    for k in tx_full neigh_miss no_route rx_dropped; do t=$((t + $(field "$s" $k))); done
-  done
-  echo "$t"
+  dk exec "$SW" sh -c "mira-cli show queue counters --json | jq '[.ports[] | ((.drops | add) + ([.queues[].drops | .tail + .wred] | add))] | add'" 2>/dev/null || echo 0
 }
 
 # Share of data-plane loop iterations that did work between two swd stats lines of eth1 (the loop spins, so top
 # always shows ~100%; this is the real load).
-busy_pair() { local s; s="$(port_stats eth1)"; sed -n 's/.*dp_busy=\([0-9]*\)\/\([0-9]*\).*/\1 \2/p' <<<"$s"; }
+busy_pair() { dk exec "$SW" curl -s localhost:9101/metrics | awk '/^mira_dp_loop_busy_total/ {b = $2} /^mira_dp_loop_idle_total/ {i = $2} END {print b " " i}'; }
 busy_pct() { # busy_pct "<b0> <i0>" "<b1> <i1>"
   awk -v a="$1" -v b="$2" 'BEGIN {split(a, x, " "); split(b, y, " "); db = y[1] - x[1]; di = y[2] - x[2];
     if (db + di > 0) printf "%.0f", 100 * db / (db + di); else printf "0"}'

@@ -112,6 +112,8 @@ impl Shared {
         let t0 = Instant::now();
         while self.cfg_applied.load(Relaxed) < v {
             if t0.elapsed() > Duration::from_secs(2) {
+                // Withdraw the config so it cannot be applied after we reported failure.
+                self.cfg_pending.lock().expect("cfg lock").take();
                 return Err("data plane did not pick up the config in time".into());
             }
             std::thread::sleep(Duration::from_micros(200));

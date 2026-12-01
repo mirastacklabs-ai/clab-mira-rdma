@@ -146,7 +146,7 @@ MIRA_BIN     := cli/bin/mira-$(HOST_OS)-$(HOST_ARCH)
 # D21: swd binaries for both arches are cross-compiled once in the arm64 dev image on the `colima` context (no Rust
 # under QEMU); each VM then builds mira-switch from them (BIN=prebuilt).
 # A prerequisite (not a recursive make call) keeps `make -n` dry.
-.PHONY: swd-dist-colima
+.PHONY: swd-dist-colima swd-it
 swd-dist-colima: override DOCKER = docker --context colima
 swd-dist-colima: dev-image-rust-bpf swd-dist
 
@@ -167,6 +167,13 @@ labs-verify: mira-host-bin swd-dist-colima ## Build mira-host and mira-switch in
 	  && docker --context colima-$$p build $(SWITCH_BUILD) \
 	  && MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p
 
+swd-it: swd-dist-colima ## swd component tests (ETS, strict, ECN, tail drops) in one lab VM (MIRA_ARCH=aarch64|x86_64)
+	@case "$(MIRA_ARCH)" in aarch64) p=mira;; x86_64) p=mira-amd64;; *) echo "swd-it: unknown MIRA_ARCH $(MIRA_ARCH)"; exit 2;; esac; \
+	env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) vm/colima/mira-vm.sh up \
+	  && docker --context colima-$$p build -t $(MIRA_HOST_IMAGE) images/mira-host \
+	  && docker --context colima-$$p build $(SWITCH_BUILD) \
+	  && env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) DOCKER="docker --context colima-$$p" validation/p2-switch/swd-it.sh
+
 smoke-all: mira-host-bin swd-dist-colima ## Per existing lab VM: build mira-host and mira-switch, P0 smoke, then `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1)
 	@command -v colima >/dev/null || { echo "smoke-all: colima not found on PATH"; exit 1; }; \
 	rc=0; ran=0; summary=""; \
@@ -183,6 +190,8 @@ smoke-all: mira-host-bin swd-dist-colima ## Per existing lab VM: build mira-host
 	     && docker --context colima-$$p build $(SWITCH_BUILD) \
 	     && env -u MIRA_PROFILE DOCKER="docker --context colima-$$p" labs/p0-smoke/smoke.sh; \
 	  then summary="$$summary$$a smoke: PASS\n"; \
+	    if env -u MIRA_PROFILE MIRA_ARCH=$$a DOCKER="docker --context colima-$$p" validation/p2-switch/swd-it.sh; \
+	    then summary="$$summary$$a swd-it: PASS\n"; else summary="$$summary$$a swd-it: FAIL\n"; rc=1; fi; \
 	    if MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p; \
 	    then summary="$$summary$$a labs:  PASS\n"; else summary="$$summary$$a labs:  FAIL\n"; rc=1; fi; \
 	  else summary="$$summary$$a smoke: FAIL\n$$a labs:  NOT RUN (smoke failed)\n"; rc=1; fi; \

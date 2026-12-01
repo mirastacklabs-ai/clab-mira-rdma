@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! LPM route table and neighbour table, built from a [`KernelState`] snapshot.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use crate::{KernelState, NextHop};
 
@@ -55,6 +58,7 @@ impl Lpm {
 pub struct Fib {
     lpm: Lpm,
     neigh: HashMap<(u32, u32), [u8; 6]>,
+    local: HashSet<u32>,
 }
 
 impl Fib {
@@ -79,11 +83,17 @@ impl Fib {
             .iter()
             .map(|n| ((n.ifindex, n.ip), n.mac))
             .collect();
-        Fib { lpm, neigh }
+        let local = st.addrs.iter().map(|a| a.addr).collect();
+        Fib { lpm, neigh, local }
     }
 
     pub fn route(&self, dst: u32) -> Option<&[NextHop]> {
         self.lpm.lookup(dst)
+    }
+
+    /// True if `ip` is an address of this switch (never forwarded).
+    pub fn is_local(&self, ip: u32) -> bool {
+        self.local.contains(&ip)
     }
 
     pub fn neigh(&self, ifindex: u32, ip: u32) -> Option<[u8; 6]> {
