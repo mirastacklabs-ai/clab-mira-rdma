@@ -311,3 +311,7 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 | D16 | Multi-arch build | Native runners (`ubuntu-24.04` amd64, `ubuntu-24.04-arm` arm64), merged into one multi-arch manifest |
 | D17 | Kernel 7.4 | Stay on 7.3.6 (IPv4 RoCE) until the first 7.4.y stable, then bump via `mira-vm.sh` + `smoke-all` |
 | D18 | Registries | Publish to both `ghcr.io/mirastacklabs-ai/mira-host` and `docker.io/mirastack/mira-host` (same tags and signatures); Docker Hub uses repo secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` and is skipped if they're absent |
+| D19 | Lab engine runtime | `mira` runs on the host and drives Docker through the lab VM's context; Containerlab runs as a container; labs are embedded in the binary (Go module `labs/`) and extracted to `~/.mira/labs`. Spec: [specs/p1-mvp.md](specs/p1-mvp.md) (2026-11-30) |
+| D20 | M1 drop mechanism | tc netem random loss on the router first, then a stretch task with a `tbf` bottleneck and 2:1 incast tail-drop (2026-11-30) |
+| D21 | Lab gate | `make smoke-all` (and so the pre-push hook) runs `mira lab verify --all` on both lab VMs after the P0 smoke (2026-11-30) |
+| D22 | v0.1 tag | Tag `v0.1.0-alpha.1` once P1 passes the gate (2026-11-30) |

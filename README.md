@@ -10,8 +10,9 @@ fabric on your laptop, break it, and learn to fix it, with no hardware and no ve
 
 ## Status
 
-P0 (Foundations) is complete: the smoke lab runs `ib_write_bw` over rxe and siw on macOS (Apple Silicon)
-and Linux lab VMs, arm64 and amd64. Target: v1.0.
+P1 (MVP) is complete as v0.1.0-alpha.1: the `mira lab` engine and labs M0 (RDMA fundamentals) and M1
+(lossy RoCE), checked on arm64 and amd64 lab VMs (macOS Apple Silicon via Colima, and Linux). See
+[Getting started](docs/getting-started.md). Target: v1.0.
 
 ## Quickstart (macOS)
 
@@ -19,9 +20,9 @@ Needs Colima and the Docker CLI; nothing else is installed on the Mac.
 
 ```sh
 vm/colima/mira-vm.sh up                                       # lab VM on the pinned 7.3.6 kernel
-make DOCKER="docker --context colima-mira" image-mira-host    # build the host image
-make smoke-p0                                                 # two hosts, ib_write_bw over rxe and siw
-make smoke-all                                                # the same on both arm64 and amd64 VMs
+make go-build                                                 # builds cli/bin/mira-<os>-<arch> (no prebuilt binaries yet)
+cli/bin/mira-darwin-arm64 lab start m0                        # first lab; see docs/getting-started.md
+make smoke-all                                                # developer gate: P0 smoke and all labs, per VM
 ```
 
 ## What is real and what is simulated
