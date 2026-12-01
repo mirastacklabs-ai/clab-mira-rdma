@@ -9,6 +9,7 @@ mod ctl;
 mod dp;
 mod pkt;
 mod port;
+mod xsk;
 
 use std::{
     process::ExitCode,

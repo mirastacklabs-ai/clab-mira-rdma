@@ -11,11 +11,11 @@ use std::{
 };
 
 use swd_fib::{Fib, ecmp_hash, ecmp_pick};
-use xdpilone::xdp::XdpDesc;
 
 use crate::{
     pkt,
     port::{FRAME, Port},
+    xsk::XdpDesc,
 };
 
 const BATCH: usize = 64;
@@ -145,17 +145,10 @@ pub fn run(
             p.refill(&[]);
         }
         for i in 0..ports.len() {
-            let n = {
-                let mut r = ports[i].rx.receive(BATCH as u32);
-                let mut k = 0;
-                while let Some(d) = r.read() {
-                    descs[k] = d;
-                    frames[k] = d.addr;
-                    k += 1;
-                }
-                r.release();
-                k
-            };
+            let n = ports[i].rx_pop(&mut descs);
+            for (f, d) in frames.iter_mut().zip(&descs[..n]) {
+                *f = d.addr;
+            }
             if n == 0 {
                 continue;
             }
