@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-01 13:30. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
+Last updated 2026-12-01 13:55. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
 not merged). `main` is clean at `v0.1.0-alpha.1`.
 
 ## Task list
@@ -15,8 +15,8 @@ not merged). `main` is clean at `v0.1.0-alpha.1`.
 | P2.4 | `swd-config` schema + control protocol, `mira-cli` (31 tests; MTU 1500, max 3498) | Done | `p2-switch-v1` |
 | P2.5a | D27: own AF_XDP rings replace xdpilone; re-benchmark both arches | Done (within 7% of before) | `p2-switch-v1` |
 | P2.5b | Lab engine `MIRA_SWITCH_IMAGE` + `MIRA_PORT_SPEED` (D26); `smoke-all` builds `mira-switch:dev`; CI publishes `mira-switch` | Done (CI mira-switch path untested on runners) | `p2-switch-v1` |
-| P2.5c | Wire QoS, config, control socket, `/metrics`, FRR, `MIRA_PORT_SPEED` into `mira-swd`; component tests | **In progress**: data path works end to end; `swd-it` component tests 8/8 arm64, 7/8 amd64 (strict-priority flake); fixing review findings (P1 Q01 rx-queue binding, P2 Q02–Q08) | `p2-switch-v1` |
-| P2.6 | Lab M2 (**done**: `verify` 4/4 arm64, 3/3 amd64; ETS share 70.2%, ECN marks > 0), gate (`smoke-all`), review, merge, tag `v0.2.0-alpha.1` | Gate pending (after P2.5c) | `p2-switch-v1` |
+| P2.5c | QoS, config, control socket, `/metrics`, FRR wired into `mira-swd`; component tests `swd-it`; data-plane review fixes | Done: `swd-it` 8/8 on both arches (ETS 70%, strict q0 0 B, ECN marks, tail drops) | `p2-switch-v1` |
+| P2.6 | Lab M2 done (`verify` 4/4 arm64, 3/3 amd64); **full `smoke-all` gate running**; then PR, CI, merge, tag `v0.2.0-alpha.1` | In progress | `p2-switch-v1` |
 | P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | Queued | — |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
