@@ -1,0 +1,7 @@
+name: t0-fixture
+topology:
+  nodes:
+    h1: {kind: linux, image: "${MIRA_HOST_IMAGE:-x:edge}"}
+    h2: {kind: linux, image: "${MIRA_HOST_IMAGE:-x:edge}"}
+  links:
+    - endpoints: ["h1:eth1", "h2:eth1"]

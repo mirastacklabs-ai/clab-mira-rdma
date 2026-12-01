@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package lab is the lab engine behind `mira lab`: start/check/hint/reset/solution/stop/verify.
+package lab
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Active is the running lab of one docker context.
+type Active struct {
+	Lab     string         `json:"lab"`
+	Name    string         `json:"name"` // containerlab name
+	Context string         `json:"context"`
+	Started time.Time      `json:"started"`
+	Hints   map[string]int `json:"hints,omitempty"` // check id -> hints revealed
+}
+
+// State is the content of $MIRA_HOME/state.json: at most one active lab per docker context.
+type State struct {
+	Active map[string]*Active `json:"active"`
+}
+
+// key maps a docker context to its state key ("" is the current context).
+func key(ctx string) string {
+	if ctx == "" {
+		return "@current"
+	}
+	return ctx
+}
+
+// Store reads and writes the state file.
+type Store struct{ Path string }
+
+// Load returns the state; a missing file is an empty state.
+func (s Store) Load() (State, error) {
+	st := State{Active: map[string]*Active{}}
+	data, err := os.ReadFile(s.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return st, nil
+	}
+	if err != nil {
+		return st, err
+	}
+	if err := json.Unmarshal(data, &st); err != nil {
+		return st, fmt.Errorf("%s is corrupt (%w); remove it and run `mira lab stop`", s.Path, err)
+	}
+	if st.Active == nil {
+		st.Active = map[string]*Active{}
+	}
+	return st, nil
+}
+
+// Save writes the state atomically (temp file in the same directory, then rename).
+func (s Store) Save(st State) error {
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(s.Path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".state-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }() // no-op after a successful rename
+	if _, err := tmp.Write(append(data, '\n')); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), s.Path)
+}

@@ -49,7 +49,7 @@ func newRoot(p probe.Probe, out io.Writer, tty bool) *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.SetOut(out)
-	root.AddCommand(newDoctor(p, out, tty), newVersion(out))
+	root.AddCommand(newDoctor(p, out, tty), newVersion(out), newLab(out, tty))
 	return root
 }
 
