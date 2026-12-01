@@ -1,11 +1,37 @@
 # Handoff
 
-Last updated 2026-11-30. Start here when resuming. `main` holds all work; the workspace is clean.
+Last updated 2026-12-01 10:40. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
+not merged). `main` is clean at `v0.1.0-alpha.1`.
+
+## Task list
+
+| # | Task | Status | Where |
+|---|---|---|---|
+| P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
+| P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, tagged `v0.1.0-alpha.1` | `main` |
+| P2.1 | Rust workspace skeleton, eBPF build image (`images/dev/rust-bpf`), Rust CI job | Done | `p2-switch-v1` |
+| P2.2 | Forwarding spike: XDP + AF_XDP (xdpilone), FIB sync, `mira-switch` image, benchmark both VMs | **In progress (WIP commit)**; see "P2 resume notes" | `p2-switch-v1` |
+| P2.3 | `swd-qos`: classifier, WRED/ECN, shaper, strict + DWRR, egress port (18 tests) | Done | `p2-switch-v1` |
+| P2.4 | `swd-config` schema + control protocol, `mira-cli` (31 tests; MTU 1500, max 3498) | Done | `p2-switch-v1` |
+| P2.5 | Wire QoS, control socket, exporter into `mira-swd`; component tests; `mira-switch` CI publish | Next | — |
+| P2.6 | Lab M2, gate (`smoke-all`), merge, tag `v0.2.0-alpha.1` | Queued | — |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | Queued | — |
+| P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
+| P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
+| P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
+| K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | — |
+| B | Prebuilt `mira` binaries (release workflow) | Queued (with P6) | — |
+| C | Close-out: diagrams refresh | Queued (last) | — |
+| P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — |
+
+Phase cadence (D23): plan → build → gate → merge → tag, then report and continue. Spec for P2:
+[specs/p2-switch-v1.md](specs/p2-switch-v1.md). The WIP branch was pushed with `--no-verify` (approved 2026-12-01 to
+go offline on time); **run `caffeinate -i make smoke-all` before merging P2**.
 
 ## Status
 
 - Target: **v1.0, full scope, about 3.5–4 months** (solo + Claude Code subagents). v0.x are internal milestones.
-  See [plan.md](plan.md) §8 and §14 (decisions D1–D22).
+  See [plan.md](plan.md) §8 and §14 (decisions D1–D25).
 - **P0 Foundations: complete** (lab VMs `mira` arm64 and `mira-amd64` x86_64 on pinned 7.3.6; images published and
   signed to GHCR and Docker Hub; verifying needs cosign v3+).
 - **P1 MVP: complete, tagged `v0.1.0-alpha.1`.** Spec: [specs/p1-mvp.md](specs/p1-mvp.md).
@@ -19,12 +45,14 @@ Last updated 2026-11-30. Start here when resuming. `main` holds all work; the wo
 
 ## Next, in order
 
-1. **P2 Switch v1:** `mira-swd` (Rust, AF_XDP) forwarding + FIB sync, DSCP→TC, ETS, ECN, exporter, `mira-cli`; lab M2.
-   Benchmark AF_XDP-on-veth throughput early (plan §12). Plan first, as Opus, and ask the open questions in one round.
+1. **Finish P2** on `p2-switch-v1` (see "P2 resume notes"): complete the spike + benchmark, then P2.5 and P2.6.
 2. **Kernel 7.4.y bump (D17), when stable ships.** On 2026-11-30 mainline was at 7.4-rc5. Update the pins and
    SHA-256 in `vm/colima/mira-vm.sh` for both arches, then `up` and `smoke-all`.
-3. **Prebuilt `mira` binaries** (release workflow) are not published yet; learners build with `make go-build`.
-4. **Close-out (plan §8): diagrams refresh** against the as-built system.
+3. P3 → P4 (with P5 alongside) → P6 → prebuilt binaries → close-out diagrams → v1.0.
+
+## P2 resume notes
+
+- Pending: (filled in at wrap-up)
 
 ## Known limitations and gotchas
 
