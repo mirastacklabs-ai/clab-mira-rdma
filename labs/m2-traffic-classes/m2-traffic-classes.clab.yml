@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+# M2: three RDMA hosts, each on its own /24 behind one mira-switch (leaf1 is .254 on every subnet).
+# Hosts are addressed and routed (routing is not the lesson). Link MTU 1500: native XDP on veth caps near 3500.
+# leaf1 ports: eth1 = Ethernet0 (h1), eth2 = Ethernet4 (h2), eth3 = Ethernet8 (h3).
+name: m2-traffic-classes
+
+topology:
+  defaults:
+    kind: linux
+  nodes:
+    h1:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env: {MIRA_RDMA: rxe}
+      exec:
+        - ip addr add 10.0.1.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.1.254
+        - mkdir -p /root/results
+    h2:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env: {MIRA_RDMA: rxe}
+      exec:
+        - ip addr add 10.0.2.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.2.254
+        - mkdir -p /root/results
+    h3:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env: {MIRA_RDMA: rxe}
+      exec:
+        - ip addr add 10.0.3.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.3.254
+        - mkdir -p /root/results
+    leaf1:
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
+      env:
+        MIRA_PORTS: eth1,eth2,eth3
+        MIRA_PORT_MTU: "1500"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.1.254/24 dev eth1
+        - ip addr add 10.0.2.254/24 dev eth2
+        - ip addr add 10.0.3.254/24 dev eth3
+        - mkdir -p /root/results
+  links:
+    - endpoints: ["h1:eth1", "leaf1:eth1"]
+      mtu: 1500
+    - endpoints: ["h2:eth1", "leaf1:eth2"]
+      mtu: 1500
+    - endpoints: ["h3:eth1", "leaf1:eth3"]
+      mtu: 1500

@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m2-traffic-classes
+module: M2
+title: Traffic classes, ETS and ECN marking
+summary: Mark RoCE with DSCP 26, share a congested switch port 70/30 between two queues, then watch ECN marks appear.
+topology: m2-traffic-classes.clab.yml
+ready:
+  timeout: 120s
+  probes:
+    - {node: h1, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev"}
+    - {node: h2, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev"}
+    - {node: h3, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev"}
+    - {node: leaf1, cmd: "test -d /root/results && mira-cli show version >/dev/null && ip -o link show eth3"}
+tasks:
+  - id: t1
+    title: Inspect the switch defaults
+  - id: t2
+    title: Mark RoCE traffic with DSCP 26 and see it in queue 3
+  - id: t3
+    title: Share the port 70/30 with ETS
+  - id: t4
+    title: "ECN preview: mark instead of drop"
+checks:
+  - id: t2-q3
+    task: t2
+    desc: RoCE h1 to h3 was counted in queue 3 of Ethernet8 (the port toward h3)
+    node: leaf1
+    cmd: |
+      q() { tr -d ' \n\t' < "$1" | sed 's/{"queue":/\n&/g' | sed -n "s/^{\"queue\":$2,.*\"$3\":\([0-9][0-9]*\).*/\1/p" | head -1; }
+      f=/root/results/t2_queues.json; [ -s $f ] || { echo 0; exit 0; }
+      v=$(q $f 3 tx_packets); echo ${v:-0}
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 1000}
+    hints:
+      - "Run the RoCE test h1 to h3 with a ToS that carries DSCP 26, and save the queue counters of Ethernet8 on leaf1 to /root/results/t2_queues.json. Clear the counters first."
+      - "DSCP 26 is ToS 104 (26 << 2). perftest takes it with -T 104 (needs -R). leaf1: mira-cli clear counters; run the test; mira-cli show queue counters Ethernet8 --json > /root/results/t2_queues.json"
+  - id: t2-q0
+    task: t2
+    desc: queue 0 stayed almost empty during that run (under 5% of the queue 3 packets)
+    node: leaf1
+    cmd: |
+      q() { tr -d ' \n\t' < "$1" | sed 's/{"queue":/\n&/g' | sed -n "s/^{\"queue\":$2,.*\"$3\":\([0-9][0-9]*\).*/\1/p" | head -1; }
+      f=/root/results/t2_queues.json; [ -s $f ] || { echo 100; exit 0; }
+      a=$(q $f 3 tx_packets); b=$(q $f 0 tx_packets)
+      awk -v a="${a:-0}" -v b="${b:-0}" 'BEGIN{ if (a > 0) print 100 * b / a; else print 100 }'
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<", value: 5}
+    hints:
+      - "If queue 0 carries the traffic, the packets were not marked with DSCP 26. Check the mapping with: mira-cli show qos map dscp-tc"
+      - "h1: ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 against a server on h3 (same command without -T and the peer address). Clear the counters on leaf1 right before the run."
+  - id: t3-share
+    task: t3
+    desc: queue 3 carried 70% of the bytes (within 10 points) while RoCE and TCP competed for the port toward h3
+    node: leaf1
+    cmd: |
+      q() { tr -d ' \n\t' < "$1" | sed 's/{"queue":/\n&/g' | sed -n "s/^{\"queue\":$2,.*\"$3\":\([0-9][0-9]*\).*/\1/p" | head -1; }
+      f=/root/results/t3_queues.json; [ -s $f ] || { echo 100; exit 0; }
+      a=$(q $f 3 tx_bytes); b=$(q $f 0 tx_bytes)
+      awk -v a="${a:-0}" -v b="${b:-0}" 'BEGIN{ if (a + b > 0) { d = 100 * a / (a + b) - 70; print (d < 0 ? -d : d) } else print 100 }'
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 10}
+    hints:
+      - "Set DWRR weights on the two queues of the port toward h3 (Ethernet8), clear the counters, run RoCE from h1 and iperf3 from h2 to h3 at the same time, then save the queue counters to /root/results/t3_queues.json on leaf1."
+      - "leaf1: mira-cli config scheduler 'Ethernet8|3' --type DWRR --weight 70 and mira-cli config scheduler 'Ethernet8|0' --type DWRR --weight 30. Both flows must overlap for the whole run (ib_write_bw -D 10, iperf3 -t 10); the share only holds while both queues have a backlog."
+  - id: t4-ecn
+    task: t4
+    desc: queue 3 on Ethernet8 ECN-marked packets during the incast
+    node: leaf1
+    cmd: |
+      q() { tr -d ' \n\t' < "$1" | sed 's/{"queue":/\n&/g' | sed -n "s/^{\"queue\":$2,.*\"$3\":\([0-9][0-9]*\).*/\1/p" | head -1; }
+      f=/root/results/t4_queues.json; [ -s $f ] || { echo 0; exit 0; }
+      v=$(q $f 3 ecn_marked); echo ${v:-0}
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Create a WRED/ECN profile, attach it to queue 3 of Ethernet8, then send RoCE from h1 and h2 to h3 at once. Only ECN-capable (ECT) packets get marked."
+      - "leaf1: mira-cli config wred ROCE --min 20000 --max 100000 --prob 20 --ecn on --wred off, then mira-cli config queue 'Ethernet8|3' --wred-profile ROCE. Clients use -T 106 (DSCP 26 plus ECT(0)) and two servers on h3 (-p 18515, -p 18516). Save the counters to /root/results/t4_queues.json."
+solution:
+  - {node: leaf1, cmd: "mira-cli show qos map dscp-tc >/dev/null && mira-cli show scheduler >/dev/null"}
+  - {node: leaf1, cmd: "mira-cli clear counters"}
+  - {node: h3, cmd: "pkill -x ib_write_bw; pkill -x iperf3; true; (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h1, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t2_roce.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t2_roce.txt && break; sleep 2; done; test -s /root/results/t2_roce.txt", timeout: 150s}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/t2_queues.json"}
+  - {node: leaf1, cmd: "mira-cli config scheduler 'Ethernet8|3' --type DWRR --weight 70; mira-cli config scheduler 'Ethernet8|0' --type DWRR --weight 30"}
+  - {node: leaf1, cmd: "mira-cli clear counters"}
+  - {node: h3, cmd: "pkill -x ib_write_bw; pkill -x iperf3; true; (ib_write_bw -R -F -D 10 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); (iperf3 -s -1 </dev/null >/tmp/i3.log 2>&1 &); sleep 1"}
+  - {node: h1, cmd: "(for i in 1 2 3; do timeout 60 ib_write_bw -R -F -D 10 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t3_roce.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t3_roce.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)"}
+  - {node: h2, cmd: "for i in 1 2 3 4 5; do iperf3 -c 10.0.3.1 -t 10 -f m > /root/results/t3_tcp.txt 2>&1; grep -q sender /root/results/t3_tcp.txt && break; sleep 2; done; grep -q sender /root/results/t3_tcp.txt", timeout: 120s}
+  - {node: h1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/t3_roce.txt 2>/dev/null || [ $n -ge 40 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 40 ]", timeout: 60s}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/t3_queues.json"}
+  - {node: leaf1, cmd: "mira-cli config wred ROCE --min 20000 --max 100000 --prob 20 --ecn on --wred off; mira-cli config queue 'Ethernet8|3' --wred-profile ROCE"}
+  - {node: leaf1, cmd: "mira-cli clear counters"}
+  - {node: h3, cmd: "pkill -x ib_write_bw; pkill -x iperf3; true; (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/srv1.log 2>&1 &); (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/srv2.log 2>&1 &); sleep 1"}
+  - {node: h1, cmd: "(for i in 1 2 3; do timeout 60 ib_write_bw -R -F -D 8 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t4_h1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t4_h1.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)"}
+  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -D 8 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t4_h2.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t4_h2.txt && break; sleep 2; done; test -s /root/results/t4_h2.txt", timeout: 150s}
+  - {node: h1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/t4_h1.txt 2>/dev/null || [ $n -ge 40 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 40 ]", timeout: 60s}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/t4_queues.json"}
