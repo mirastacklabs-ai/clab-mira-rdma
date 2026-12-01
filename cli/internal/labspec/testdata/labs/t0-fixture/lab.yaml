@@ -1,0 +1,40 @@
+id: t0-fixture
+module: T0
+title: Fixture lab
+summary: A lab used by unit tests.
+topology: t0-fixture.clab.yml
+ready:
+  timeout: 30s
+  probes:
+    - {node: h1, cmd: "true"}
+tasks:
+  - id: t1
+    title: Route
+  - id: t2
+    title: Bandwidth
+checks:
+  - id: t1-ping
+    task: t1
+    desc: h1 reaches h2
+    node: h1
+    cmd: "ping -c1 10.0.0.2"
+    timeout: 20s
+    expect: {exit: 0}
+    hints: ["no route", "ip route add ..."]
+  - id: t1-addr
+    task: t1
+    desc: address present
+    node: h1
+    cmd: "ip addr"
+    expect: {regex: 'inet 10\.0\.0\.1'}
+    hints: ["add an address"]
+  - id: t2-bw
+    task: t2
+    desc: bandwidth recorded
+    node: h2
+    cmd: "cat /root/bw.txt"
+    expect:
+      number: {regex: 'avg ([0-9.]+)', op: ">", value: 0}
+    hints: ["run ib_write_bw"]
+solution:
+  - {node: h1, cmd: "ip addr add 10.0.0.1/24 dev eth1"}

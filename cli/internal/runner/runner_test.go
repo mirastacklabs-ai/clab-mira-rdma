@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package runner
+
+import (
+	"reflect"
+	"testing"
+)
+
+func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+func TestResolveContext(t *testing.T) {
+	cases := []struct {
+		name, flag, goos string
+		env              map[string]string
+		want             string
+	}{
+		{"flag wins", "x", "darwin", map[string]string{"MIRA_DOCKER_CONTEXT": "y"}, "x"},
+		{"env", "", "darwin", map[string]string{"MIRA_DOCKER_CONTEXT": "y"}, "y"},
+		{"darwin arm64", "", "darwin", nil, "colima-mira"},
+		{"darwin amd64", "", "darwin", map[string]string{"MIRA_ARCH": "x86_64"}, "colima-mira-amd64"},
+		{"darwin env beats arch", "", "darwin", map[string]string{"MIRA_ARCH": "x86_64", "MIRA_DOCKER_CONTEXT": "y"}, "y"},
+		{"linux current", "", "linux", map[string]string{"MIRA_ARCH": "x86_64"}, ""},
+	}
+	for _, c := range cases {
+		if got := ResolveContext(c.flag, env(c.env), c.goos); got != c.want {
+			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestHostImage(t *testing.T) {
+	const repo = "ghcr.io/mirastacklabs-ai/mira-host:"
+	cases := []struct{ version, override, want string }{
+		{"v0.1.0-alpha.1", "", repo + "0.1.0-alpha.1"},
+		{"v1.2.3", "", repo + "1.2.3"},
+		{"dev", "", repo + "edge"},
+		{"v0.1.0-3-gabc123", "", repo + "edge"},
+		{"abc123", "", repo + "edge"},
+		{"v1.2.3", "x/y:dev", "x/y:dev"},
+	}
+	for _, c := range cases {
+		if got := HostImage(c.version, env(map[string]string{"MIRA_HOST_IMAGE": c.override})); got != c.want {
+			t.Errorf("%s: got %q want %q", c.version, got, c.want)
+		}
+	}
+}
+
+func TestClabImage(t *testing.T) {
+	if got := ClabImage(env(nil)); got != "ghcr.io/srl-labs/clab:0.83.0" {
+		t.Errorf("default %q", got)
+	}
+	if got := ClabImage(env(map[string]string{"MIRA_CLAB_IMAGE": "c:1"})); got != "c:1" {
+		t.Errorf("override %q", got)
+	}
+}
+
+func TestArgsAndParse(t *testing.T) {
+	d := &Docker{Context: "colima-mira"}
+	if got := d.args("ps"); !reflect.DeepEqual(got, []string{"--context", "colima-mira", "ps"}) {
+		t.Errorf("args %v", got)
+	}
+	if got := (&Docker{}).args("ps"); !reflect.DeepEqual(got, []string{"ps"}) {
+		t.Errorf("args %v", got)
+	}
+	cs := parseContainers("clab-a-h1\trunning\nclab-a-h2\texited\n")
+	if len(cs) != 2 || cs[1].State != "exited" {
+		t.Errorf("containers %v", cs)
+	}
+	if len(parseContainers("")) != 0 {
+		t.Error("empty output should yield no containers")
+	}
+}

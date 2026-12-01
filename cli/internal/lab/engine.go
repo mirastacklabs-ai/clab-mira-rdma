@@ -1,0 +1,637 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package lab
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/labspec"
+	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/runner"
+)
+
+const (
+	probeTimeout     = 10 * time.Second
+	probeInterval    = 2 * time.Second
+	defaultStepLimit = 120 * time.Second
+	cleanupLimit     = 3 * time.Minute
+	leakCheckLimit   = time.Minute
+)
+
+// Engine runs lab commands. Everything it touches outside the filesystem is injected.
+type Engine struct {
+	Labs    []*labspec.Lab
+	Exec    runner.Exec
+	Clab    runner.Clab
+	Store   Store
+	Home    string // $MIRA_HOME; labs are extracted to Home/labs/<name>
+	Context string // docker context ("" = current)
+	Out     io.Writer
+	Color   bool
+	Verbose bool // print per-phase and per-step durations (verify)
+
+	Now     func() time.Time
+	Sleep   func(time.Duration)
+	Rand    func() string            // unique suffix for verify lab names
+	Confirm func(prompt string) bool // used by solution --apply
+}
+
+// ResolveHome returns $MIRA_HOME or ~/.mira. It must be absolute, free of ':' (docker -v syntax) and not $HOME
+// itself. On darwin it must lie under $HOME, the only tree Colima shares with the VM.
+func ResolveHome(getenv func(string) string, goos string) (string, error) {
+	user := getenv("HOME")
+	home := getenv("MIRA_HOME")
+	if home == "" {
+		if user == "" {
+			return "", errors.New("cannot determine home directory: set MIRA_HOME")
+		}
+		home = filepath.Join(user, ".mira")
+	}
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("MIRA_HOME %q must be an absolute path", home)
+	}
+	home = filepath.Clean(home)
+	switch {
+	case strings.Contains(home, ":"):
+		return "", fmt.Errorf("MIRA_HOME %q must not contain ':'", home)
+	case user != "" && home == filepath.Clean(user):
+		return "", fmt.Errorf("MIRA_HOME must not be $HOME itself (%s): use a subdirectory", home)
+	}
+	if goos == "darwin" {
+		if rel, err := filepath.Rel(filepath.Clean(user), home); user == "" || err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+			return "", fmt.Errorf("MIRA_HOME %q must be under $HOME (%s): Colima only mounts $HOME into the lab VM", home, user)
+		}
+	}
+	return home, nil
+}
+
+var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,40}$`)
+
+// ValidName reports whether name is usable as a containerlab name and lab directory name.
+func ValidName(name string) error {
+	if !validName.MatchString(name) {
+		return fmt.Errorf("invalid lab name %q: use lowercase letters, digits, '_' and '-' (max 41 characters, not starting with '-' or '_')", name)
+	}
+	return nil
+}
+
+var unsafeCtx = regexp.MustCompile(`[^A-Za-z0-9_-]`)
+
+// ctxDir is the per-docker-context directory under Home/labs. It is collision-free: the sanitized context name plus
+// a short hash of the exact name, so "a b" and "a_b" differ. The current context ("") is "_current".
+func (e *Engine) ctxDir() string {
+	if e.Context == "" {
+		return "_current"
+	}
+	sum := sha256.Sum256([]byte(e.Context))
+	return unsafeCtx.ReplaceAllString(e.Context, "_") + "-" + hex.EncodeToString(sum[:3])
+}
+
+// dir returns Home/labs/<context>/<name> for a name that already passed ValidName.
+func (e *Engine) dir(name string) string { return filepath.Join(e.Home, "labs", e.ctxDir(), name) }
+
+// safeDir validates name and proves the directory is exactly one clean component below Home/labs/<context>.
+// Every RemoveAll goes through it.
+func (e *Engine) safeDir(name string) (string, error) {
+	if err := ValidName(name); err != nil {
+		return "", err
+	}
+	d := e.dir(name)
+	rel, err := filepath.Rel(filepath.Join(e.Home, "labs", e.ctxDir()), d)
+	if err != nil || rel != name || filepath.Base(d) != name {
+		return "", fmt.Errorf("refusing unsafe lab directory %q", d)
+	}
+	return d, nil
+}
+
+// extract replaces dir(name) with a fresh copy of the lab files (written to a temp dir, then renamed).
+func (e *Engine) extract(l *labspec.Lab, name string) (string, error) {
+	dst, err := e.safeDir(name)
+	if err != nil {
+		return "", err
+	}
+	tmp := dst + ".new"
+	if err := os.RemoveAll(tmp); err != nil {
+		return "", err
+	}
+	err = fs.WalkDir(l.FS, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(tmp, filepath.FromSlash(p))
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		data, err := fs.ReadFile(l.FS, p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+	if err == nil {
+		err = setTopologyName(filepath.Join(tmp, l.Topology), name)
+	}
+	if err == nil {
+		err = os.RemoveAll(dst)
+	}
+	if err == nil {
+		err = os.Rename(tmp, dst)
+	}
+	if err != nil {
+		_ = os.RemoveAll(tmp)
+		return "", fmt.Errorf("extract %s: %w", l.ID, err)
+	}
+	return dst, nil
+}
+
+var nameLine = regexp.MustCompile(`^name:.*$`)
+
+// RewriteName sets the top-level `name:` of a containerlab topology to name, leaving all other bytes untouched.
+// containerlab destroy ignores --name and finds a lab by this key, so it must equal the clab name.
+func RewriteName(data []byte, name string) ([]byte, error) {
+	lines := strings.SplitAfter(string(data), "\n")
+	for i, ln := range lines {
+		body := strings.TrimRight(ln, "\r\n")
+		if nameLine.MatchString(body) {
+			lines[i] = "name: " + name + ln[len(body):]
+			return []byte(strings.Join(lines, "")), nil
+		}
+	}
+	return nil, errors.New("topology has no top-level `name:` line")
+}
+
+func setTopologyName(path, name string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	out, err := RewriteName(data, name)
+	if err != nil {
+		return fmt.Errorf("%s: %w", filepath.Base(path), err)
+	}
+	return os.WriteFile(path, out, 0o644)
+}
+
+// destroy tears the lab down even when ctx is cancelled (SIGINT) and removes its directory. A lab that is already
+// gone (no containers left) counts as destroyed.
+func (e *Engine) destroy(ctx context.Context, l *labspec.Lab, name string) error {
+	dir, err := e.safeDir(name)
+	if err != nil {
+		return err
+	}
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupLimit)
+	defer cancel()
+	if _, err := os.Stat(filepath.Join(dir, l.Topology)); err != nil {
+		if _, err := e.extract(l, name); err != nil {
+			return err
+		}
+	}
+	derr := e.Clab.Destroy(cctx, dir, l.Topology, name)
+	cancel()
+	// The leak check gets its own budget: a destroy that used up cctx must not starve it.
+	cctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), leakCheckLimit)
+	defer cancel()
+	// containerlab may report success without destroying anything, so look at what is really left.
+	cs, cerr := e.Clab.Containers(cctx, name)
+	if cerr != nil {
+		return errors.Join(derr, cerr)
+	}
+	if len(cs) > 0 {
+		names := make([]string, len(cs))
+		for i, c := range cs {
+			names[i] = c.Name
+		}
+		rerr := e.Clab.Remove(cctx, names)
+		return errors.Join(fmt.Errorf("destroy was incomplete; force-removed leftover containers %s", strings.Join(names, ", ")), derr, rerr)
+	}
+	return os.RemoveAll(dir)
+}
+
+func (e *Engine) deploy(ctx context.Context, l *labspec.Lab, name string) error {
+	dir, err := e.extract(l, name)
+	if err != nil {
+		return err
+	}
+	if err := e.Clab.Deploy(ctx, dir, l.Topology, name); err != nil {
+		return err
+	}
+	return e.waitReady(ctx, l, name)
+}
+
+// waitReady retries every probe until it exits 0 or the ready timeout passes.
+func (e *Engine) waitReady(ctx context.Context, l *labspec.Lab, name string) error {
+	deadline := e.Now().Add(l.Ready.Timeout.Std())
+	for _, p := range l.Ready.Probes {
+		done := e.phase("ready probe on " + p.Node)
+		for {
+			_, exit, err := e.Exec.Run(ctx, runner.ContainerName(name, p.Node), p.Cmd, probeTimeout)
+			if err == nil && exit == 0 {
+				break
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if !e.Now().Before(deadline) {
+				return fmt.Errorf("lab not ready after %s: probe %q on %s keeps failing", l.Ready.Timeout.Std(), p.Cmd, p.Node)
+			}
+			e.Sleep(probeInterval)
+		}
+		done()
+	}
+	return nil
+}
+
+// active returns the stored state and the active lab of the current context.
+func (e *Engine) active() (State, *Active, *labspec.Lab, error) {
+	st, err := e.Store.Load()
+	if err != nil {
+		return st, nil, nil, err
+	}
+	a := st.Active[key(e.Context)]
+	if a == nil {
+		return st, nil, nil, errors.New("no active lab in this docker context; run `mira lab start <lab>`")
+	}
+	if err := ValidName(a.Name); err != nil {
+		return st, nil, nil, fmt.Errorf("state file %s is damaged: %w", e.Store.Path, err)
+	}
+	l, err := labspec.Find(e.Labs, a.Lab)
+	return st, a, l, err
+}
+
+// Start extracts and deploys a lab, waits until it is ready and records it as active.
+func (e *Engine) Start(ctx context.Context, labName, nameOverride string) error {
+	l, err := labspec.Find(e.Labs, labName)
+	if err != nil {
+		return err
+	}
+	name := nameOverride
+	if name == "" {
+		name = "mira-" + l.ID
+	}
+	if err := ValidName(name); err != nil {
+		return err
+	}
+	unlock, err := e.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	st, err := e.Store.Load()
+	if err != nil {
+		return err
+	}
+	if a := st.Active[key(e.Context)]; a != nil {
+		return fmt.Errorf("lab %s is already active in this docker context; run `mira lab stop` first", a.Lab)
+	}
+	if cs, err := e.Clab.Containers(ctx, name); err != nil {
+		return err
+	} else if len(cs) > 0 {
+		return fmt.Errorf("a containerlab lab named %q already exists; choose another --name or remove it", name)
+	}
+	// Record the lab before deploying so `mira lab stop` can always find (and clean up) a half-started lab.
+	st.Active[key(e.Context)] = &Active{Lab: l.ID, Name: name, Context: e.Context, Started: e.Now(), Hints: map[string]int{}}
+	if err := e.Store.Save(st); err != nil {
+		return err
+	}
+	e.printf("Deploying %s as %q (this can take a minute)...\n", l.ID, name)
+	dir, err := e.extract(l, name)
+	if err == nil {
+		err = e.Clab.Deploy(ctx, dir, l.Topology, name)
+	}
+	if err != nil {
+		if derr := e.destroy(ctx, l, name); derr != nil {
+			return fmt.Errorf("%w (cleanup also failed: %v; run `mira lab stop --force`)", err, derr)
+		}
+		delete(st.Active, key(e.Context))
+		if serr := e.Store.Save(st); serr != nil {
+			return fmt.Errorf("%w (and the state file could not be updated: %v)", err, serr)
+		}
+		return err
+	}
+	if err := e.waitReady(ctx, l, name); err != nil {
+		return fmt.Errorf("%w; inspect it, or run `mira lab reset` / `mira lab stop`", err)
+	}
+	e.printf("\nLab %s is up. Task sheet: %s\n\nNext: mira lab check | hint | solution | reset | stop\n",
+		l.ID, filepath.Join(dir, "README.md"))
+	return nil
+}
+
+// Status prints the active lab and its containers.
+func (e *Engine) Status(ctx context.Context) error {
+	_, a, l, err := e.active()
+	if err != nil {
+		return err
+	}
+	cs, err := e.Clab.Containers(ctx, a.Name)
+	if err != nil {
+		return err
+	}
+	e.printf("Lab:      %s (%s)\nName:     %s\nContext:  %s\nStarted:  %s\nTask sheet: %s\n\n",
+		l.ID, l.Title, a.Name, orCurrent(a.Context), a.Started.Format(time.RFC3339), filepath.Join(e.dir(a.Name), "README.md"))
+	if len(cs) == 0 {
+		e.println("No containers found; the lab may have been removed. Run `mira lab stop`, then start it again.")
+	}
+	for _, c := range cs {
+		e.printf("%-40s %s\n", c.Name, c.State)
+	}
+	return nil
+}
+
+func orCurrent(c string) string {
+	if c == "" {
+		return "(current)"
+	}
+	return c
+}
+
+// Check runs the active lab's checks, optionally only those of one task.
+func (e *Engine) Check(ctx context.Context, task string) (*labspec.Lab, []Result, error) {
+	_, a, l, err := e.active()
+	if err != nil {
+		return nil, nil, err
+	}
+	var keep func(labspec.Check) bool
+	if task != "" {
+		if !hasTask(l, task) {
+			return l, nil, fmt.Errorf("lab %s has no task %q", l.ID, task)
+		}
+		keep = func(c labspec.Check) bool { return c.Task == task }
+	}
+	return l, e.runChecks(ctx, l, a.Name, keep), nil
+}
+
+func checkByID(l *labspec.Lab, id string) *labspec.Check {
+	for i := range l.Checks {
+		if l.Checks[i].ID == id {
+			return &l.Checks[i]
+		}
+	}
+	return nil
+}
+
+func hasCheck(l *labspec.Lab, id string) bool { return checkByID(l, id) != nil }
+
+func hasTask(l *labspec.Lab, id string) bool {
+	for _, t := range l.Tasks {
+		if t.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// Hint reveals the next hint of the first failing check (or of checkID).
+func (e *Engine) Hint(ctx context.Context, checkID string) error {
+	unlock, err := e.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	st, a, l, err := e.active()
+	if err != nil {
+		return err
+	}
+	if checkID != "" && !hasCheck(l, checkID) {
+		return fmt.Errorf("lab %s has no check %q", l.ID, checkID)
+	}
+	rs := e.runChecks(ctx, l, a.Name, func(c labspec.Check) bool { return checkID == "" || c.ID == checkID })
+	var target *labspec.Check
+	for _, r := range rs {
+		if !r.Pass {
+			if r.Errored {
+				return fmt.Errorf("check %s could not run (%s); fix that first (is the lab healthy? try `mira lab status`)", r.ID, r.Reason)
+			}
+			target = checkByID(l, r.ID)
+			break
+		}
+	}
+	if target == nil {
+		if checkID != "" {
+			e.printf("Check %s passes; no hint needed.\n", checkID)
+		} else {
+			e.println("All checks pass; no hint needed.")
+		}
+		return nil
+	}
+	n := a.Hints[target.ID]
+	if n >= len(target.Hints) {
+		e.printf("%s: no more hints. Last hint (%d/%d): %s\n", target.ID, len(target.Hints), len(target.Hints), target.Hints[len(target.Hints)-1])
+		return nil
+	}
+	e.printf("%s (%s): hint %d/%d\n  %s\n", target.ID, target.Desc, n+1, len(target.Hints), target.Hints[n])
+	if a.Hints == nil {
+		a.Hints = map[string]int{}
+	}
+	a.Hints[target.ID] = n + 1
+	return e.Store.Save(st)
+}
+
+// Reset destroys the active lab and deploys a fresh copy; hint levels are cleared.
+func (e *Engine) Reset(ctx context.Context) error {
+	unlock, err := e.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	st, a, l, err := e.active()
+	if err != nil {
+		return err
+	}
+	e.printf("Resetting %s...\n", l.ID)
+	if err := e.destroy(ctx, l, a.Name); err != nil {
+		return err
+	}
+	a.Hints = map[string]int{}
+	a.Started = e.Now()
+	if err := e.Store.Save(st); err != nil {
+		return err
+	}
+	if err := e.deploy(ctx, l, a.Name); err != nil {
+		return err
+	}
+	e.printf("Lab %s is back to its starting state.\n", l.ID)
+	return nil
+}
+
+// Solution prints solution.md, or with apply runs the solution steps after confirmation.
+func (e *Engine) Solution(ctx context.Context, apply, yes bool) error {
+	_, a, l, err := e.active()
+	if err != nil {
+		return err
+	}
+	if !apply {
+		data, err := fs.ReadFile(l.FS, "solution.md")
+		if err != nil {
+			return err
+		}
+		_, err = e.Out.Write(data)
+		return err
+	}
+	e.printf("This runs %d solution steps on %s:\n", len(l.Solution), l.ID)
+	for _, s := range l.Solution {
+		e.printf("  [%s] %s\n", s.Node, s.Cmd)
+	}
+	if !yes && !e.Confirm("Apply them? [y/N] ") {
+		return errors.New("aborted")
+	}
+	return e.applySolution(ctx, l, a.Name)
+}
+
+func (e *Engine) applySolution(ctx context.Context, l *labspec.Lab, name string) error {
+	for i, s := range l.Solution {
+		limit := s.Timeout.Std()
+		if limit == 0 {
+			limit = defaultStepLimit
+		}
+		done := e.phase(fmt.Sprintf("solution step %d [%s]", i+1, s.Node))
+		out, exit, err := e.Exec.Run(ctx, runner.ContainerName(name, s.Node), s.Cmd, limit)
+		done()
+		if err == nil && exit != 0 {
+			err = fmt.Errorf("exit %d: %s", exit, strings.TrimSpace(out))
+		}
+		if err != nil {
+			return fmt.Errorf("solution step %d [%s] %s: %w", i+1, s.Node, s.Cmd, err)
+		}
+	}
+	return nil
+}
+
+// Stop destroys the active lab, removes its files and clears the state. With force the state and files are
+// cleared even if the destroy fails.
+func (e *Engine) Stop(ctx context.Context, force bool) error {
+	unlock, err := e.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	st, a, l, err := e.active()
+	if err != nil {
+		if !force {
+			return err
+		}
+		return e.forgetActive(a, err)
+	}
+	if err := e.destroy(ctx, l, a.Name); err != nil {
+		if !force {
+			return fmt.Errorf("%w; run `mira lab stop --force` to clear the state anyway", err)
+		}
+		e.printf("warning: destroy failed (%v); clearing state anyway\n", err)
+		if dir, derr := e.safeDir(a.Name); derr == nil {
+			_ = os.RemoveAll(dir)
+		}
+	}
+	delete(st.Active, key(e.Context))
+	if err := e.Store.Save(st); err != nil {
+		return err
+	}
+	e.printf("Lab %s stopped.\n", l.ID)
+	return nil
+}
+
+// forgetActive is `stop --force` on a damaged state: drop this context's record and its directory (when the name is safe).
+func (e *Engine) forgetActive(a *Active, cause error) error {
+	st, err := e.Store.Load()
+	if err != nil {
+		return err
+	}
+	e.printf("warning: %v; clearing this context's state anyway\n", cause)
+	if a != nil {
+		if dir, derr := e.safeDir(a.Name); derr == nil {
+			_ = os.RemoveAll(dir)
+		}
+	}
+	delete(st.Active, key(e.Context))
+	return e.Store.Save(st)
+}
+
+// Verify is the gate: deploy under a unique name, require at least one failing check before the solution and all
+// passing after it, and destroy the lab on exit (including after cancellation). It never touches the state file.
+func (e *Engine) Verify(ctx context.Context, l *labspec.Lab) (err error) {
+	name := fmt.Sprintf("mira-verify-%s-%s", l.ID, e.Rand())
+	if err := ValidName(name); err != nil {
+		return err
+	}
+	defer func() {
+		done := e.phase("destroy")
+		derr := e.destroy(ctx, l, name)
+		done()
+		if derr != nil {
+			err = errors.Join(err, fmt.Errorf("cleanup: %w", derr))
+		}
+	}()
+	dir, err := e.extract(l, name)
+	if err != nil {
+		return err
+	}
+	done := e.phase("deploy")
+	err = e.Clab.Deploy(ctx, dir, l.Topology, name)
+	done()
+	if err != nil {
+		return err
+	}
+	done = e.phase("ready (all probes)")
+	err = e.waitReady(ctx, l, name)
+	done()
+	if err != nil {
+		return err
+	}
+	done = e.phase("checks before solution")
+	rs := e.runChecks(ctx, l, name, nil)
+	done()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var failing []string
+	for _, r := range rs {
+		switch {
+		case r.Errored:
+			return fmt.Errorf("check %s could not run before the solution: %s", r.ID, r.Reason)
+		case !r.Pass:
+			failing = append(failing, r.ID)
+		}
+	}
+	if len(failing) == 0 {
+		return errors.New("every check already passes before the solution (checks are vacuous)")
+	}
+	e.printf("  before solution, failing as expected: %s\n", strings.Join(failing, ", "))
+	if err := e.applySolution(ctx, l, name); err != nil {
+		return err
+	}
+	done = e.phase("checks after solution")
+	rs = e.runChecks(ctx, l, name, nil)
+	done()
+	if !AllPass(rs) {
+		var bad []string
+		for _, r := range rs {
+			if !r.Pass {
+				bad = append(bad, fmt.Sprintf("%s (%s)", r.ID, r.Reason))
+			}
+		}
+		return fmt.Errorf("checks still failing after the solution: %s", strings.Join(bad, "; "))
+	}
+	return nil
+}
+
+// Console output is best effort: a closed stdout must not turn a successful lab action into a failure.
+func (e *Engine) printf(format string, a ...any) { _, _ = fmt.Fprintf(e.Out, format, a...) }
+func (e *Engine) println(s string)               { _, _ = fmt.Fprintln(e.Out, s) }
+
+// phase returns a func that, when called, prints how long the phase took (only with Verbose).
+func (e *Engine) phase(label string) func() {
+	start := e.Now()
+	return func() {
+		if e.Verbose {
+			e.printf("  [%7.1fs] %s\n", e.Now().Sub(start).Seconds(), label)
+		}
+	}
+}
