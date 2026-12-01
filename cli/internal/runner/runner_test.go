@@ -46,6 +46,38 @@ func TestHostImage(t *testing.T) {
 	}
 }
 
+func TestSwitchImage(t *testing.T) {
+	const repo = "ghcr.io/mirastacklabs-ai/mira-switch:"
+	cases := []struct{ version, override, want string }{
+		{"v0.2.0", "", repo + "0.2.0"},
+		{"v0.1.0-alpha.1", "", repo + "0.1.0-alpha.1"},
+		{"dev", "", repo + "edge"},
+		{"v0.1.0-3-gabc123-dirty", "", repo + "edge"},
+		{"v1.2.3", "x/y:dev", "x/y:dev"},
+	}
+	for _, c := range cases {
+		if got := SwitchImage(c.version, env(map[string]string{"MIRA_SWITCH_IMAGE": c.override})); got != c.want {
+			t.Errorf("%s: got %q want %q", c.version, got, c.want)
+		}
+	}
+}
+
+func TestPortSpeed(t *testing.T) {
+	cases := []struct{ name, ctx, override, want string }{
+		{"amd64 VM", "colima-mira-amd64", "", "200"},
+		{"arm64 VM", "colima-mira", "", "1000"},
+		{"current context", "", "", "1000"},
+		{"other context", "colima", "", "1000"},
+		{"override on amd64", "colima-mira-amd64", "400", "400"},
+		{"override on arm64", "colima-mira", "100", "100"},
+	}
+	for _, c := range cases {
+		if got := PortSpeed(c.ctx, env(map[string]string{"MIRA_PORT_SPEED": c.override})); got != c.want {
+			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestClabImage(t *testing.T) {
 	if got := ClabImage(env(nil)); got != "ghcr.io/srl-labs/clab:0.83.0" {
 		t.Errorf("default %q", got)
