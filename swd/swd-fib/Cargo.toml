@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 [package]
 name = "swd-fib"
-description = "swd FIB: LPM table, neighbour table, ECMP hash, netlink sync behind a trait"
+description = "swd FIB: LPM table, neighbour table, ECMP hash; netlink sync behind a trait"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,8 +13,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-swd-config.workspace = true
-rtnetlink.workspace = true
+libc.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

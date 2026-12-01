@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+# P2 spike (not a learner lab): h1 - sw1 - h2, routed /24s; sw1 forwards with mira-swd (AF_XDP).
+# Lab name comes from P2S_NAME so benchmark runs get unique names.
+name: ${P2S_NAME:-p2-spike}
+
+topology:
+  nodes:
+    h1:
+      kind: linux
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env: {MIRA_RDMA: "${P2S_RDMA:-rxe}"}
+      exec:
+        - ip addr add 10.1.1.1/24 dev eth1
+        - ip link set eth1 mtu ${P2S_MTU:-1500} up
+        - ip route add 10.2.2.0/24 via 10.1.1.254
+    h2:
+      kind: linux
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env: {MIRA_RDMA: "${P2S_RDMA:-rxe}"}
+      exec:
+        - ip addr add 10.2.2.1/24 dev eth1
+        - ip link set eth1 mtu ${P2S_MTU:-1500} up
+        - ip route add 10.1.1.0/24 via 10.2.2.254
+    sw1:
+      kind: linux
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:dev}
+      env: {MIRA_SWD_ARGS: "${P2S_SWD_ARGS:-}", MIRA_PORT_MTU: "${P2S_MTU:-1500}"}
+      exec:
+        - ip addr add 10.1.1.254/24 dev eth1
+        - ip addr add 10.2.2.254/24 dev eth2
+  links:
+    - endpoints: ["h1:eth1", "sw1:eth1"]
+    - endpoints: ["h2:eth1", "sw1:eth2"]

@@ -18,3 +18,14 @@ RUN rustup toolchain install "${NIGHTLY}" --profile minimal --component rust-src
  && rm -rf /usr/local/cargo/registry /usr/local/cargo/git
 
 ENV LD_LIBRARY_PATH=/usr/local/lib/rustc-llvm
+
+# Cross toolchain: build the x86_64 binaries on an arm64 host (no Rust compilation under QEMU).
+# DL3008 ignored: versions float within the digest-pinned Debian release.
+# hadolint ignore=DL3008,DL3009
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc-x86-64-linux-gnu libc6-dev-amd64-cross \
+ && apt-get clean \
+ && find /var/lib/apt/lists -type f -delete \
+ && rustup target add x86_64-unknown-linux-gnu
+
+ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc

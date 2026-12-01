@@ -1,0 +1,6 @@
+# Build context is the repo root: send only what the image needs.
+*
+!swd/
+!images/mira-switch/
+swd/target/*
+!swd/target/dist/

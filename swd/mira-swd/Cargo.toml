@@ -15,7 +15,8 @@ workspace = true
 [dependencies]
 aya.workspace = true
 xdpilone.workspace = true
-swd-config.workspace = true
-swd-qos.workspace = true
 swd-fib.workspace = true
-serde_json.workspace = true
+libc.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
