@@ -39,6 +39,7 @@ const (
 	// DefaultClabImage is the pinned containerlab image.
 	DefaultClabImage = "ghcr.io/srl-labs/clab:0.83.0"
 	hostImageRepo    = "ghcr.io/mirastacklabs-ai/mira-host"
+	switchImageRepo  = "ghcr.io/mirastacklabs-ai/mira-switch"
 )
 
 var (
@@ -65,15 +66,37 @@ func ResolveContext(flag string, getenv func(string) string, goos string) string
 	return ""
 }
 
-// HostImage returns MIRA_HOST_IMAGE if set, else mira-host tagged with the release version, else :edge.
-func HostImage(version string, getenv func(string) string) string {
-	if v := getenv("MIRA_HOST_IMAGE"); v != "" {
+// imageRef returns env var key if set, else repo tagged with the release version, else :edge.
+func imageRef(key, repo, version string, getenv func(string) string) string {
+	if v := getenv(key); v != "" {
 		return v
 	}
 	if m := semver.FindStringSubmatch(version); m != nil && !describe.MatchString(version) {
-		return hostImageRepo + ":" + m[1]
+		return repo + ":" + m[1]
 	}
-	return hostImageRepo + ":edge"
+	return repo + ":edge"
+}
+
+// HostImage returns MIRA_HOST_IMAGE if set, else mira-host tagged with the release version, else :edge.
+func HostImage(version string, getenv func(string) string) string {
+	return imageRef("MIRA_HOST_IMAGE", hostImageRepo, version, getenv)
+}
+
+// SwitchImage returns MIRA_SWITCH_IMAGE if set, else mira-switch tagged with the release version, else :edge.
+func SwitchImage(version string, getenv func(string) string) string {
+	return imageRef("MIRA_SWITCH_IMAGE", switchImageRepo, version, getenv)
+}
+
+// PortSpeed returns the simulated switch port speed in Mb/s (plan D26): MIRA_PORT_SPEED if set, else 200 on the
+// x86_64 lab VM (QEMU, colima-mira-amd64), else 1000.
+func PortSpeed(dockerContext string, getenv func(string) string) string {
+	if v := getenv("MIRA_PORT_SPEED"); v != "" {
+		return v
+	}
+	if dockerContext == "colima-mira-amd64" {
+		return "200"
+	}
+	return "1000"
 }
 
 // ClabImage returns MIRA_CLAB_IMAGE if set, else the pinned default.

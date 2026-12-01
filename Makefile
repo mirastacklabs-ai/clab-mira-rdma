@@ -143,21 +143,31 @@ MIRA_BIN     := cli/bin/mira-$(HOST_OS)-$(HOST_ARCH)
 
 .PHONY: mira-host-bin labs-verify
 
+# D21: swd binaries for both arches are cross-compiled once in the arm64 dev image on the `colima` context (no Rust
+# under QEMU); each VM then builds mira-switch from them (BIN=prebuilt).
+# A prerequisite (not a recursive make call) keeps `make -n` dry.
+.PHONY: swd-dist-colima
+swd-dist-colima: override DOCKER = docker --context colima
+swd-dist-colima: dev-image-rust-bpf swd-dist
+
+SWITCH_BUILD = -f images/mira-switch/Dockerfile --build-arg BIN=prebuilt -t $(MIRA_SWITCH_IMAGE) .
+
 mira-host-bin: _need-cli ## Build only the mira binary for this host (cli/bin/mira-<os>-<arch>), used by the labs gate
 	@test -d cli/cmd/mira || { echo "mira-host-bin: cli/cmd/mira does not exist yet"; exit 1; }
 	@echo "build mira-$(HOST_OS)-$(HOST_ARCH)"
 	$(GO_RUN) -e CGO_ENABLED=0 -e GOOS=$(HOST_OS) -e GOARCH=$(HOST_ARCH) $(GO_IMAGE) \
 	  go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$(VERSION)" -o bin/mira-$(HOST_OS)-$(HOST_ARCH) ./cmd/mira
 
-labs-verify: mira-host-bin ## Build mira-host in one lab VM (MIRA_ARCH=aarch64|x86_64) and run `mira lab verify --all` there
+labs-verify: mira-host-bin swd-dist-colima ## Build mira-host and mira-switch in one lab VM (MIRA_ARCH=aarch64|x86_64) and run `mira lab verify --all` there
 	@command -v colima >/dev/null || { echo "labs-verify: colima not found on PATH"; exit 1; }; \
 	case "$(MIRA_ARCH)" in aarch64) p=mira;; x86_64) p=mira-amd64;; *) echo "labs-verify: unknown MIRA_ARCH $(MIRA_ARCH)"; exit 2;; esac; \
 	echo "=== labs-verify: $(MIRA_ARCH) (profile $$p) ==="; \
 	env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) vm/colima/mira-vm.sh up \
 	  && docker --context colima-$$p build -t $(MIRA_HOST_IMAGE) images/mira-host \
-	  && MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p
+	  && docker --context colima-$$p build $(SWITCH_BUILD) \
+	  && MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p
 
-smoke-all: mira-host-bin ## Per existing lab VM: build mira-host, P0 smoke, then `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1)
+smoke-all: mira-host-bin swd-dist-colima ## Per existing lab VM: build mira-host and mira-switch, P0 smoke, then `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1)
 	@command -v colima >/dev/null || { echo "smoke-all: colima not found on PATH"; exit 1; }; \
 	rc=0; ran=0; summary=""; \
 	for a in $(SMOKE_ARCHES); do \
@@ -170,9 +180,10 @@ smoke-all: mira-host-bin ## Per existing lab VM: build mira-host, P0 smoke, then
 	  echo "=== smoke-all: $$a (profile $$p) ==="; ran=$$((ran + 1)); \
 	  if env -u MIRA_PROFILE MIRA_ARCH=$$a vm/colima/mira-vm.sh up \
 	     && docker --context colima-$$p build -t $(MIRA_HOST_IMAGE) images/mira-host \
+	     && docker --context colima-$$p build $(SWITCH_BUILD) \
 	     && env -u MIRA_PROFILE DOCKER="docker --context colima-$$p" labs/p0-smoke/smoke.sh; \
 	  then summary="$$summary$$a smoke: PASS\n"; \
-	    if MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p; \
+	    if MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p; \
 	    then summary="$$summary$$a labs:  PASS\n"; else summary="$$summary$$a labs:  FAIL\n"; rc=1; fi; \
 	  else summary="$$summary$$a smoke: FAIL\n$$a labs:  NOT RUN (smoke failed)\n"; rc=1; fi; \
 	done; \

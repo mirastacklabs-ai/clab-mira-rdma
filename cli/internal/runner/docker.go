@@ -22,6 +22,9 @@ type Docker struct {
 	Context   string // docker context; empty = current
 	ClabImage string
 	HostImage string // passed to the clab container as MIRA_HOST_IMAGE
+
+	SwitchImage string // passed to the clab container as MIRA_SWITCH_IMAGE
+	PortSpeed   string // passed to the clab container as MIRA_PORT_SPEED
 }
 
 var (
@@ -83,6 +86,8 @@ func (d *Docker) clabRun(ctx context.Context, limit time.Duration, dir, lab stri
 	cname := "mira-clab-" + lab + "-" + randHex()
 	a := []string{"run", "--rm", "--name", cname, "--privileged", "--network", "host", "--pid", "host",
 		"-e", "MIRA_HOST_IMAGE=" + d.HostImage,
+		"-e", "MIRA_SWITCH_IMAGE=" + d.SwitchImage,
+		"-e", "MIRA_PORT_SPEED=" + d.PortSpeed,
 		"-v", "/var/run/docker.sock:/var/run/docker.sock",
 		"-v", dir + ":" + dir, "-w", dir, d.ClabImage, "containerlab"}
 	c := exec.CommandContext(ctx, "docker", d.args(append(a, args...)...)...)
