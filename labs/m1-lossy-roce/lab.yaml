@@ -1,0 +1,165 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m1-lossy-roce
+module: M1
+title: RoCEv2 on a lossy fabric
+summary: Route RoCEv2 through a Linux router, then add loss and a congested queue and watch go-back-N collapse.
+topology: m1-lossy-roce.clab.yml
+ready:
+  timeout: 120s
+  probes:
+    - {node: h1, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev"}
+    - {node: h2, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev"}
+    - {node: h3, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev"}
+    - {node: r1, cmd: "test -d /root/results && test \"$(cat /proc/sys/net/ipv4/ip_forward)\" = 1 && ip -o link show eth3"}
+tasks:
+  - id: t1
+    title: Route between the subnets
+  - id: t2
+    title: Baseline RDMA bandwidth across the router
+  - id: t3
+    title: Add random loss and watch go-back-N
+  - id: t4
+    title: Contrast with TCP under the same loss
+  - id: t5
+    title: "Stretch: tail drops from a congested queue (2:1 incast)"
+checks:
+  - id: t1-h1-h2
+    task: t1
+    desc: h1 reaches h2 (10.0.2.1) through r1
+    node: h1
+    cmd: "ping -c2 -W1 10.0.2.1 >/dev/null 2>&1"
+    timeout: 20s
+    expect: {exit: 0}
+    hints:
+      - "h1 has no route to 10.0.2.0/24. Check with: ip route"
+      - "Add a route via the router on h1: ip route add 10.0.0.0/16 via 10.0.1.254. The reply needs a return route, so h2 needs one as well: ip route add 10.0.0.0/16 via 10.0.2.254"
+  - id: t1-h3-h2
+    task: t1
+    desc: h3 reaches h2 (10.0.2.1) through r1
+    node: h3
+    cmd: "ping -c2 -W1 10.0.2.1 >/dev/null 2>&1"
+    timeout: 20s
+    expect: {exit: 0}
+    hints:
+      - "h3 has no route to 10.0.2.0/24. Check with: ip route"
+      - "Add a route via the router on h3: ip route add 10.0.0.0/16 via 10.0.3.254. h2 needs a route back too: ip route add 10.0.0.0/16 via 10.0.2.254"
+  - id: t2-baseline
+    task: t2
+    desc: baseline ib_write_bw result saved with a non-zero bandwidth
+    node: h1
+    cmd: |
+      awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' /root/results/baseline.txt
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">", value: 0}
+    hints:
+      - "Run the server on h2, the client on h1, with -D 8 so the test lasts 8 seconds. Save the client output to /root/results/baseline.txt on h1."
+      - "h2: ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.2.1   h1: ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.2.1 | tee /root/results/baseline.txt"
+  - id: t3-ratio
+    task: t3
+    desc: lossy bandwidth is below 50% of the baseline (a run that aborts on retry errors counts as 0)
+    node: h1
+    cmd: |
+      bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' "$1" 2>/dev/null; }
+      b=$(bw /root/results/baseline.txt); l=$(bw /root/results/lossy.txt)
+      if grep -q 'BW average' /root/results/lossy.txt 2>/dev/null; then :
+      elif grep -qiE 'error|retry' /root/results/lossy.txt 2>/dev/null; then l=0
+      else b=0; fi
+      awk -v b="$b" -v l="$l" 'BEGIN{ if (b > 0) print 100 * l / b; else print 100 }'
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<", value: 50}
+    hints:
+      - "Add loss on the router interface that faces h2, then rerun the same test and save it as /root/results/lossy.txt on h1."
+      - "r1: tc qdisc add dev eth2 root netem loss 3%   then rerun the h1 to h2 test, saving to /root/results/lossy.txt"
+  - id: t3-counter
+    task: t3
+    desc: h2 counted out-of-sequence requests (go-back-N evidence)
+    node: h2
+    cmd: "rdma statistic show link $(mira-dev)/1 | awk '$1 == \"out_of_seq_request\" {print $2}'"
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Counters move only when packets are lost. Finish the lossy run first."
+      - "On h2: rdma statistic show link $(mira-dev)/1 and look at out_of_seq_request. On h1 look at rcvd_seq_err and completer_retry_err."
+  - id: t4-tcp-lossy
+    task: t4
+    desc: iperf3 result saved while the loss is active
+    node: h1
+    cmd: |
+      awk '/sender/ {print $7}' /root/results/tcp_lossy.txt
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">", value: 0}
+    hints:
+      - "Run the TCP test while the netem loss is still in place. Use -f m for Mbit/s. Save to /root/results/tcp_lossy.txt on h1."
+      - "h2: iperf3 -s -1   h1: iperf3 -c 10.0.2.1 -t 8 -f m | tee /root/results/tcp_lossy.txt"
+  - id: t4-tcp-clean
+    task: t4
+    desc: iperf3 result saved with the loss removed
+    node: h1
+    cmd: |
+      awk '/sender/ {print $7}' /root/results/tcp_clean.txt
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">", value: 0}
+    hints:
+      - "Delete the netem qdisc on r1, then repeat the iperf3 run and save to /root/results/tcp_clean.txt on h1."
+      - "r1: tc qdisc del dev eth2 root   h2: iperf3 -s -1   h1: iperf3 -c 10.0.2.1 -t 8 -f m | tee /root/results/tcp_clean.txt"
+  - id: t5-drops
+    task: t5
+    desc: the tbf queue on r1 tail-dropped packets
+    node: r1
+    cmd: |
+      if grep -q 'qdisc tbf' /root/results/r1_qdisc.txt 2>/dev/null; then
+        sed -n 's/.*dropped \([0-9][0-9]*\).*/\1/p' /root/results/r1_qdisc.txt | head -1
+      else echo 0; fi
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Replace netem with a small rate-limited queue on r1 eth2, run both clients at once, then save the qdisc statistics on r1 to /root/results/r1_qdisc.txt."
+      - "r1: tc qdisc replace dev eth2 root tbf rate 200mbit burst 32kb limit 64kb ... after the run: tc -s qdisc show dev eth2 > /root/results/r1_qdisc.txt"
+  - id: t5-incast-h1
+    task: t5
+    desc: "h1 incast result saved (a result, or a retry-exhaustion abort, counts, the flow was starved)"
+    node: h1
+    cmd: |
+      f=/root/results/incast_h1.txt
+      [ -s $f ] || { echo 0; exit 0; }
+      n=$(awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {c++} END{print c+0}' $f)
+      if [ "$n" -gt 0 ] || grep -qiE 'completion with error|retry' $f; then echo 1; else echo 0; fi
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">", value: 0}
+    hints:
+      - "h2 needs two servers on different ports (-p 18515 and -p 18516). Start both h1 and h3 clients at the same time."
+      - "h2: ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18515 (and a second with -p 18516). h1: ... -p 18515 10.0.2.1 | tee /root/results/incast_h1.txt"
+  - id: t5-incast-h3
+    task: t5
+    desc: "h3 incast result saved (a result, or a retry-exhaustion abort, counts, the flow was starved)"
+    node: h3
+    cmd: |
+      f=/root/results/incast_h3.txt
+      [ -s $f ] || { echo 0; exit 0; }
+      n=$(awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {c++} END{print c+0}' $f)
+      if [ "$n" -gt 0 ] || grep -qiE 'completion with error|retry' $f; then echo 1; else echo 0; fi
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">", value: 0}
+    hints:
+      - "Run h3's client against the second server on h2 (-p 18516) at the same time as h1's."
+      - "h3: ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18516 10.0.2.1 | tee /root/results/incast_h3.txt"
+solution:
+  - {node: h1, cmd: "ip route replace 10.0.0.0/16 via 10.0.1.254"}
+  - {node: h2, cmd: "ip route replace 10.0.0.0/16 via 10.0.2.254"}
+  - {node: h3, cmd: "ip route replace 10.0.0.0/16 via 10.0.3.254"}
+  - {node: h2, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.2.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h1, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.2.1 > /root/results/baseline.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/baseline.txt && break; sleep 2; done; test -s /root/results/baseline.txt", timeout: 150s}
+  - {node: r1, cmd: "tc qdisc replace dev eth2 root netem loss 3%"}
+  - {node: h2, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.2.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h1, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.2.1 > /root/results/lossy.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/lossy.txt && break; sleep 2; done; test -s /root/results/lossy.txt", timeout: 180s}
+  - {node: h2, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (iperf3 -s -1 </dev/null >/tmp/i3.log 2>&1 &); sleep 1"}
+  - {node: h1, cmd: "for i in 1 2 3 4 5; do iperf3 -c 10.0.2.1 -t 8 -f m > /root/results/tcp_lossy.txt 2>&1; grep -q sender /root/results/tcp_lossy.txt && break; sleep 2; done; grep -q sender /root/results/tcp_lossy.txt", timeout: 90s}
+  - {node: r1, cmd: "tc qdisc del dev eth2 root 2>/dev/null || true"}
+  - {node: h2, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (iperf3 -s -1 </dev/null >/tmp/i3.log 2>&1 &); sleep 1"}
+  - {node: h1, cmd: "for i in 1 2 3 4 5; do iperf3 -c 10.0.2.1 -t 8 -f m > /root/results/tcp_clean.txt 2>&1; grep -q sender /root/results/tcp_clean.txt && break; sleep 2; done; grep -q sender /root/results/tcp_clean.txt", timeout: 90s}
+  - {node: r1, cmd: "tc qdisc replace dev eth2 root tbf rate 200mbit burst 32kb limit 64kb"}
+  - {node: h2, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18515 </dev/null >/tmp/srv.log 2>&1 &); (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 </dev/null >/tmp/srv3.log 2>&1 &); sleep 1"}
+  - {node: h1, cmd: "(for i in 1 2 3; do ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.2.1 > /root/results/incast_h1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/incast_h1.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)"}
+  - {node: h3, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18516 10.0.2.1 > /root/results/incast_h3.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/incast_h3.txt && break; sleep 2; done; test -s /root/results/incast_h3.txt", timeout: 150s}
+  - {node: h1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/incast_h1.txt 2>/dev/null || [ $n -ge 40 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 40 ]", timeout: 60s}
+  - {node: r1, cmd: "tc -s qdisc show dev eth2 > /root/results/r1_qdisc.txt"}

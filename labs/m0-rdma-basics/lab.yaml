@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m0-rdma-basics
+module: M0
+title: RDMA fundamentals
+summary: Address two RDMA hosts, read the GID table, run perftest and rping, and read the NIC counters.
+topology: m0-rdma-basics.clab.yml
+ready:
+  timeout: 120s
+  probes:
+    - {node: h1, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev"}
+    - {node: h2, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev"}
+tasks:
+  - id: t1
+    title: Explore the RDMA device
+  - id: t2
+    title: Address eth1 and find the RoCEv2 GID
+  - id: t3
+    title: Measure bandwidth with ib_write_bw
+  - id: t4
+    title: Measure latency with ib_send_lat
+  - id: t5
+    title: Connect with rdma-cm using rping
+  - id: t6
+    title: Read the hardware counters
+checks:
+  - id: t2-addr-h1
+    task: t2
+    desc: h1 eth1 has 10.0.0.1/24
+    node: h1
+    cmd: "ip -4 -o addr show dev eth1 | grep -q 'inet 10.0.0.1/24'"
+    expect: {exit: 0}
+    hints:
+      - "eth1 has no IPv4 address yet."
+      - "Run on h1: ip addr add 10.0.0.1/24 dev eth1"
+  - id: t2-addr-h2
+    task: t2
+    desc: h2 eth1 has 10.0.0.2/24
+    node: h2
+    cmd: "ip -4 -o addr show dev eth1 | grep -q 'inet 10.0.0.2/24'"
+    expect: {exit: 0}
+    hints:
+      - "eth1 has no IPv4 address yet."
+      - "Run on h2: ip addr add 10.0.0.2/24 dev eth1"
+  - id: t2-gid-h1
+    task: t2
+    desc: h1 RDMA device has the IPv4-mapped GID ::ffff:10.0.0.1
+    node: h1
+    cmd: "ibv_devinfo -v -d $(mira-dev) | grep -q '::ffff:10.0.0.1,'"
+    expect: {exit: 0}
+    hints:
+      - "RoCEv2 GIDs are derived from the netdev's IP addresses. No IPv4 address, no IPv4 GID."
+      - "Address eth1 first, then look at the GID table again: ibv_devinfo -v -d $(mira-dev) | grep GID"
+  - id: t2-gid-h2
+    task: t2
+    desc: h2 RDMA device has the IPv4-mapped GID ::ffff:10.0.0.2
+    node: h2
+    cmd: "ibv_devinfo -v -d $(mira-dev) | grep -q '::ffff:10.0.0.2,'"
+    expect: {exit: 0}
+    hints:
+      - "RoCEv2 GIDs are derived from the netdev's IP addresses. No IPv4 address, no IPv4 GID."
+      - "Address eth1 on h2 first, then look at the GID table again."
+  - id: t3-bw
+    task: t3
+    desc: ib_write_bw result saved with a non-zero average bandwidth
+    node: h2
+    cmd: |
+      awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' /root/results/write_bw.txt
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">", value: 0}
+    hints:
+      - "Start the server on h1 first, then run the client on h2 and save its output to /root/results/write_bw.txt."
+      - "h1: ib_write_bw -R -F -d $(mira-dev) --bind_source_ip=10.0.0.1   h2: ib_write_bw -R -F -d $(mira-dev) --bind_source_ip=10.0.0.2 10.0.0.1 | tee /root/results/write_bw.txt"
+  - id: t4-lat
+    task: t4
+    desc: ib_send_lat result saved with a non-zero average latency
+    node: h2
+    cmd: |
+      awk '$1 ~ /^[0-9]+$/ && NF >= 8 && $3 ~ /^[0-9.]+$/ {v=$6} END{print v+0}' /root/results/send_lat.txt
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">", value: 0}
+    hints:
+      - "Same pattern as the bandwidth test, with ib_send_lat. Save the client output to /root/results/send_lat.txt."
+      - "h1: ib_send_lat -R -F -d $(mira-dev) --bind_source_ip=10.0.0.1   h2: ib_send_lat -R -F -d $(mira-dev) --bind_source_ip=10.0.0.2 10.0.0.1 | tee /root/results/send_lat.txt"
+  - id: t5-rping
+    task: t5
+    desc: rping completed 10 round trips
+    node: h2
+    cmd: "grep -c 'ping data' /root/results/rping.txt"
+    expect:
+      number: {regex: '^(\d+)', op: ">=", value: 10}
+    hints:
+      - "rping has a server (-s) and a client (-c). The client needs -C 10 to stop after 10 pings, and -v to print the data."
+      - "h1: rping -s -a 10.0.0.1 -v   h2: rping -c -a 10.0.0.1 -C 10 -v | tee /root/results/rping.txt"
+  - id: t6-counters
+    task: t6
+    desc: h1 hardware counter rcvd_pkts is above 1000
+    node: h1
+    cmd: "rdma statistic show link $(mira-dev)/1 | awk '$1 == \"rcvd_pkts\" {print $2}'"
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 1000}
+    hints:
+      - "The counters only move once traffic has crossed the device. Finish the bandwidth test first, with h1 as the server."
+      - "Run on h1: rdma statistic show link $(mira-dev)/1"
+solution:
+  - {node: h1, cmd: "ip addr replace 10.0.0.1/24 dev eth1"}
+  - {node: h2, cmd: "ip addr replace 10.0.0.2/24 dev eth1"}
+  - {node: h1, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (ib_write_bw -R -F -d $(mira-dev) --bind_source_ip=10.0.0.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -d $(mira-dev) --bind_source_ip=10.0.0.2 10.0.0.1 > /root/results/write_bw.txt 2>&1; grep -qE 'BW average' /root/results/write_bw.txt && break; sleep 2; done; grep -qE 'BW average' /root/results/write_bw.txt", timeout: 150s}
+  - {node: h1, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (ib_send_lat -R -F -d $(mira-dev) --bind_source_ip=10.0.0.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_send_lat -R -F -d $(mira-dev) --bind_source_ip=10.0.0.2 10.0.0.1 > /root/results/send_lat.txt 2>&1; grep -qE 't_avg' /root/results/send_lat.txt && break; sleep 2; done; grep -qE 't_avg' /root/results/send_lat.txt", timeout: 150s}
+  - {node: h1, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (rping -s -a 10.0.0.1 -v </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 rping -c -a 10.0.0.1 -C 10 -v > /root/results/rping.txt 2>&1; grep -qE 'ping data' /root/results/rping.txt && break; sleep 2; done; grep -qE 'ping data' /root/results/rping.txt", timeout: 150s}

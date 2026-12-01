@@ -36,7 +36,7 @@ P="${MIRA_PROFILE:-$D_PROFILE}"
 CPU="${MIRA_CPU:-$D_CPU}"
 MEM="${MIRA_MEMORY:-$D_MEM}"
 DISK="${MIRA_DISK:-$D_DISK}"
-MODS="rdma_rxe siw rdma_ucm"
+MODS="rdma_rxe siw rdma_ucm sch_netem sch_tbf"
 
 die() { echo "mira-vm: $*" >&2; exit 1; }
 vm() { colima ssh -p "$P" -- "$@"; }   # run a command in the VM
