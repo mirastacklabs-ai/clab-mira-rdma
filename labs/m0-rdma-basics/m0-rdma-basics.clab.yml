@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# M0: two mira-host nodes on one link. eth1 starts unaddressed (the first task is to address it).
+name: m0-rdma-basics
+
+topology:
+  defaults:
+    kind: linux
+    image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+    env:
+      MIRA_RDMA: rxe
+  nodes:
+    h1:
+      exec:
+        - ip link set eth1 up
+        - mkdir -p /root/results
+    h2:
+      exec:
+        - ip link set eth1 up
+        - mkdir -p /root/results
+  links:
+    - endpoints: ["h1:eth1", "h2:eth1"]

@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# mira-dev: print this container's RDMA device, i.e. the one bound to ${MIRA_RDMA_NETDEV:-eth1}.
+# RDMA devices are shared across network namespaces, so never guess names: use this.
+netdev="${MIRA_RDMA_NETDEV:-eth1}"
+dev=$(rdma link show 2>/dev/null | awk -v n="$netdev" '$NF == n {sub("/.*", "", $2); print $2; exit}')
+if [ -z "$dev" ]; then
+  echo "mira-dev: no RDMA device bound to $netdev in this container (is MIRA_RDMA rxe|siw?)" >&2
+  exit 1
+fi
+echo "$dev"

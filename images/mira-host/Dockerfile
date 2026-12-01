@@ -8,16 +8,17 @@ LABEL org.opencontainers.image.source="https://github.com/mirastacklabs-ai/clab-
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.description="mira-host: Linux RDMA host (rxe/siw, perftest, rdma-core, MPI/UCX) for clab-mira-rdma labs"
 
-# DL3008 ignored: versions float within the digest-pinned Ubuntu 24.04 release; the base digest is the pin.
+# DL3008 ignored: versions float within the digest-pinned Ubuntu 26.04 release; the base digest is the pin.
 # hadolint ignore=DL3008
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         rdma-core ibverbs-utils ibverbs-providers rdmacm-utils perftest \
-        iproute2 iputils-ping ethtool tcpdump openmpi-bin ucx-utils \
+        iproute2 iputils-ping ethtool tcpdump iperf3 openmpi-bin ucx-utils \
     && rm -rf /var/lib/apt/lists/*
 
 COPY mira-host-init /usr/local/sbin/mira-host-init
-RUN chmod 0755 /usr/local/sbin/mira-host-init
+COPY mira-dev /usr/local/bin/mira-dev
+RUN chmod 0755 /usr/local/sbin/mira-host-init /usr/local/bin/mira-dev
 
 ENTRYPOINT ["/usr/local/sbin/mira-host-init"]
 CMD ["sleep","infinity"]

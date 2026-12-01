@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+# M1: three RDMA hosts, each on its own /24 behind one Linux router (r1 is .254 on every subnet).
+# Hosts are addressed; routes are not. r1 has no RDMA device (MIRA_RDMA=none).
+name: m1-lossy-roce
+
+topology:
+  defaults:
+    kind: linux
+    image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+  nodes:
+    h1:
+      env: {MIRA_RDMA: rxe}
+      exec:
+        - ip addr add 10.0.1.1/24 dev eth1
+        - ip link set eth1 up
+        - mkdir -p /root/results
+    h2:
+      env: {MIRA_RDMA: rxe}
+      exec:
+        - ip addr add 10.0.2.1/24 dev eth1
+        - ip link set eth1 up
+        - mkdir -p /root/results
+    h3:
+      env: {MIRA_RDMA: rxe}
+      exec:
+        - ip addr add 10.0.3.1/24 dev eth1
+        - ip link set eth1 up
+        - mkdir -p /root/results
+    r1:
+      env: {MIRA_RDMA: none}
+      exec:
+        - sysctl -w net.ipv4.ip_forward=1
+        - ip addr add 10.0.1.254/24 dev eth1
+        - ip addr add 10.0.2.254/24 dev eth2
+        - ip addr add 10.0.3.254/24 dev eth3
+        - ip link set eth1 up
+        - ip link set eth2 up
+        - ip link set eth3 up
+        - mkdir -p /root/results
+  links:
+    - endpoints: ["h1:eth1", "r1:eth1"]
+    - endpoints: ["h2:eth1", "r1:eth2"]
+    - endpoints: ["h3:eth1", "r1:eth3"]
