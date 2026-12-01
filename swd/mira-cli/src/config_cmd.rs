@@ -279,11 +279,10 @@ fn interface_ip(db: &mut ConfigDb, add: bool, port: &str, cidr: &str) -> Result<
     }
     let key = format!("{port}|{cidr}");
     if add {
-        if db.interface.insert(key, Default::default()).is_some() {
-            return Err(format!("{cidr} already on {port}"));
-        }
-    } else if db.interface.remove(&key).is_none() {
-        return Err(format!("{cidr} is not configured on {port}"));
+        // Idempotent: adding an address that is already there is a no-op.
+        db.interface.entry(key).or_default();
+    } else {
+        db.interface.remove(&key);
     }
     Ok(())
 }

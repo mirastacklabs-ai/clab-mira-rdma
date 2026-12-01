@@ -221,10 +221,9 @@ fn interface_ip() {
         eff(&f).port("Ethernet4").unwrap().addresses,
         vec!["10.0.2.254/24"]
     );
-    assert!(matches!(
-        err(&mut f, "config interface ip add Ethernet4 10.0.2.254/24"),
-        CliError::Failed(_)
-    ));
+    // Idempotent: adding twice is a no-op.
+    ok(&mut f, "config interface ip add Ethernet4 10.0.2.254/24");
+    assert_eq!(eff(&f).port("Ethernet4").unwrap().addresses.len(), 1);
     assert!(matches!(
         err(&mut f, "config interface ip add Ethernet4 10.0.2.254"),
         CliError::Failed(_)
@@ -235,10 +234,7 @@ fn interface_ip() {
     ));
     ok(&mut f, "config interface ip remove Ethernet4 10.0.2.254/24");
     assert!(eff(&f).port("Ethernet4").unwrap().addresses.is_empty());
-    assert!(matches!(
-        err(&mut f, "config interface ip remove Ethernet4 10.0.2.254/24"),
-        CliError::Failed(_)
-    ));
+    ok(&mut f, "config interface ip remove Ethernet4 10.0.2.254/24"); // idempotent
 }
 
 #[test]

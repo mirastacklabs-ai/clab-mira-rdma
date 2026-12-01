@@ -145,6 +145,16 @@ impl<D: Descriptor> EgressPort<D> {
         }
     }
 
+    /// Replaces the configuration (speed, scheduler, thresholds, WRED) in place. Queued descriptors and counters
+    /// are kept, so an applied config never loses in-flight frames.
+    pub fn reconfigure(&mut self, cfg: PortConfig) {
+        let kinds = std::array::from_fn(|q| cfg.queues[q].sched);
+        self.sched = Scheduler::new(kinds, cfg.mtu);
+        self.shaper = Shaper::new(cfg.speed_mbps, cfg.burst_bytes);
+        self.ring_slots = cfg.ring_slots;
+        self.cfg = cfg;
+    }
+
     /// Sets or clears the WRED profile of a queue.
     pub fn set_wred(&mut self, q: usize, wred: Option<WredProfile>) {
         self.cfg.queues[q].wred = wred;
