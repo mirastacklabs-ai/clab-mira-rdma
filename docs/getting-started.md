@@ -1,0 +1,73 @@
+# Getting started
+
+## Prerequisites
+
+- **macOS on Apple Silicon:** [Colima](https://github.com/abiosoft/colima) and the Docker CLI. The lab VM
+  (a Linux 7.3.6 kernel with the RDMA modules) is created by a script in this repo; nothing else is installed on the Mac.
+- **Linux:** a kernel 7.1 or newer with `rdma_rxe` (soft-RoCE) and `siw`, plus Docker. Older kernels cannot run
+  rxe inside container network namespaces.
+- Windows is not supported.
+
+## 1. Create the lab VM (macOS)
+
+```sh
+vm/colima/mira-vm.sh up        # arm64 VM, profile "mira"
+MIRA_ARCH=x86_64 vm/colima/mira-vm.sh up   # optional: amd64 VM (QEMU), profile "mira-amd64"
+```
+
+On Linux skip this step; labs run on your own Docker.
+
+## 2. Build `mira`
+
+Prebuilt binaries are not published yet, so build from a clone. The build runs in a container:
+
+```sh
+make DOCKER="docker --context colima" go-build   # writes cli/bin/mira-<os>-<arch>
+```
+
+Use the binary for your machine, for example `cli/bin/mira-darwin-arm64` or `cli/bin/mira-linux-amd64`.
+The examples below call it `mira`.
+
+On macOS `mira` talks to the `colima-mira` Docker context by default (`colima-mira-amd64` with
+`MIRA_ARCH=x86_64`). Override it with `--context` or `MIRA_DOCKER_CONTEXT`.
+
+## 3. Check the host (Linux)
+
+```sh
+mira doctor
+```
+
+It reports missing kernel modules or settings. On macOS the VM script has already set these up.
+
+## 4. Run a lab
+
+```sh
+mira lab list            # available labs
+mira lab start m0        # deploy the lab and wait until it is ready
+mira lab status          # active lab and its containers
+mira lab check           # run the automatic checks
+mira lab hint            # reveal the next hint for the first failing check
+mira lab reset           # redeploy the lab from scratch
+mira lab solution        # print the worked solution
+mira lab stop            # destroy the lab
+```
+
+Only one lab is active per Docker context. The lab text, with the tasks, is in the [lab pages](labs/index.md).
+
+## 5. Work inside the nodes
+
+Open a shell in a lab node with `docker exec`. On macOS use the VM context:
+
+```sh
+docker --context colima-mira exec -it clab-mira-m0-rdma-basics-h1 bash
+```
+
+On Linux drop `--context`. Node names follow `clab-mira-<lab-id>-<node>`.
+
+## 6. Tear down
+
+```sh
+mira lab stop
+docker --context colima-mira ps     # confirm no clab-* containers remain
+vm/colima/mira-vm.sh down           # stop the lab VM when you are done
+```

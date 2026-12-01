@@ -21,6 +21,21 @@ theme:
     - content.action.edit
     - navigation.top
 
+markdown_extensions:
+  - pymdownx.snippets:
+      base_path: .
+      check_paths: true
+  - tables
+  - admonition
+  - toc:
+      permalink: true
+
 nav:
   - Home: index.md
+  - Getting started: getting-started.md
+  - Labs:
+      - labs/index.md
+      - "M0: RDMA fundamentals": labs/m0-rdma-basics.md
+      - "M1: Lossy RoCE": labs/m1-lossy-roce.md
   - Engineering plan: plan.md
+  - P1 spec: specs/p1-mvp.md
