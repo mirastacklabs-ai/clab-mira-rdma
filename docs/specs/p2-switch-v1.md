@@ -1,6 +1,6 @@
 # P2 spec: switch v1 (`mira-swd`, `mira-cli`, `mira-switch`, M2)
 
-Status: approved 2026-12-01 (decisions D23–D25 in [plan §14](../plan.md#14-decisions-decided-2026-11-29)).
+Status: approved 2026-12-01 (decisions D23–D27 in [plan §14](../plan.md#14-decisions-decided-2026-11-29)).
 Exit criterion (plan §8): ECN marks are observed and counted; lab M2 passes `verify` on arm64 and amd64.
 Release: tag `v0.2.0-alpha.1`.
 
@@ -23,7 +23,7 @@ swd/                       Cargo workspace (Apache-2.0, except swd-ebpf: GPL-2.0
   swd-qos/                 pure QoS logic: classifier, queues, DWRR/strict scheduler, shaper, WRED/ECN
   swd-fib/                 LPM table, neighbour table, ECMP hash; netlink sync behind a trait
   swd-ebpf/                XDP program (aya-ebpf): redirect transit IPv4 to the port's XSK, else XDP_PASS
-  mira-swd/                daemon: AF_XDP I/O (xdpilone), pipeline, control socket, /metrics
+  mira-swd/                daemon: AF_XDP I/O (own rings over libc, D27), pipeline, control socket, /metrics
   mira-cli/                CLI: config + show commands over the control socket
 images/dev/rust-bpf/       pinned build image: stable + nightly Rust, rust-src, bpf-linker (D24)
 images/mira-switch/        Dockerfile (multi-stage, builder = images/dev/rust-bpf), mira-switch-init
@@ -55,7 +55,10 @@ images/mira-switch/        Dockerfile (multi-stage, builder = images/dev/rust-bp
   (deficit round robin, quantum = weight × MTU). Frames stay in UMEM; queues hold descriptors.
 - **Threads:** start with one data-plane thread busy-polling all ports (with an idle back-off). Change only if the
   benchmark (§7) demands it. Counters are lock-free atomics read by the control/metrics thread.
-- **Scale (D5):** port `speed` is the sim rate (default 1000 Mb/s); `scale.real_speed` (default 400G) is only used
+- **Scale (D5, D26):** port `speed` is the sim rate. Default 1000 Mb/s on arm64 and native hosts; **200 Mb/s on the
+  QEMU amd64 lab VM** (its hosts push only ~395 Mbit/s). `mira` picks the default from the Docker context
+  (`colima-mira-amd64` → 200) and passes it as `MIRA_PORT_SPEED` to switch nodes; `mira-switch-init` uses it for
+  ports the config doesn't set. Lab checks use ratios, never absolute rates; `scale.real_speed` (default 400G) is only used
   to print real-equivalent numbers in show commands. Queue byte thresholds are configured in sim bytes.
 
 ## 4. Config schema (`swd-config`, SONiC-like CONFIG_DB JSON)
