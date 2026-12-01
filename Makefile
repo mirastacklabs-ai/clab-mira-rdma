@@ -28,7 +28,7 @@ RUST_BPF_RUN     = $(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -v mira-car
                    -v "$(CURDIR)":/w -w /w/swd
 
 .DEFAULT_GOAL := help
-.PHONY: help lint lint-md lint-docker lint-sh go-test go-lint go-build go-vet-darwin rust-test rust-lint dev-image-rust-bpf swd-build docs-serve docs-build clean-cache _need-cli
+.PHONY: help lint lint-md lint-docker lint-sh go-test go-lint go-build go-vet-darwin rust-test rust-lint dev-image-rust-bpf swd-build swd-dist image-mira-switch docs-serve docs-build clean-cache _need-cli
 
 help: ## Show this help
 	@awk 'BEGIN{FS=":.*## "} /^[a-zA-Z_-]+:.*## /{printf "  \033[36m%-12s\033[0m %s\n",$$1,$$2}' $(MAKEFILE_LIST)
@@ -79,6 +79,25 @@ swd-build: ## Build the XDP object (nightly, bpfel) and release binaries for the
 	$(RUST_BPF_RUN) $(RUST_BPF_IMAGE) sh -ec 'cd swd-ebpf && CARGO_TARGET_DIR=/w/swd/target/ebpf cargo +"$$MIRA_BPF_NIGHTLY" build --release; \
 	  cp /w/swd/target/ebpf/bpfel-unknown-none/release/swd-ebpf /w/swd/target/swd-xdp.o; \
 	  cd .. && SWD_EBPF_OBJ=/w/swd/target/swd-xdp.o cargo build --release'
+
+# mira-swd release binaries per arch under swd/target/dist/<arch>/ (amd64 is cross-compiled on an arm64 host).
+# The XDP object is arch-independent and embedded in the binary.
+swd-dist: ## Build mira-swd for linux/arm64 and linux/amd64 into swd/target/dist/ (needs dev-image-rust-bpf)
+	$(RUST_BPF_RUN) $(RUST_BPF_IMAGE) sh -ec 'cd swd-ebpf && CARGO_TARGET_DIR=/w/swd/target/ebpf cargo +"$$MIRA_BPF_NIGHTLY" build --release; \
+	  cp /w/swd/target/ebpf/bpfel-unknown-none/release/swd-ebpf /w/swd/target/swd-xdp.o; cd ..; \
+	  export SWD_EBPF_OBJ=/w/swd/target/swd-xdp.o; \
+	  if [ "$$(uname -m)" = aarch64 ]; then \
+	    cargo build --release -p mira-swd && mkdir -p target/dist/arm64 && cp target/release/mira-swd target/dist/arm64/ \
+	    && cargo build --release -p mira-swd --target x86_64-unknown-linux-gnu && mkdir -p target/dist/amd64 \
+	    && cp target/x86_64-unknown-linux-gnu/release/mira-swd target/dist/amd64/; \
+	  else \
+	    cargo build --release -p mira-swd && mkdir -p target/dist/amd64 && cp target/release/mira-swd target/dist/amd64/; \
+	  fi'
+
+MIRA_SWITCH_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-switch:dev
+
+image-mira-switch: ## Build mira-switch from prebuilt binaries (run swd-dist first; DOCKER="docker --context colima-mira[-amd64]")
+	$(DOCKER) build -f images/mira-switch/Dockerfile --build-arg BIN=prebuilt -t $(MIRA_SWITCH_IMAGE) .
 
 docs-serve: ## Preview docs at http://localhost:8000
 	$(DOCKER) run --rm --user $(UID_GID) -p $(DOCS_PORT):8000 -v "$(CURDIR)":/docs $(MKDOCS_IMAGE) serve -a 0.0.0.0:8000

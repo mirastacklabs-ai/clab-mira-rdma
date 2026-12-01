@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# mira-switch-init: wait for the data ports, set sysctls, start mira-swd, then exec the command.
+#   MIRA_PORTS           comma-separated ports (default: auto = every ethN, N >= 1, present after the wait)
+#   MIRA_PORTS_EXPECTED  number of ports to wait for when MIRA_PORTS is unset (default 2)
+#   MIRA_NETDEV_TIMEOUT  seconds to wait for the ports (default 60)
+#   MIRA_PORT_MTU        MTU for the ports (default 1500; native XDP on veth caps it near 3500)
+#   MIRA_SWD_ARGS        extra arguments for `mira-swd run` (e.g. "--shaper-mbps 1000")
+set -euo pipefail
+
+log() { echo "mira-switch-init: $*"; }
+die() { echo "mira-switch-init: ERROR: $*" >&2; exit 1; }
+
+TIMEOUT="${MIRA_NETDEV_TIMEOUT:-60}"
+[[ "$TIMEOUT" =~ ^[0-9]+$ ]] || die "MIRA_NETDEV_TIMEOUT must be an integer (got '$TIMEOUT')"
+
+list_ports() { find /sys/class/net -maxdepth 1 -name 'eth[1-9]*' -printf '%f\n'; }
+count_ports() { list_ports | wc -l; }
+
+ports="${MIRA_PORTS:-}"
+if [[ -n "$ports" ]]; then
+  IFS=',' read -r -a want <<<"$ports"
+  for ((i = 0; i < TIMEOUT; i++)); do
+    ok=1
+    for p in "${want[@]}"; do [[ -e "/sys/class/net/$p" ]] || ok=0; done
+    ((ok)) && break
+    sleep 1
+  done
+  for p in "${want[@]}"; do
+    [[ -e "/sys/class/net/$p" ]] || die "port '$p' did not appear within ${TIMEOUT}s (is the link wired in the topology?)"
+  done
+else
+  expected="${MIRA_PORTS_EXPECTED:-2}"
+  for ((i = 0; i < TIMEOUT; i++)); do
+    (($(count_ports) >= expected)) && break
+    sleep 1
+  done
+  (($(count_ports) >= expected)) || die "expected $expected ports (eth1..), found $(count_ports) within ${TIMEOUT}s"
+fi
+
+# swd is the only forwarding path: the kernel must not forward (ARP, ICMP to us and routing control stay in the kernel).
+sysctl -qw net.ipv4.ip_forward=0 net.ipv6.conf.all.forwarding=0 >/dev/null 2>&1 || log "WARNING: could not set forwarding sysctls"
+for p in $(list_ports); do
+  ip link set "$p" mtu "${MIRA_PORT_MTU:-1500}" up
+done
+
+mkdir -p /var/log/mira /run/mira
+args=()
+[[ -n "$ports" ]] && args+=(--ports "$ports")
+# shellcheck disable=SC2206 # MIRA_SWD_ARGS is intentionally word-split
+args+=(${MIRA_SWD_ARGS:-})
+log "starting mira-swd run ${args[*]}"
+mira-swd run "${args[@]}" > >(tee -a /var/log/mira/swd.log) 2>&1 &
+log "mira-swd pid $!"
+
+log "starting: $*"
+exec "$@"

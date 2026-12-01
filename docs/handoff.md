@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-01 10:40. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
+Last updated 2026-12-01 10:45. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
 not merged). `main` is clean at `v0.1.0-alpha.1`.
 
 ## Task list
@@ -10,7 +10,7 @@ not merged). `main` is clean at `v0.1.0-alpha.1`.
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, tagged `v0.1.0-alpha.1` | `main` |
 | P2.1 | Rust workspace skeleton, eBPF build image (`images/dev/rust-bpf`), Rust CI job | Done | `p2-switch-v1` |
-| P2.2 | Forwarding spike: XDP + AF_XDP (xdpilone), FIB sync, `mira-switch` image, benchmark both VMs | **In progress (WIP commit)**; see "P2 resume notes" | `p2-switch-v1` |
+| P2.2 | Forwarding spike: XDP + AF_XDP (xdpilone), FIB sync, `mira-switch` image, benchmark both VMs | **Works on arm64; amd64 benchmark pending** (WIP commit) | `p2-switch-v1` |
 | P2.3 | `swd-qos`: classifier, WRED/ECN, shaper, strict + DWRR, egress port (18 tests) | Done | `p2-switch-v1` |
 | P2.4 | `swd-config` schema + control protocol, `mira-cli` (31 tests; MTU 1500, max 3498) | Done | `p2-switch-v1` |
 | P2.5 | Wire QoS, control socket, exporter into `mira-swd`; component tests; `mira-switch` CI publish | Next | — |
@@ -52,7 +52,39 @@ go offline on time); **run `caffeinate -i make smoke-all` before merging P2**.
 
 ## P2 resume notes
 
-- Pending: (filled in at wrap-up)
+**Open decision (ask first):** `xdpilone` (AF_XDP rings, D24) is **EUPL-1.2**. Decide whether that's acceptable for the
+Apache-2.0 `mira-swd` binary, or replace it (e.g. own AF_XDP ring code over libc, as `swd-fib` already does for netlink).
+
+Spike state (forwarding works end to end on arm64; `make rust-lint rust-test lint` pass):
+
+- `swd-ebpf` XDP: transit IPv4 → XSK (`XSKS` keyed by ingress ifindex); local (`LOCAL4` map), TTL ≤ 1, options,
+  multicast, non-IPv4 → `XDP_PASS`. Verifier OK on 7.3.6 both arches.
+- `swd-fib`: LPM, neighbours, seeded ECMP; hand-rolled netlink over libc (no `rtnetlink`). 11 tests.
+- `mira-swd run [--ports] [--shaper-mbps] [--ecmp-seed] [--stats-secs]`: native XDP on veth (generic fallback),
+  copy-mode AF_XDP, one UMEM per port, single busy-poll thread, FIFO per egress port + token-bucket shaper.
+  Neighbour miss → drop + `NTF_USE` (100 ms rate limit). Not yet using `swd-qos` / `swd-config` (that's P2.5).
+- `images/mira-switch` (`BIN=build|prebuilt`; amd64 is cross-compiled on the arm64 dev image: `make swd-dist`,
+  then `make image-mira-switch`), `labs/p2-spike/` (`p2-spike.clab.yml`, `bench.sh`), root `.dockerignore`.
+
+arm64 benchmark (MTU 3500, 10 s): shaper off: TCP 9.72 Gbit/s, 64 B UDP 1.224 Mpps, rxe `ib_write_bw` 1293 MiB/s
+(plain Linux router in M1: ~1350). Shaper 1000 Mb/s: TCP 976 Mbit/s (51 retransmits, not investigated), 989 kpps
+(wire rate incl. 20 B overhead), rxe 114.8 MiB/s.
+
+Next steps, in order:
+
+1. Resolve the xdpilone licence question.
+2. amd64 benchmark: `make DOCKER="docker --context colima-mira-amd64" swd-dist image-mira-switch`, then
+   `labs/p2-spike/bench.sh colima-mira-amd64 amd64 10`; check `docker ps -a` after. If one port can't sustain
+   1000 Mb/s shaped on amd64, the D5 default becomes a user decision.
+3. Re-run arm64 for the new `dp_busy` column (the thread spins, so `top` is always ~100%).
+4. P2.5: wire `swd-qos` + `swd-config` + control socket (`/run/mira/swd.sock`) + `/metrics` into `mira-swd`; FRR in the
+   image; component tests (ETS ±10%, ECN-marked > 0, tail drops); `mira-switch` in the image CI workflow;
+   `MIRA_SWITCH_IMAGE` in the lab engine. Then P2.6 (M2 lab, `smoke-all`, merge, tag `v0.2.0-alpha.1`).
+
+Spike gotchas: xdpilone `fill()` can reserve fewer slots than asked (keep leftovers: `Port::refill` /
+`pending_fill`); copy-mode TX sends ~32 frames per `sendto`, so kick again while descriptors are pending; native XDP
+on veth caps MTU near 3520 (containerlab's default 9500 is rejected; switch init defaults to 1500 via
+`MIRA_PORT_MTU`), so RoCE runs at IB MTU 2048 through the switch; TSO/GRO are off on host veths once XDP attaches.
 
 ## Known limitations and gotchas
 
