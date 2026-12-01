@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-01 13:15. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
+Last updated 2026-12-01 13:30. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
 not merged). `main` is clean at `v0.1.0-alpha.1`.
 
 ## Task list
@@ -13,10 +13,10 @@ not merged). `main` is clean at `v0.1.0-alpha.1`.
 | P2.2 | Forwarding spike: XDP + AF_XDP (xdpilone), FIB sync, `mira-switch` image, benchmark both VMs | **Spike done on both arches** (benchmarked); D26, D27 decided | `p2-switch-v1` |
 | P2.3 | `swd-qos`: classifier, WRED/ECN, shaper, strict + DWRR, egress port (18 tests) | Done | `p2-switch-v1` |
 | P2.4 | `swd-config` schema + control protocol, `mira-cli` (31 tests; MTU 1500, max 3498) | Done | `p2-switch-v1` |
-| P2.5a | D27: own AF_XDP rings replace xdpilone; re-benchmark both arches | **In progress** | `p2-switch-v1` (uncommitted) |
+| P2.5a | D27: own AF_XDP rings replace xdpilone; re-benchmark both arches | Done (within 7% of before) | `p2-switch-v1` |
 | P2.5b | Lab engine `MIRA_SWITCH_IMAGE` + `MIRA_PORT_SPEED` (D26); `smoke-all` builds `mira-switch:dev`; CI publishes `mira-switch` | Done (CI mira-switch path untested on runners) | `p2-switch-v1` |
-| P2.5c | Wire QoS, config, control socket, `/metrics`, FRR, `MIRA_PORT_SPEED` into `mira-swd`; component tests | Next (after P2.5a) | — |
-| P2.6 | Lab M2, gate (`smoke-all`), merge, tag `v0.2.0-alpha.1` | Queued | — |
+| P2.5c | Wire QoS, config, control socket, `/metrics`, FRR, `MIRA_PORT_SPEED` into `mira-swd`; component tests | **In progress** | uncommitted |
+| P2.6 | Lab M2 (draft **in progress**), gate (`smoke-all`), merge, tag `v0.2.0-alpha.1` | In progress | uncommitted |
 | P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | Queued | — |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
@@ -55,7 +55,7 @@ before merging P2**. Never `make -n smoke-all`: it used to run the real gate via
 
 ## P2 resume notes
 
-**Decided 2026-12-01 (plan §14):**
+**Decided 2026-12-01 (plan §14); D27 is implemented:**
 
 - **D26:** per-arch default sim speed: 1000 Mb/s (= 400G) on arm64/native; the QEMU amd64 VM defaults to 200 Mb/s
   with buffers scaled the same (its hosts push only ~395 Mbit/s each).
