@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-01 10:45. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
+Last updated 2026-12-01 10:55. Start here when resuming. **P2 is in progress on branch `p2-switch-v1`** (pushed;
 not merged). `main` is clean at `v0.1.0-alpha.1`.
 
 ## Task list
@@ -10,7 +10,7 @@ not merged). `main` is clean at `v0.1.0-alpha.1`.
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, tagged `v0.1.0-alpha.1` | `main` |
 | P2.1 | Rust workspace skeleton, eBPF build image (`images/dev/rust-bpf`), Rust CI job | Done | `p2-switch-v1` |
-| P2.2 | Forwarding spike: XDP + AF_XDP (xdpilone), FIB sync, `mira-switch` image, benchmark both VMs | **Works on arm64; amd64 benchmark pending** (WIP commit) | `p2-switch-v1` |
+| P2.2 | Forwarding spike: XDP + AF_XDP (xdpilone), FIB sync, `mira-switch` image, benchmark both VMs | **Spike done on both arches** (benchmarked); D5 default needs a decision for amd64 | `p2-switch-v1` |
 | P2.3 | `swd-qos`: classifier, WRED/ECN, shaper, strict + DWRR, egress port (18 tests) | Done | `p2-switch-v1` |
 | P2.4 | `swd-config` schema + control protocol, `mira-cli` (31 tests; MTU 1500, max 3498) | Done | `p2-switch-v1` |
 | P2.5 | Wire QoS, control socket, exporter into `mira-swd`; component tests; `mira-switch` CI publish | Next | — |
@@ -52,7 +52,13 @@ go offline on time); **run `caffeinate -i make smoke-all` before merging P2**.
 
 ## P2 resume notes
 
-**Open decision (ask first):** `xdpilone` (AF_XDP rings, D24) is **EUPL-1.2**. Decide whether that's acceptable for the
+**Open decisions (ask first, in one round):**
+
+1. **D5 default on amd64.** The QEMU amd64 VM's hosts push only ~395 Mbit/s TCP each (switch 0–33% busy, no drops),
+   so even 2:1 incast (~790 Mb/s) can't congest a 1000 Mb/s port: queues, ETS and ECN won't show on amd64. Options:
+   a per-arch default port speed (e.g. 200 Mb/s on amd64, same buffer scaling), a lower global default, or keep
+   1000 Mb/s and design labs with ≥ 3:1 incast.
+2. **Licence:** `xdpilone` (AF_XDP rings, D24) is **EUPL-1.2**. Decide whether that's acceptable for the
 Apache-2.0 `mira-swd` binary, or replace it (e.g. own AF_XDP ring code over libc, as `swd-fib` already does for netlink).
 
 Spike state (forwarding works end to end on arm64; `make rust-lint rust-test lint` pass):
@@ -66,18 +72,22 @@ Spike state (forwarding works end to end on arm64; `make rust-lint rust-test lin
 - `images/mira-switch` (`BIN=build|prebuilt`; amd64 is cross-compiled on the arm64 dev image: `make swd-dist`,
   then `make image-mira-switch`), `labs/p2-spike/` (`p2-spike.clab.yml`, `bench.sh`), root `.dockerignore`.
 
-arm64 benchmark (MTU 3500, 10 s): shaper off: TCP 9.72 Gbit/s, 64 B UDP 1.224 Mpps, rxe `ib_write_bw` 1293 MiB/s
-(plain Linux router in M1: ~1350). Shaper 1000 Mb/s: TCP 976 Mbit/s (51 retransmits, not investigated), 989 kpps
-(wire rate incl. 20 B overhead), rxe 114.8 MiB/s.
+Benchmark (MTU 3500, 10 s; busy = share of data-plane loop iterations doing work, the real load since the thread spins):
+
+| Arch | Shaper | TCP iperf3 | 64 B UDP | rxe `ib_write_bw` | busy TCP/UDP/RDMA | Drops |
+|---|---|---|---|---|---|---|
+| arm64 | off | 10.2 Gbit/s | 1.338 Mpps | 1267 MiB/s | 37/72/9% | TCP 71, UDP 5056 |
+| arm64 | 1000M | 976 Mbit/s | 991 kpps | 114.8 MiB/s | ~100% | UDP 2.5 M (shaper FIFO overflow) |
+| amd64 | off | 395 Mbit/s | 64.5 kpps | 30.65 MiB/s | 0/29/2% | 0 |
+| amd64 | 1000M | 394 Mbit/s | 64.9 kpps | 31.41 MiB/s | 1/33/2% | 0 |
+
+M1's plain Linux router: arm64 rxe ~1350 MiB/s, amd64 ~65 MiB/s (at MTU 9500 / IB MTU 4096, so not like for like).
+On amd64 the VM, not the switch, is the limit. Shaped TCP retransmits (arm64) are not investigated.
 
 Next steps, in order:
 
-1. Resolve the xdpilone licence question.
-2. amd64 benchmark: `make DOCKER="docker --context colima-mira-amd64" swd-dist image-mira-switch`, then
-   `labs/p2-spike/bench.sh colima-mira-amd64 amd64 10`; check `docker ps -a` after. If one port can't sustain
-   1000 Mb/s shaped on amd64, the D5 default becomes a user decision.
-3. Re-run arm64 for the new `dp_busy` column (the thread spins, so `top` is always ~100%).
-4. P2.5: wire `swd-qos` + `swd-config` + control socket (`/run/mira/swd.sock`) + `/metrics` into `mira-swd`; FRR in the
+1. Ask the two open decisions above.
+2. P2.5: wire `swd-qos` + `swd-config` + control socket (`/run/mira/swd.sock`) + `/metrics` into `mira-swd`; FRR in the
    image; component tests (ETS ±10%, ECN-marked > 0, tail drops); `mira-switch` in the image CI workflow;
    `MIRA_SWITCH_IMAGE` in the lab engine. Then P2.6 (M2 lab, `smoke-all`, merge, tag `v0.2.0-alpha.1`).
 
