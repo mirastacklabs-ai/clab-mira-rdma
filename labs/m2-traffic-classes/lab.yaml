@@ -26,7 +26,7 @@ checks:
     desc: RoCE h1 to h3 was counted in queue 3 of Ethernet8 (the port toward h3)
     node: leaf1
     cmd: |
-      q() { tr -d ' \n\t' < "$1" | sed 's/{"queue":/\n&/g' | sed -n "s/^{\"queue\":$2,.*\"$3\":\([0-9][0-9]*\).*/\1/p" | head -1; }
+      q() { jq -r --argjson q "$2" --arg f "$3" '[.ports[0].queues[] | select(.queue == $q)][0][$f] // 0' "$1" 2>/dev/null; }
       f=/root/results/t2_queues.json; [ -s $f ] || { echo 0; exit 0; }
       v=$(q $f 3 tx_packets); echo ${v:-0}
     expect:
@@ -39,7 +39,7 @@ checks:
     desc: queue 0 stayed almost empty during that run (under 5% of the queue 3 packets)
     node: leaf1
     cmd: |
-      q() { tr -d ' \n\t' < "$1" | sed 's/{"queue":/\n&/g' | sed -n "s/^{\"queue\":$2,.*\"$3\":\([0-9][0-9]*\).*/\1/p" | head -1; }
+      q() { jq -r --argjson q "$2" --arg f "$3" '[.ports[0].queues[] | select(.queue == $q)][0][$f] // 0' "$1" 2>/dev/null; }
       f=/root/results/t2_queues.json; [ -s $f ] || { echo 100; exit 0; }
       a=$(q $f 3 tx_packets); b=$(q $f 0 tx_packets)
       awk -v a="${a:-0}" -v b="${b:-0}" 'BEGIN{ if (a > 0) print 100 * b / a; else print 100 }'
@@ -53,7 +53,7 @@ checks:
     desc: queue 3 carried 70% of the bytes (within 10 points) while RoCE and TCP competed for the port toward h3
     node: leaf1
     cmd: |
-      q() { tr -d ' \n\t' < "$1" | sed 's/{"queue":/\n&/g' | sed -n "s/^{\"queue\":$2,.*\"$3\":\([0-9][0-9]*\).*/\1/p" | head -1; }
+      q() { jq -r --argjson q "$2" --arg f "$3" '[.ports[0].queues[] | select(.queue == $q)][0][$f] // 0' "$1" 2>/dev/null; }
       f=/root/results/t3_queues.json; [ -s $f ] || { echo 100; exit 0; }
       a=$(q $f 3 tx_bytes); b=$(q $f 0 tx_bytes)
       awk -v a="${a:-0}" -v b="${b:-0}" 'BEGIN{ if (a + b > 0) { d = 100 * a / (a + b) - 70; print (d < 0 ? -d : d) } else print 100 }'
@@ -67,7 +67,7 @@ checks:
     desc: queue 3 on Ethernet8 ECN-marked packets during the incast
     node: leaf1
     cmd: |
-      q() { tr -d ' \n\t' < "$1" | sed 's/{"queue":/\n&/g' | sed -n "s/^{\"queue\":$2,.*\"$3\":\([0-9][0-9]*\).*/\1/p" | head -1; }
+      q() { jq -r --argjson q "$2" --arg f "$3" '[.ports[0].queues[] | select(.queue == $q)][0][$f] // 0' "$1" 2>/dev/null; }
       f=/root/results/t4_queues.json; [ -s $f ] || { echo 0; exit 0; }
       v=$(q $f 3 ecn_marked); echo ${v:-0}
     expect:
