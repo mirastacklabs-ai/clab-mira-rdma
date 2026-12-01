@@ -87,11 +87,11 @@ swd-dist: ## Build mira-swd for linux/arm64 and linux/amd64 into swd/target/dist
 	  cp /w/swd/target/ebpf/bpfel-unknown-none/release/swd-ebpf /w/swd/target/swd-xdp.o; cd ..; \
 	  export SWD_EBPF_OBJ=/w/swd/target/swd-xdp.o; \
 	  if [ "$$(uname -m)" = aarch64 ]; then \
-	    cargo build --release -p mira-swd && mkdir -p target/dist/arm64 && cp target/release/mira-swd target/dist/arm64/ \
-	    && cargo build --release -p mira-swd --target x86_64-unknown-linux-gnu && mkdir -p target/dist/amd64 \
-	    && cp target/x86_64-unknown-linux-gnu/release/mira-swd target/dist/amd64/; \
+	    cargo build --release -p mira-swd -p mira-cli && mkdir -p target/dist/arm64 && cp target/release/mira-swd target/release/mira-cli target/dist/arm64/ \
+	    && cargo build --release -p mira-swd -p mira-cli --target x86_64-unknown-linux-gnu && mkdir -p target/dist/amd64 \
+	    && cp target/x86_64-unknown-linux-gnu/release/mira-swd target/x86_64-unknown-linux-gnu/release/mira-cli target/dist/amd64/; \
 	  else \
-	    cargo build --release -p mira-swd && mkdir -p target/dist/amd64 && cp target/release/mira-swd target/dist/amd64/; \
+	    cargo build --release -p mira-swd -p mira-cli && mkdir -p target/dist/amd64 && cp target/release/mira-swd target/release/mira-cli target/dist/amd64/; \
 	  fi'
 
 MIRA_SWITCH_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-switch:dev

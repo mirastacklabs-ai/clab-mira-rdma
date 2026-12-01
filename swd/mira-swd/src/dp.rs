@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The data plane: one busy-polling thread over all ports. No QoS yet: a plain FIFO per egress port.
+//! The data plane: one busy-polling thread over all ports. Classify -> route -> neighbour -> rewrite -> egress
+//! queues (`swd-qos`) -> shaper/scheduler -> TX ring.
 
 use std::{
     sync::{
-        Arc, RwLock,
-        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
         mpsc::SyncSender,
     },
-    time::{Duration, Instant},
+    time::Instant,
 };
 
+use swd_config::EffectiveConfig;
 use swd_fib::{Fib, ecmp_hash, ecmp_pick};
+use swd_qos::{Descriptor, EgressPort, Enqueue, XorShift64Star};
 
 use crate::{
-    pkt,
+    cfg, pkt,
     port::{FRAME, Port},
+    shared::{QSnap, Shared},
     xsk::XdpDesc,
 };
 
@@ -22,23 +26,26 @@ const BATCH: usize = 64;
 /// Spin this many empty iterations before backing off to short sleeps.
 const SPIN_LIMIT: u32 = 20_000;
 
-/// FIB snapshot published by the control thread.
-pub struct SharedFib {
-    pub fib: RwLock<Arc<Fib>>,
-    pub version: AtomicU64,
+/// A frame in an egress port's UMEM, as queued by `swd-qos`.
+#[derive(Debug)]
+pub struct Frame {
+    pub addr: u64,
+    pub len: u32,
+    ect: bool,
+    ptr: *mut u8,
 }
 
-impl SharedFib {
-    pub fn new() -> Self {
-        SharedFib {
-            fib: RwLock::new(Arc::new(Fib::default())),
-            version: AtomicU64::new(0),
-        }
+impl Descriptor for Frame {
+    fn frame_len(&self) -> u32 {
+        self.len
     }
-
-    pub fn publish(&self, fib: Fib) {
-        *self.fib.write().expect("fib lock") = Arc::new(fib);
-        self.version.fetch_add(1, Relaxed);
+    fn ect(&self) -> bool {
+        self.ect
+    }
+    fn set_ce(&mut self) {
+        // SAFETY: `ptr` points at `len` bytes of a TX frame owned by this descriptor.
+        let f = unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len as usize) };
+        pkt::set_ce(f);
     }
 }
 
@@ -53,14 +60,21 @@ fn two_mut(ports: &mut [Port], a: usize, b: usize) -> (&mut Port, &mut Port) {
     }
 }
 
-/// Forward one received frame from port `i`. Returns after counting; the RX frame is recycled by the caller.
+struct Ctx<'a> {
+    fib: &'a Fib,
+    seed: u32,
+    cls: &'a [[u8; 64]],
+    resolve: &'a SyncSender<(u32, u32)>,
+}
+
+/// Forward one received frame from port `i`. The RX frame is recycled by the caller.
 fn forward(
     ports: &mut [Port],
+    eg: &mut [EgressPort<Frame>],
+    rng: &mut XorShift64Star,
     i: usize,
     d: XdpDesc,
-    fib: &Fib,
-    seed: u32,
-    resolve: &SyncSender<(u32, u32)>,
+    c: &Ctx,
 ) {
     let len = d.len;
     let ctr = ports[i].ctr.clone();
@@ -74,12 +88,12 @@ fn forward(
         ctr.drop_parse.fetch_add(1, Relaxed);
         return;
     }
-    let Some(hops) = fib.route(ip.dst) else {
+    let Some(hops) = c.fib.route(ip.dst) else {
         ctr.drop_no_route.fetch_add(1, Relaxed);
         return;
     };
     let hop = if hops.len() > 1 {
-        hops[ecmp_pick(ecmp_hash(seed, &ip.tuple()), hops.len())]
+        hops[ecmp_pick(ecmp_hash(c.seed, &ip.tuple()), hops.len())]
     } else {
         hops[0]
     };
@@ -92,11 +106,13 @@ fn forward(
         return;
     }
     let nh = hop.gw.unwrap_or(ip.dst);
-    let Some(dmac) = fib.neigh(hop.ifindex, nh) else {
+    let Some(dmac) = c.fib.neigh(hop.ifindex, nh) else {
         ctr.drop_neigh_miss.fetch_add(1, Relaxed);
-        let _ = resolve.try_send((hop.ifindex, nh));
+        let _ = c.resolve.try_send((hop.ifindex, nh));
         return;
     };
+    let tos = pkt::tos(ports[i].frame(d.addr, len));
+    let q = usize::from(c.cls[i][usize::from(tos >> 2)] & 7);
     let (src, dst) = two_mut(ports, i, j);
     let Some(taddr) = dst.free_tx.pop() else {
         dst.ctr.drop_tx_full.fetch_add(1, Relaxed);
@@ -106,44 +122,105 @@ fn forward(
     let out = dst.frame_mut(taddr, len);
     out.copy_from_slice(src.frame(d.addr, len));
     pkt::rewrite(out, dmac, smac);
-    dst.fifo.push_back((taddr, len));
+    let frame = Frame {
+        addr: taddr,
+        len,
+        ect: tos & 3 != 0,
+        ptr: dst.frame_ptr(taddr),
+    };
+    if let Enqueue::Dropped(_, f) = eg[j].enqueue(q, frame, rng) {
+        dst.free_tx.push(f.addr);
+    }
 }
 
-/// Run until `stop` is set.
+fn build_egress(eff: &EffectiveConfig) -> Vec<EgressPort<Frame>> {
+    eff.ports
+        .iter()
+        .map(|p| EgressPort::new(cfg::qos_port(p)))
+        .collect()
+}
+
+fn snapshot(eg: &[EgressPort<Frame>]) -> Vec<[QSnap; 8]> {
+    eg.iter()
+        .map(|e| {
+            std::array::from_fn(|q| {
+                let c = e.counters(q);
+                QSnap {
+                    tx_packets: c.deq_pkts,
+                    tx_bytes: c.deq_bytes,
+                    drops_tail: c.drops_tail + c.drops_ring_full,
+                    drops_wred: c.drops_wred,
+                    ecn_marked: c.ecn_marked,
+                    depth_bytes: e.queue_bytes(q),
+                }
+            })
+        })
+        .collect()
+}
+
+/// Run until `stop` is set. `eff` is the initial config (ports in the same order as `ports`).
 pub fn run(
     mut ports: Vec<Port>,
-    shared: &SharedFib,
-    seed: u32,
+    eff: Arc<EffectiveConfig>,
+    shared: &Shared,
     resolve: SyncSender<(u32, u32)>,
     stop: &AtomicBool,
 ) {
+    let t0 = Instant::now();
     let mut ver = u64::MAX;
     let mut fib = Arc::new(Fib::default());
+    let mut eg = build_egress(&eff);
+    let mut cls: Vec<[u8; 64]> = eff.ports.iter().map(cfg::dscp_table).collect();
+    let mut seed = eff.ecmp.hash_seed;
+    let mut cfg_ver = 0u64;
+    let mut snap_seen = 0u64;
+    let mut rng = XorShift64Star::new(0x5eed_1234_abcd);
     let mut idle = 0u32;
     let (mut busy_loops, mut idle_loops) = (0u64, 0u64);
-    let mut descs = [XdpDesc {
-        addr: 0,
-        len: 0,
-        options: 0,
-    }; BATCH];
+    let mut descs = [XdpDesc::default(); BATCH];
     let mut frames = [0u64; BATCH];
     while !stop.load(Relaxed) {
-        if (busy_loops + idle_loops) >= 4096 {
-            ports[0].ctr.loops_busy.fetch_add(busy_loops, Relaxed);
-            ports[0].ctr.loops_idle.fetch_add(idle_loops, Relaxed);
+        if busy_loops + idle_loops >= 4096 {
+            shared.loops_busy.fetch_add(busy_loops, Relaxed);
+            shared.loops_idle.fetch_add(idle_loops, Relaxed);
             (busy_loops, idle_loops) = (0, 0);
         }
-        let v = shared.version.load(Relaxed);
+        // Config swap happens only here, between iterations: queues keep their frames (reconfigure).
+        let cv = shared.cfg_ver.load(Relaxed);
+        if cv != cfg_ver {
+            if let Some(new) = shared.cfg_pending.lock().expect("cfg lock").take() {
+                for (e, p) in eg.iter_mut().zip(&new.ports) {
+                    e.reconfigure(cfg::qos_port(p));
+                }
+                cls = new.ports.iter().map(cfg::dscp_table).collect();
+                seed = new.ecmp.hash_seed;
+            }
+            cfg_ver = cv;
+            shared.cfg_applied.store(cv, Relaxed);
+        }
+        let sr = shared.snap_req.load(Relaxed);
+        if sr != snap_seen {
+            *shared.snap.lock().expect("snap lock") = snapshot(&eg);
+            shared.snap_done.store(sr, Relaxed);
+            snap_seen = sr;
+        }
+        let v = shared.fib.version.load(Relaxed);
         if v != ver {
-            fib = shared.fib.read().expect("fib lock").clone();
+            fib = shared.fib.fib.read().expect("fib lock").clone();
             ver = v;
         }
-        let now = Instant::now();
+        let now_ns = t0.elapsed().as_nanos() as u64;
         let mut work = 0u32;
         for p in ports.iter_mut() {
             work += p.reap();
             p.refill(&[]);
         }
+        let c = Ctx {
+            fib: &fib,
+            seed,
+            cls: &cls,
+            resolve: &resolve,
+        };
         for i in 0..ports.len() {
             let n = ports[i].rx_pop(&mut descs);
             for (f, d) in frames.iter_mut().zip(&descs[..n]) {
@@ -153,18 +230,15 @@ pub fn run(
                 continue;
             }
             work += n as u32;
-            if n == BATCH {
-                ports[i].ctr.full_batches.fetch_add(1, Relaxed);
-            }
             for d in &descs[..n] {
-                forward(&mut ports, i, *d, &fib, seed, &resolve);
+                forward(&mut ports, &mut eg, &mut rng, i, *d, &c);
             }
             ports[i].refill(&frames[..n]);
         }
         let mut pending = false;
-        for p in ports.iter_mut() {
-            work += p.release(now);
-            pending |= !p.fifo.is_empty();
+        for (p, e) in ports.iter_mut().zip(eg.iter_mut()) {
+            work += p.release(e, now_ns);
+            pending |= !e.is_empty();
         }
         if work > 0 {
             busy_loops += 1;
@@ -176,7 +250,7 @@ pub fn run(
             idle_loops += 1;
             idle = idle.saturating_add(1);
             if idle > SPIN_LIMIT {
-                std::thread::sleep(Duration::from_micros(50));
+                std::thread::sleep(std::time::Duration::from_micros(50));
             } else {
                 std::hint::spin_loop();
             }

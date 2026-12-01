@@ -13,8 +13,8 @@ FROM ${DEV_IMAGE} AS bin-build
 WORKDIR /src/swd
 COPY swd/ /src/swd/
 RUN cargo +"${MIRA_BPF_NIGHTLY}" build --release --manifest-path swd-ebpf/Cargo.toml --target-dir /src/ebpf-target \
- && SWD_EBPF_OBJ=/src/ebpf-target/bpfel-unknown-none/release/swd-ebpf cargo build --release -p mira-swd \
- && mkdir -p /out && cp target/release/mira-swd /out/
+ && SWD_EBPF_OBJ=/src/ebpf-target/bpfel-unknown-none/release/swd-ebpf cargo build --release -p mira-swd -p mira-cli \
+ && mkdir -p /out && cp target/release/mira-swd target/release/mira-cli /out/
 
 # Prebuilt binaries from `make swd-dist`, selected by the builder's architecture.
 FROM scratch AS bin-prebuilt
@@ -35,7 +35,7 @@ LABEL org.opencontainers.image.source="https://github.com/mirastacklabs-ai/clab-
 # hadolint ignore=DL3008
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        iproute2 iputils-ping ethtool tcpdump curl iperf3 procps \
+        iproute2 iputils-ping ethtool tcpdump curl iperf3 procps jq frr \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=bins /out/ /usr/local/bin/

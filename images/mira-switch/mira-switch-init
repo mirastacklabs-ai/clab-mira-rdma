@@ -4,6 +4,7 @@
 #   MIRA_PORTS           comma-separated ports (default: auto = every ethN, N >= 1, present after the wait)
 #   MIRA_PORTS_EXPECTED  number of ports to wait for when MIRA_PORTS is unset (default 2)
 #   MIRA_NETDEV_TIMEOUT  seconds to wait for the ports (default 60)
+#   MIRA_PORT_SPEED      sim speed in Mb/s of every port for the generated default config (default 1000)
 #   MIRA_PORT_MTU        MTU for the ports (default 1500; native XDP on veth caps it near 3500)
 #   MIRA_SWD_ARGS        extra arguments for `mira-swd run` (e.g. "--shaper-mbps 1000")
 set -euo pipefail
@@ -45,11 +46,12 @@ for p in $(list_ports); do
 done
 
 mkdir -p /var/log/mira /run/mira
+export MIRA_PORT_SPEED="${MIRA_PORT_SPEED:-1000}" MIRA_PORT_MTU="${MIRA_PORT_MTU:-1500}"
 args=()
 [[ -n "$ports" ]] && args+=(--ports "$ports")
 # shellcheck disable=SC2206 # MIRA_SWD_ARGS is intentionally word-split
 args+=(${MIRA_SWD_ARGS:-})
-log "starting mira-swd run ${args[*]}"
+log "starting mira-swd run ${args[*]} (speed ${MIRA_PORT_SPEED} Mb/s, MTU ${MIRA_PORT_MTU})"
 mira-swd run "${args[@]}" > >(tee -a /var/log/mira/swd.log) 2>&1 &
 log "mira-swd pid $!"
 

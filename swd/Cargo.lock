@@ -257,7 +257,9 @@ dependencies = [
  "aya",
  "libc",
  "proptest",
+ "swd-config",
  "swd-fib",
+ "swd-qos",
 ]
 
 [[package]]

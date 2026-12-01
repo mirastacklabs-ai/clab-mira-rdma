@@ -5,10 +5,14 @@
 //!   mira-swd run [--ports eth1,eth2] [--shaper-mbps N] [--ecmp-seed N] [--stats-secs N]
 //!   mira-swd check            load the embedded XDP object into the kernel and exit
 
+mod cfg;
+mod control;
 mod ctl;
 mod dp;
+mod metrics;
 mod pkt;
 mod port;
+mod shared;
 mod xsk;
 
 use std::{
@@ -48,17 +52,18 @@ fn load() -> Result<Ebpf, String> {
 
 struct Opts {
     ports: Vec<String>,
-    shaper_mbps: u64,
-    seed: u32,
+    /// Override of the generated config's port speed (`0` = effectively unshaped); benchmarks use it.
+    shaper_mbps: Option<u64>,
+    seed: Option<u32>,
     stats_secs: u64,
 }
 
 fn parse_opts(args: &[String]) -> Result<Opts, String> {
     let mut o = Opts {
         ports: Vec::new(),
-        shaper_mbps: 0,
-        seed: 0,
-        stats_secs: 5,
+        shaper_mbps: None,
+        seed: None,
+        stats_secs: 0,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -71,8 +76,10 @@ fn parse_opts(args: &[String]) -> Result<Opts, String> {
                     .map(String::from)
                     .collect()
             }
-            "--shaper-mbps" => o.shaper_mbps = val(a)?.parse().map_err(|e| format!("{a}: {e}"))?,
-            "--ecmp-seed" => o.seed = val(a)?.parse().map_err(|e| format!("{a}: {e}"))?,
+            "--shaper-mbps" => {
+                o.shaper_mbps = Some(val(a)?.parse().map_err(|e| format!("{a}: {e}"))?)
+            }
+            "--ecmp-seed" => o.seed = Some(val(a)?.parse().map_err(|e| format!("{a}: {e}"))?),
             "--stats-secs" => o.stats_secs = val(a)?.parse().map_err(|e| format!("{a}: {e}"))?,
             _ => return Err(format!("unknown option {a}")),
         }
@@ -110,34 +117,78 @@ fn parse_mac(s: &str) -> Result<[u8; 6], String> {
     b.try_into().map_err(|_| format!("bad MAC {s}"))
 }
 
-fn run(args: &[String]) -> Result<(), String> {
-    let mut o = parse_opts(args)?;
-    if o.ports.is_empty() {
-        o.ports = auto_ports();
+fn env_num<T: std::str::FromStr>(name: &str) -> Result<Option<T>, String> {
+    match std::env::var(name) {
+        Ok(v) if !v.is_empty() => v
+            .parse()
+            .map(Some)
+            .map_err(|_| format!("{name}={v:?} is not a number")),
+        _ => Ok(None),
     }
-    if o.ports.len() < 2 {
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    let o = parse_opts(args)?;
+    let cfg_path =
+        std::env::var("MIRA_CONFIG").unwrap_or_else(|_| swd_config::DEFAULT_CONFIG_PATH.into());
+    let mut db = match cfg::load_db(std::path::Path::new(&cfg_path))? {
+        Some(db) => {
+            println!("swd: config loaded from {cfg_path}");
+            db
+        }
+        None => {
+            let aliases = if o.ports.is_empty() {
+                auto_ports()
+            } else {
+                o.ports.clone()
+            };
+            let speed = match o.shaper_mbps {
+                Some(0) => 1_000_000,
+                Some(n) => n,
+                None => env_num("MIRA_PORT_SPEED")?.unwrap_or(1000),
+            };
+            let mtu = match env_num("MIRA_PORT_MTU")? {
+                Some(m) => m,
+                None => aliases
+                    .first()
+                    .and_then(|a| sysfs(a, "mtu").ok()?.parse().ok())
+                    .unwrap_or(1500),
+            };
+            println!(
+                "swd: no {cfg_path}: generated defaults for {aliases:?} at {speed} Mb/s, MTU {mtu}"
+            );
+            cfg::default_db(&aliases, speed, mtu)?
+        }
+    };
+    if let Some(seed) = o.seed {
+        db.ecmp.entry("global".into()).or_default().hash_seed = Some(seed.to_string());
+    }
+    let eff = db.validate().map_err(|e| format!("config: {e}"))?;
+    if eff.ports.len() < 2 {
         return Err(format!(
-            "need at least 2 ports (eth1..), found {:?}",
-            o.ports
+            "need at least 2 ports (eth1..), config has {}",
+            eff.ports.len()
         ));
     }
+    let mut applied = std::collections::HashSet::new();
+    cfg::apply_kernel(&eff, &mut applied)?;
+
     let mut ebpf = load()?;
     let mut ports = Vec::new();
-    for name in &o.ports {
+    for pc in &eff.ports {
+        let name = &pc.alias;
         let ifindex: u32 = sysfs(name, "ifindex")?
             .parse()
             .map_err(|e| format!("{name}: ifindex: {e}"))?;
-        let mtu: u32 = sysfs(name, "mtu")?
-            .parse()
-            .map_err(|e| format!("{name}: mtu: {e}"))?;
-        if mtu + 256 + 320 > port::FRAME {
+        if pc.mtu + 256 + 320 > port::FRAME {
             return Err(format!(
-                "{name}: MTU {mtu} too large for native XDP (max {})",
-                port::FRAME - 256 - 14
+                "{name}: MTU {} too large for native XDP (max {})",
+                pc.mtu,
+                port::FRAME - 256 - 320
             ));
         }
         let mac = parse_mac(&sysfs(name, "address")?)?;
-        ports.push(port::Port::open(name, ifindex, mac, o.shaper_mbps)?);
+        ports.push(port::Port::open(name, ifindex, mac)?);
     }
     {
         let prog: &mut Xdp = ebpf
@@ -179,43 +230,82 @@ fn run(args: &[String]) -> Result<(), String> {
         libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
         libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
     }
-    let shared = Arc::new(dp::SharedFib::new());
-    let (tx, rx) = sync_channel(1024);
-    let counters: Vec<_> = ports
+    let metas: Vec<_> = eff
+        .ports
         .iter()
-        .map(|p| (p.name.clone(), p.ctr.clone(), p.socket_fd()))
+        .zip(&ports)
+        .map(|(pc, p)| shared::PortMeta {
+            name: pc.name.clone(),
+            alias: pc.alias.clone(),
+            ifindex: p.ifindex,
+            ctr: p.ctr.clone(),
+            xsk_fd: p.socket_fd(),
+        })
         .collect();
+    let shared = Arc::new(shared::Shared::new(metas));
+    let (tx, rx) = sync_channel(1024);
     println!(
-        "swd: forwarding on {} ports, shaper {} Mb/s (0 = off), ecmp seed {}",
+        "swd: forwarding on {} ports ({}), ecmp seed {}",
         ports.len(),
-        o.shaper_mbps,
-        o.seed
+        eff.ports
+            .iter()
+            .map(|p| format!("{}={}Mb/s", p.name, p.speed_mbps))
+            .collect::<Vec<_>>()
+            .join(" "),
+        eff.ecmp.hash_seed
     );
 
-    let ctl = {
+    let ctl_t = {
         let shared = shared.clone();
         std::thread::Builder::new()
             .name("swd-ctl".into())
-            .spawn(move || ctl::run(nl, local4, &shared, rx, &STOP))
+            .spawn(move || ctl::run(nl, local4, &shared.fib, rx, &STOP))
             .map_err(|e| e.to_string())?
     };
-    let seed = o.seed;
-    let dp = {
+    let dp_t = {
         let shared = shared.clone();
+        let eff = Arc::new(eff);
         std::thread::Builder::new()
             .name("swd-dp".into())
-            .spawn(move || dp::run(ports, &shared, seed, tx, &STOP))
+            .spawn(move || dp::run(ports, eff, &shared, tx, &STOP))
+            .map_err(|e| e.to_string())?
+    };
+    let control = Arc::new(control::Control::new(shared.clone(), db, applied));
+    let sock = std::env::var("MIRA_SWD_SOCKET")
+        .unwrap_or_else(|_| swd_config::control::SOCKET_PATH.into());
+    let sock_t = {
+        let c = control.clone();
+        std::thread::Builder::new()
+            .name("swd-sock".into())
+            .spawn(move || {
+                if let Err(e) = control::serve(c, &sock, &STOP) {
+                    eprintln!("swd: control socket: {e}");
+                }
+            })
+            .map_err(|e| e.to_string())?
+    };
+    let met_t = {
+        let c = control.clone();
+        std::thread::Builder::new()
+            .name("swd-metrics".into())
+            .spawn(move || {
+                if let Err(e) = metrics::serve(c, "0.0.0.0:9101", &STOP) {
+                    eprintln!("swd: metrics: {e}");
+                }
+            })
             .map_err(|e| e.to_string())?
     };
 
     let mut tick = 0u64;
-    while !STOP.load(Relaxed) && !dp.is_finished() {
+    while !STOP.load(Relaxed) && !dp_t.is_finished() {
         std::thread::sleep(Duration::from_millis(200));
         tick += 1;
         if o.stats_secs > 0 && tick.is_multiple_of(o.stats_secs * 5) {
-            for (n, c, fd) in &counters {
+            for p in &shared.ports {
+                let c = &p.ctr;
                 println!(
-                    "swd: {n} rx {}p/{}B tx {}p/{}B drops parse={} no_route={} no_port={} hairpin={} neigh_miss={} tx_full={} full_batches={} dp_busy={}/{} xsk[{}]",
+                    "swd: {} rx {}p/{}B tx {}p/{}B drops parse={} no_route={} no_port={} hairpin={} neigh_miss={} tx_full={} xsk[{}]",
+                    p.alias,
                     c.rx_packets.load(Relaxed),
                     c.rx_bytes.load(Relaxed),
                     c.tx_packets.load(Relaxed),
@@ -226,17 +316,15 @@ fn run(args: &[String]) -> Result<(), String> {
                     c.drop_hairpin.load(Relaxed),
                     c.drop_neigh_miss.load(Relaxed),
                     c.drop_tx_full.load(Relaxed),
-                    c.full_batches.load(Relaxed),
-                    c.loops_busy.load(Relaxed),
-                    c.loops_idle.load(Relaxed),
-                    xsk_stats(*fd),
+                    xsk_stats(p.xsk_fd),
                 );
             }
         }
     }
     STOP.store(true, Relaxed);
-    let _ = dp.join();
-    let _ = ctl.join();
+    for t in [dp_t, ctl_t, sock_t, met_t] {
+        let _ = t.join();
+    }
     println!("swd: stopped");
     drop(ebpf); // detaches XDP
     Ok(())

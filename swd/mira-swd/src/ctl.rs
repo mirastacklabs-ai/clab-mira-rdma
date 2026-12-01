@@ -14,7 +14,7 @@ use std::{
 use aya::maps::{HashMap as BpfHashMap, MapData};
 use swd_fib::{Fib, KernelSync};
 
-use crate::dp::SharedFib;
+use crate::shared::SharedFib;
 
 const RESOLVE_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -61,7 +61,7 @@ pub fn run(
                         let _ = local4.remove(&map_key(*a));
                     }
                     local = now;
-                    shared.publish(Fib::build(&st));
+                    shared.publish(Fib::build(&st), st);
                 }
                 Err(e) => eprintln!("swd: netlink snapshot failed: {e}"),
             }

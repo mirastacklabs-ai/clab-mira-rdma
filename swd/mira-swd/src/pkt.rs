@@ -61,6 +61,31 @@ pub fn parse(f: &[u8]) -> Option<Ipv4> {
     })
 }
 
+/// RFC 1624 incremental checksum update for one changed 16-bit word.
+fn csum_update(hc: u16, old: u16, new: u16) -> u16 {
+    let mut sum = u32::from(!hc) + u32::from(!old) + u32::from(new);
+    sum = (sum & 0xffff) + (sum >> 16);
+    sum = (sum & 0xffff) + (sum >> 16);
+    !(sum as u16)
+}
+
+/// The IPv4 TOS byte (DSCP << 2 | ECN) of a frame that parsed OK.
+pub fn tos(f: &[u8]) -> u8 {
+    f[ETH_HLEN + 1]
+}
+
+/// Mark the packet CE (ECN bits = 0b11), fixing the IPv4 checksum incrementally.
+pub fn set_ce(f: &mut [u8]) {
+    let old = u16::from_be_bytes([f[ETH_HLEN], f[ETH_HLEN + 1]]);
+    let new = old | 3;
+    if old == new {
+        return;
+    }
+    let hc = u16::from_be_bytes([f[IP_CSUM], f[IP_CSUM + 1]]);
+    f[ETH_HLEN + 1] |= 3;
+    f[IP_CSUM..IP_CSUM + 2].copy_from_slice(&csum_update(hc, old, new).to_be_bytes());
+}
+
 /// Rewrite for forwarding: MACs, TTL - 1 and the IPv4 checksum updated incrementally (RFC 1624).
 /// The caller guarantees `f` parsed OK and `ttl > 1`.
 pub fn rewrite(f: &mut [u8], dmac: [u8; 6], smac: [u8; 6]) {
@@ -69,11 +94,8 @@ pub fn rewrite(f: &mut [u8], dmac: [u8; 6], smac: [u8; 6]) {
     let old = u16::from_be_bytes([f[IP_TTL], f[IP_TTL + 1]]);
     let new = old.wrapping_sub(0x0100);
     let hc = u16::from_be_bytes([f[IP_CSUM], f[IP_CSUM + 1]]);
-    let mut sum = u32::from(!hc) + u32::from(!old) + u32::from(new);
-    sum = (sum & 0xffff) + (sum >> 16);
-    sum = (sum & 0xffff) + (sum >> 16);
     f[IP_TTL] -= 1;
-    f[IP_CSUM..IP_CSUM + 2].copy_from_slice(&(!(sum as u16)).to_be_bytes());
+    f[IP_CSUM..IP_CSUM + 2].copy_from_slice(&csum_update(hc, old, new).to_be_bytes());
 }
 
 #[cfg(test)]
@@ -127,6 +149,21 @@ mod tests {
         #[test]
         fn parse_never_panics(b in proptest::collection::vec(any::<u8>(), 0..128)) {
             let _ = parse(&b);
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn set_ce_keeps_checksum_valid(tos in any::<u8>(), src in any::<u32>(), dst in any::<u32>()) {
+            let mut f = frame(src, dst, 64, 6, 1, 2, 9);
+            f[15] = tos;
+            f[24..26].copy_from_slice(&[0, 0]);
+            let c = csum(&f[14..34]);
+            f[24..26].copy_from_slice(&c.to_be_bytes());
+            set_ce(&mut f);
+            prop_assert_eq!(csum(&f[14..34]), 0);
+            prop_assert_eq!(f[15] & 3, 3);
+            prop_assert_eq!(f[15] >> 2, tos >> 2);
         }
     }
 
