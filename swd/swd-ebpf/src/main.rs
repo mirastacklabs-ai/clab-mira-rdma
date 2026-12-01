@@ -13,9 +13,9 @@ use aya_ebpf::{
     programs::XdpContext,
 };
 
-/// AF_XDP sockets, indexed by the ingress interface index (all ports use rx queue 0).
+/// AF_XDP sockets, indexed by the ingress interface index (all ports use rx queue 0; ifindex grows on busy hosts).
 #[map]
-static XSKS: XskMap = XskMap::with_max_entries(256, 0);
+static XSKS: XskMap = XskMap::with_max_entries(65536, 0);
 
 /// IPv4 addresses (network byte order) that belong to the switch itself. Filled by userspace from netlink.
 #[map]

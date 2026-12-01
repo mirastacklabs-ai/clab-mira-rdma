@@ -23,6 +23,8 @@ use crate::{
 };
 
 const BATCH: usize = 64;
+/// TX frames kept back for strict queues once the pool runs low, so exhaustion by DWRR queues cannot starve them.
+const POOL_RESERVE: usize = 1024;
 /// Spin this many empty iterations before backing off to short sleeps.
 const SPIN_LIMIT: u32 = 20_000;
 
@@ -60,10 +62,36 @@ fn two_mut(ports: &mut [Port], a: usize, b: usize) -> (&mut Port, &mut Port) {
     }
 }
 
+/// Per-port data-plane view of the config.
+struct PortCfg {
+    cls: [u8; 64],
+    admin_up: bool,
+    mtu: u32,
+    strict: [bool; 8],
+}
+
+fn port_cfgs(eff: &EffectiveConfig) -> Vec<PortCfg> {
+    eff.ports
+        .iter()
+        .map(|p| {
+            let mut strict = [false; 8];
+            for q in &p.queues {
+                strict[usize::from(q.queue) & 7] = q.kind == swd_config::SchedType::Strict;
+            }
+            PortCfg {
+                cls: cfg::dscp_table(p),
+                admin_up: p.admin_up,
+                mtu: p.mtu,
+                strict,
+            }
+        })
+        .collect()
+}
+
 struct Ctx<'a> {
     fib: &'a Fib,
     seed: u32,
-    cls: &'a [[u8; 64]],
+    cfg: &'a [PortCfg],
     resolve: &'a SyncSender<(u32, u32)>,
 }
 
@@ -84,8 +112,21 @@ fn forward(
         ctr.drop_parse.fetch_add(1, Relaxed);
         return;
     };
-    if ip.ttl <= 1 || len > FRAME - 256 {
+    if ip.ttl <= 1 {
+        // Normally the XDP program passes these to the kernel; there is no ICMP Time Exceeded in P2.
+        ctr.drop_ttl.fetch_add(1, Relaxed);
+        return;
+    }
+    if len > FRAME - 256 {
         ctr.drop_parse.fetch_add(1, Relaxed);
+        return;
+    }
+    if !c.cfg[i].admin_up {
+        ctr.drop_admin.fetch_add(1, Relaxed);
+        return;
+    }
+    if c.fib.is_local(ip.dst) {
+        ctr.drop_local.fetch_add(1, Relaxed);
         return;
     }
     let Some(hops) = c.fib.route(ip.dst) else {
@@ -105,6 +146,14 @@ fn forward(
         ctr.drop_hairpin.fetch_add(1, Relaxed);
         return;
     }
+    if !c.cfg[j].admin_up {
+        ctr.drop_admin.fetch_add(1, Relaxed);
+        return;
+    }
+    if len > c.cfg[j].mtu + 14 {
+        ctr.drop_mtu.fetch_add(1, Relaxed);
+        return;
+    }
     let nh = hop.gw.unwrap_or(ip.dst);
     let Some(dmac) = c.fib.neigh(hop.ifindex, nh) else {
         ctr.drop_neigh_miss.fetch_add(1, Relaxed);
@@ -112,10 +161,11 @@ fn forward(
         return;
     };
     let tos = pkt::tos(ports[i].frame(d.addr, len));
-    let q = usize::from(c.cls[i][usize::from(tos >> 2)] & 7);
+    let q = usize::from(c.cfg[i].cls[usize::from(tos >> 2)] & 7);
     let (src, dst) = two_mut(ports, i, j);
-    let Some(taddr) = dst.free_tx.pop() else {
-        dst.ctr.drop_tx_full.fetch_add(1, Relaxed);
+    let scarce = dst.free_tx.len() <= POOL_RESERVE && !c.cfg[j].strict[q];
+    let Some(taddr) = (if scarce { None } else { dst.free_tx.pop() }) else {
+        dst.pool_drops[q] += 1;
         return;
     };
     let smac = dst.mac;
@@ -140,15 +190,16 @@ fn build_egress(eff: &EffectiveConfig) -> Vec<EgressPort<Frame>> {
         .collect()
 }
 
-fn snapshot(eg: &[EgressPort<Frame>]) -> Vec<[QSnap; 8]> {
+fn snapshot(eg: &[EgressPort<Frame>], ports: &[Port]) -> Vec<[QSnap; 8]> {
     eg.iter()
-        .map(|e| {
+        .zip(ports)
+        .map(|(e, p)| {
             std::array::from_fn(|q| {
                 let c = e.counters(q);
                 QSnap {
                     tx_packets: c.deq_pkts,
                     tx_bytes: c.deq_bytes,
-                    drops_tail: c.drops_tail + c.drops_ring_full,
+                    drops_tail: c.drops_tail + c.drops_ring_full + p.pool_drops[q],
                     drops_wred: c.drops_wred,
                     ecn_marked: c.ecn_marked,
                     depth_bytes: e.queue_bytes(q),
@@ -170,7 +221,7 @@ pub fn run(
     let mut ver = u64::MAX;
     let mut fib = Arc::new(Fib::default());
     let mut eg = build_egress(&eff);
-    let mut cls: Vec<[u8; 64]> = eff.ports.iter().map(cfg::dscp_table).collect();
+    let mut pcfg = port_cfgs(&eff);
     let mut seed = eff.ecmp.hash_seed;
     let mut cfg_ver = 0u64;
     let mut snap_seen = 0u64;
@@ -192,7 +243,7 @@ pub fn run(
                 for (e, p) in eg.iter_mut().zip(&new.ports) {
                     e.reconfigure(cfg::qos_port(p));
                 }
-                cls = new.ports.iter().map(cfg::dscp_table).collect();
+                pcfg = port_cfgs(&new);
                 seed = new.ecmp.hash_seed;
             }
             cfg_ver = cv;
@@ -200,7 +251,7 @@ pub fn run(
         }
         let sr = shared.snap_req.load(Relaxed);
         if sr != snap_seen {
-            *shared.snap.lock().expect("snap lock") = snapshot(&eg);
+            *shared.snap.lock().expect("snap lock") = snapshot(&eg, &ports);
             shared.snap_done.store(sr, Relaxed);
             snap_seen = sr;
         }
@@ -218,7 +269,7 @@ pub fn run(
         let c = Ctx {
             fib: &fib,
             seed,
-            cls: &cls,
+            cfg: &pcfg,
             resolve: &resolve,
         };
         for i in 0..ports.len() {

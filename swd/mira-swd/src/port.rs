@@ -16,7 +16,7 @@ use crate::{
 
 pub const FRAME: u32 = 4096;
 const RX_FRAMES: u32 = 1024;
-const TX_FRAMES: u32 = 4096;
+const TX_FRAMES: u32 = 8192;
 
 /// Per-port counters, read by the stats thread.
 #[derive(Default)]
@@ -30,8 +30,10 @@ pub struct Counters {
     pub drop_no_port: AtomicU64,
     pub drop_hairpin: AtomicU64,
     pub drop_neigh_miss: AtomicU64,
-    /// Egress queue full (no free TX frame) on this port as egress.
-    pub drop_tx_full: AtomicU64,
+    pub drop_ttl: AtomicU64,
+    pub drop_local: AtomicU64,
+    pub drop_mtu: AtomicU64,
+    pub drop_admin: AtomicU64,
 }
 
 pub struct Port {
@@ -40,6 +42,8 @@ pub struct Port {
     pub mac: [u8; 6],
     pub ctr: Arc<Counters>,
     pub free_tx: Vec<u64>,
+    /// Frames refused because the TX frame pool was exhausted (counted as tail drops of the target queue).
+    pub pool_drops: [u64; 8],
     pending_fill: Vec<u64>,
     xsk: Xsk,
     base: NonNull<u8>,
@@ -78,6 +82,7 @@ impl Port {
             mac,
             ctr: Arc::new(Counters::default()),
             free_tx,
+            pool_drops: [0; 8],
             pending_fill,
             xsk,
             base,

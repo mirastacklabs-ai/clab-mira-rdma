@@ -42,6 +42,8 @@ fi
 # swd is the only forwarding path: the kernel must not forward (ARP, ICMP to us and routing control stay in the kernel).
 sysctl -qw net.ipv4.ip_forward=0 net.ipv6.conf.all.forwarding=0 >/dev/null 2>&1 || log "WARNING: could not set forwarding sysctls"
 for p in $(list_ports); do
+  # swd binds rx queue 0 only (XSKS is keyed by ifindex): keep the veth ends single-queue.
+  ethtool -L "$p" rx 1 tx 1 >/dev/null 2>&1 || true
   ip link set "$p" mtu "${MIRA_PORT_MTU:-1500}" up
 done
 
@@ -53,7 +55,17 @@ args=()
 args+=(${MIRA_SWD_ARGS:-})
 log "starting mira-swd run ${args[*]} (speed ${MIRA_PORT_SPEED} Mb/s, MTU ${MIRA_PORT_MTU})"
 mira-swd run "${args[@]}" > >(tee -a /var/log/mira/swd.log) 2>&1 &
-log "mira-swd pid $!"
+swd=$!
+log "mira-swd pid $swd"
 
+# PID 1 supervises: the container exits (non-zero) if mira-swd dies, so a broken switch is never left "running".
 log "starting: $*"
-exec "$@"
+"$@" &
+cmd=$!
+trap 'kill "$swd" "$cmd" 2>/dev/null' TERM INT
+rc=0
+wait -n "$swd" "$cmd" || rc=$?
+if ! kill -0 "$swd" 2>/dev/null; then echo "mira-switch-init: ERROR: mira-swd exited (status $rc)" >&2; rc=${rc:-1}; ((rc == 0)) && rc=1; fi
+kill "$swd" "$cmd" 2>/dev/null
+wait 2>/dev/null
+exit "$rc"

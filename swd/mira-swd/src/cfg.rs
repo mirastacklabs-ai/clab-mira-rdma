@@ -86,8 +86,14 @@ fn ip(args: &[&str]) -> Result<(), String> {
     Err(format!("ip {}: {}", args.join(" "), err.trim()))
 }
 
-/// Apply INTERFACE addresses and MTU to the kernel. `applied` tracks addresses swd added earlier, so only those
-/// are removed again (addresses configured by other means are left alone).
+fn link_is_up(alias: &str) -> Option<bool> {
+    let f = std::fs::read_to_string(format!("/sys/class/net/{alias}/flags")).ok()?;
+    let v = u32::from_str_radix(f.trim().trim_start_matches("0x"), 16).ok()?;
+    Some(v & 1 != 0)
+}
+
+/// Apply MTU, admin state and INTERFACE addresses to the kernel. `applied` tracks the addresses swd added (updated as
+/// each one succeeds), so only those are removed again; addresses configured by other means are left alone.
 pub fn apply_kernel(
     eff: &EffectiveConfig,
     applied: &mut HashSet<(String, String)>,
@@ -100,16 +106,26 @@ pub fn apply_kernel(
         if cur_mtu != Some(p.mtu) {
             ip(&["link", "set", "dev", &p.alias, "mtu", &p.mtu.to_string()])?;
         }
+        if link_is_up(&p.alias) != Some(p.admin_up) {
+            ip(&[
+                "link",
+                "set",
+                "dev",
+                &p.alias,
+                if p.admin_up { "up" } else { "down" },
+            ])?;
+        }
         for a in &p.addresses {
             want.insert((p.alias.clone(), a.clone()));
         }
     }
-    for (alias, a) in want.difference(applied) {
+    for (alias, a) in want.difference(&applied.clone()) {
         ip(&["addr", "add", a, "dev", alias])?;
+        applied.insert((alias.clone(), a.clone()));
     }
-    for (alias, a) in applied.difference(&want) {
+    for (alias, a) in applied.clone().difference(&want) {
         let _ = ip(&["addr", "del", a, "dev", alias]);
+        applied.remove(&(alias.clone(), a.clone()));
     }
-    *applied = want;
     Ok(())
 }

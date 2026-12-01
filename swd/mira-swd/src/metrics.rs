@@ -15,7 +15,7 @@ use std::{
 use crate::control::Control;
 
 fn render(ctl: &Control) -> String {
-    let c = ctl.counters();
+    let c = ctl.counters_with(false);
     let mut o = String::new();
     let fam = |o: &mut String, name: &str, help: &str, ty: &str| {
         let _ = writeln!(o, "# HELP {name} {help}\n# TYPE {name} {ty}");
@@ -57,6 +57,11 @@ fn render(ctl: &Control) -> String {
             ("neigh_miss", p.drops.neigh_miss),
             ("ttl_expired", p.drops.ttl_expired),
             ("tx_error", p.drops.tx_error),
+            ("no_port", p.drops.no_port),
+            ("hairpin", p.drops.hairpin),
+            ("local_dst", p.drops.local_dst),
+            ("egress_mtu", p.drops.egress_mtu),
+            ("admin_down", p.drops.admin_down),
         ] {
             let _ = writeln!(
                 o,
@@ -138,6 +143,7 @@ fn render(ctl: &Control) -> String {
 
 fn handle(ctl: &Control, mut s: TcpStream) {
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
     let mut buf = [0u8; 1024];
     let n = s.read(&mut buf).unwrap_or(0);
     let first = String::from_utf8_lossy(&buf[..n]);

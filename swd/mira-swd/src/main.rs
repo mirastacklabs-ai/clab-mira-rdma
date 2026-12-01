@@ -157,7 +157,11 @@ fn run(args: &[String]) -> Result<(), String> {
             println!(
                 "swd: no {cfg_path}: generated defaults for {aliases:?} at {speed} Mb/s, MTU {mtu}"
             );
-            cfg::default_db(&aliases, speed, mtu)?
+            let db = cfg::default_db(&aliases, speed, mtu)?;
+            // Reference copy for `mira-cli config reload /run/mira/config_db.default.json` (tests, `reset`).
+            let _ = std::fs::create_dir_all("/run/mira");
+            let _ = std::fs::write("/run/mira/config_db.default.json", db.to_json_string());
+            db
         }
     };
     if let Some(seed) = o.seed {
@@ -174,6 +178,22 @@ fn run(args: &[String]) -> Result<(), String> {
     cfg::apply_kernel(&eff, &mut applied)?;
 
     let mut ebpf = load()?;
+    // One XSK per port on rx queue 0 (the XSKS map is keyed by ifindex): refuse multi-queue ports.
+    for pc in &eff.ports {
+        let rxq = std::fs::read_dir(format!("/sys/class/net/{}/queues", pc.alias))
+            .map(|d| {
+                d.flatten()
+                    .filter(|e| e.file_name().to_string_lossy().starts_with("rx-"))
+                    .count()
+            })
+            .unwrap_or(1);
+        if rxq != 1 {
+            return Err(format!(
+                "{}: {rxq} RX queues; swd binds queue 0 only (run `ethtool -L {} combined 1`)",
+                pc.alias, pc.alias
+            ));
+        }
+    }
     let mut ports = Vec::new();
     for pc in &eff.ports {
         let name = &pc.alias;
@@ -212,6 +232,17 @@ fn run(args: &[String]) -> Result<(), String> {
             }
         }
     }
+    let local4: BpfHashMap<_, u32, u8> =
+        BpfHashMap::try_from(ebpf.take_map("LOCAL4").ok_or("map LOCAL4 missing")?)
+            .map_err(|e| e.to_string())?;
+    let nl = NetlinkSync::new().map_err(|e| format!("netlink: {e}"))?;
+
+    // Local addresses must be in the map before any traffic is redirected to userspace (never forward them).
+    let mut local4 = local4;
+    let mut nl = nl;
+    let mut local = std::collections::HashSet::new();
+    let fibs = shared::SharedFib::new();
+    ctl::sync_once(&mut nl, &mut local4, &mut local, &fibs)?;
     {
         let mut xsks = XskMap::try_from(ebpf.map_mut("XSKS").ok_or("map XSKS missing")?)
             .map_err(|e| e.to_string())?;
@@ -220,11 +251,6 @@ fn run(args: &[String]) -> Result<(), String> {
                 .map_err(|e| format!("XSKS set {}: {e}", p.name))?;
         }
     }
-    let local4: BpfHashMap<_, u32, u8> =
-        BpfHashMap::try_from(ebpf.take_map("LOCAL4").ok_or("map LOCAL4 missing")?)
-            .map_err(|e| e.to_string())?;
-    let nl = NetlinkSync::new().map_err(|e| format!("netlink: {e}"))?;
-
     // SAFETY: the handler only stores to an atomic.
     unsafe {
         libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
@@ -242,6 +268,7 @@ fn run(args: &[String]) -> Result<(), String> {
             xsk_fd: p.socket_fd(),
         })
         .collect();
+    let eff_arc = Arc::new(eff.clone());
     let shared = Arc::new(shared::Shared::new(metas));
     let (tx, rx) = sync_channel(1024);
     println!(
@@ -259,18 +286,23 @@ fn run(args: &[String]) -> Result<(), String> {
         let shared = shared.clone();
         std::thread::Builder::new()
             .name("swd-ctl".into())
-            .spawn(move || ctl::run(nl, local4, &shared.fib, rx, &STOP))
+            .spawn(move || ctl::run(nl, local4, local, &shared.fib, rx, &STOP))
             .map_err(|e| e.to_string())?
     };
     let dp_t = {
         let shared = shared.clone();
-        let eff = Arc::new(eff);
+        let eff = eff_arc.clone();
         std::thread::Builder::new()
             .name("swd-dp".into())
             .spawn(move || dp::run(ports, eff, &shared, tx, &STOP))
             .map_err(|e| e.to_string())?
     };
-    let control = Arc::new(control::Control::new(shared.clone(), db, applied));
+    let control = Arc::new(control::Control::new(
+        shared.clone(),
+        db,
+        eff_arc.clone(),
+        applied,
+    ));
     let sock = std::env::var("MIRA_SWD_SOCKET")
         .unwrap_or_else(|_| swd_config::control::SOCKET_PATH.into());
     let sock_t = {
@@ -304,7 +336,7 @@ fn run(args: &[String]) -> Result<(), String> {
             for p in &shared.ports {
                 let c = &p.ctr;
                 println!(
-                    "swd: {} rx {}p/{}B tx {}p/{}B drops parse={} no_route={} no_port={} hairpin={} neigh_miss={} tx_full={} xsk[{}]",
+                    "swd: {} rx {}p/{}B tx {}p/{}B drops parse={} no_route={} no_port={} hairpin={} neigh_miss={} xsk[{}]",
                     p.alias,
                     c.rx_packets.load(Relaxed),
                     c.rx_bytes.load(Relaxed),
@@ -315,7 +347,6 @@ fn run(args: &[String]) -> Result<(), String> {
                     c.drop_no_port.load(Relaxed),
                     c.drop_hairpin.load(Relaxed),
                     c.drop_neigh_miss.load(Relaxed),
-                    c.drop_tx_full.load(Relaxed),
                     xsk_stats(p.xsk_fd),
                 );
             }

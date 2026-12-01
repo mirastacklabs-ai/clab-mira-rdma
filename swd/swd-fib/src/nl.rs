@@ -26,6 +26,9 @@ const MAIN_TABLE: u32 = 254;
 const RTN_UNICAST: u8 = 1;
 const NUD_VALID_MAC: u16 = 0x02 | 0x04 | 0x08 | 0x10 | 0x40 | 0x80;
 const IFF_UP: u32 = 1;
+const NLM_F_DUMP_INTR: u16 = 0x10;
+const RTNH_F_DEAD: u32 = 1;
+const RTNH_F_LINKDOWN: u32 = 16;
 
 fn u16_at(b: &[u8], o: usize) -> Option<u16> {
     Some(u16::from_ne_bytes(b.get(o..o + 2)?.try_into().ok()?))
@@ -112,6 +115,10 @@ fn parse_route(p: &[u8], st: &mut KernelState) -> Option<()> {
     if prefix_len > 32 {
         return None;
     }
+    let rtm_flags = u32_at(p, 8)?;
+    if rtm_flags & (RTNH_F_DEAD | RTNH_F_LINKDOWN) != 0 {
+        return None;
+    }
     let mut table = u32::from(*p.get(4)?);
     let (mut dst, mut metric, mut gw, mut oif) = (0, 0, None, None);
     let mut hops = Vec::new();
@@ -130,6 +137,11 @@ fn parse_route(p: &[u8], st: &mut KernelState) -> Option<()> {
                     .filter(|&l| l >= 8 && l <= m.len())
                 {
                     let ifindex = u32_at(m, 4)?;
+                    let hop_flags = u32::from(*m.get(2)?);
+                    if hop_flags & (RTNH_F_DEAD | RTNH_F_LINKDOWN) != 0 {
+                        m = &m[align4(len).min(m.len())..];
+                        continue;
+                    }
                     let g = attrs(&m[8..len])
                         .find(|(t, _)| *t == 5)
                         .and_then(|(_, d)| be32_at(d, 0));
@@ -187,9 +199,25 @@ pub fn parse_messages(mut b: &[u8], st: &mut KernelState) -> io::Result<bool> {
             break;
         }
         let ty = u16_at(b, 4).unwrap_or(0);
+        let flags = u16_at(b, 6).unwrap_or(0);
         let payload = &b[16..len];
+        if flags & NLM_F_DUMP_INTR != 0 {
+            return Err(io::Error::from_raw_os_error(libc::EINTR));
+        }
         match ty {
-            NLMSG_DONE => return Ok(true),
+            NLMSG_DONE => {
+                let code = i32::from_ne_bytes(
+                    payload
+                        .get(..4)
+                        .and_then(|s| s.try_into().ok())
+                        .unwrap_or([0; 4]),
+                );
+                return if code < 0 {
+                    Err(io::Error::from_raw_os_error(-code))
+                } else {
+                    Ok(true)
+                };
+            }
             NLMSG_ERROR => {
                 let code = i32::from_ne_bytes(
                     payload
@@ -328,6 +356,25 @@ impl NetlinkSync {
     }
 
     fn dump(&mut self, ty: u16, body_len: usize, st: &mut KernelState) -> io::Result<()> {
+        // A dump interrupted by a concurrent change (NLM_F_DUMP_INTR) is inconsistent: start over.
+        for _ in 0..4 {
+            let mut part = KernelState::default();
+            match self.dump_once(ty, body_len, &mut part) {
+                Ok(()) => {
+                    st.links.append(&mut part.links);
+                    st.addrs.append(&mut part.addrs);
+                    st.routes.append(&mut part.routes);
+                    st.neighs.append(&mut part.neighs);
+                    return Ok(());
+                }
+                Err(e) if e.raw_os_error() == Some(libc::EINTR) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::Error::other("netlink dump kept being interrupted"))
+    }
+
+    fn dump_once(&mut self, ty: u16, body_len: usize, st: &mut KernelState) -> io::Result<()> {
         self.seq = self.seq.wrapping_add(1);
         // Drop leftovers (e.g. errors of earlier fire-and-forget requests).
         while recv(&self.req, &mut self.buf, true)? > 0 {}

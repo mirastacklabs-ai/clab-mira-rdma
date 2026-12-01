@@ -210,8 +210,7 @@ fn interfaces_counters(ctx: &mut Ctx, json: bool, secs: f64) -> Result<(), CliEr
                 p.tx_bytes.to_string(),
                 fmt(tx),
                 real(tx),
-                (d.parse_error + d.no_route + d.neigh_miss + d.ttl_expired + d.tx_error)
-                    .to_string(),
+                d.total().to_string(),
             ]
         })
         .collect::<Vec<_>>();

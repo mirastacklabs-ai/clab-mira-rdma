@@ -66,6 +66,41 @@ pub struct PortDrops {
     pub ttl_expired: u64,
     #[serde(default)]
     pub tx_error: u64,
+    /// No free TX frame on the egress port (frame pool exhausted).
+    #[serde(default)]
+    pub tx_full: u64,
+    /// Egress interface is not a swd port.
+    #[serde(default)]
+    pub no_port: u64,
+    /// Route points back out of the ingress port.
+    #[serde(default)]
+    pub hairpin: u64,
+    /// Destination is a local address (never forwarded).
+    #[serde(default)]
+    pub local_dst: u64,
+    /// Frame larger than the egress port MTU.
+    #[serde(default)]
+    pub egress_mtu: u64,
+    /// Ingress or egress port is administratively down.
+    #[serde(default)]
+    pub admin_down: u64,
+}
+
+impl PortDrops {
+    /// Sum over all reasons.
+    pub fn total(&self) -> u64 {
+        self.parse_error
+            + self.no_route
+            + self.neigh_miss
+            + self.ttl_expired
+            + self.tx_error
+            + self.tx_full
+            + self.no_port
+            + self.hairpin
+            + self.local_dst
+            + self.egress_mtu
+            + self.admin_down
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,7 +3,7 @@
 
 use std::{
     collections::HashSet,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::Ipv4Addr,
     os::unix::net::{UnixListener, UnixStream},
     path::Path,
@@ -39,6 +39,7 @@ pub struct Control {
     pub shared: Arc<Shared>,
     db: Mutex<ConfigDb>,
     applied_addrs: Mutex<HashSet<(String, String)>>,
+    eff: Mutex<Arc<swd_config::EffectiveConfig>>,
     baseline: Mutex<Vec<Raw>>,
 }
 
@@ -59,10 +60,14 @@ fn raw_all(shared: &Shared) -> (Vec<Raw>, Vec<[crate::shared::QSnap; 8]>) {
                     parse_error: c.drop_parse.load(Relaxed),
                     no_route: c.drop_no_route.load(Relaxed),
                     neigh_miss: c.drop_neigh_miss.load(Relaxed),
-                    ttl_expired: 0,
-                    tx_error: c.drop_no_port.load(Relaxed)
-                        + c.drop_hairpin.load(Relaxed)
-                        + c.drop_tx_full.load(Relaxed),
+                    ttl_expired: c.drop_ttl.load(Relaxed),
+                    tx_error: 0,
+                    tx_full: 0,
+                    no_port: c.drop_no_port.load(Relaxed),
+                    hairpin: c.drop_hairpin.load(Relaxed),
+                    local_dst: c.drop_local.load(Relaxed),
+                    egress_mtu: c.drop_mtu.load(Relaxed),
+                    admin_down: c.drop_admin.load(Relaxed),
                 },
                 ..Raw::default()
             };
@@ -82,20 +87,34 @@ fn raw_all(shared: &Shared) -> (Vec<Raw>, Vec<[crate::shared::QSnap; 8]>) {
 }
 
 impl Control {
-    pub fn new(shared: Arc<Shared>, db: ConfigDb, applied: HashSet<(String, String)>) -> Self {
+    pub fn new(
+        shared: Arc<Shared>,
+        db: ConfigDb,
+        eff: Arc<swd_config::EffectiveConfig>,
+        applied: HashSet<(String, String)>,
+    ) -> Self {
         let n = shared.ports.len();
         Control {
             shared,
             db: Mutex::new(db),
             applied_addrs: Mutex::new(applied),
+            eff: Mutex::new(eff),
             baseline: Mutex::new(vec![Raw::default(); n]),
         }
     }
 
     /// Counters since the last `clear_counters` (queue depth is instantaneous).
     pub fn counters(&self) -> Counters {
+        self.counters_with(true)
+    }
+
+    /// `since_clear`: subtract the `clear counters` baseline; Prometheus output uses raw monotonic values.
+    pub fn counters_with(&self, since_clear: bool) -> Counters {
         let (raws, snap) = raw_all(&self.shared);
-        let base = self.baseline.lock().expect("baseline lock");
+        let mut base = self.baseline.lock().expect("baseline lock").clone();
+        if !since_clear {
+            base = vec![Raw::default(); base.len()];
+        }
         let sub = |a: u64, b: u64| a.saturating_sub(b);
         let ports = self
             .shared
@@ -114,8 +133,14 @@ impl Control {
                         parse_error: sub(r.drops.parse_error, b.drops.parse_error),
                         no_route: sub(r.drops.no_route, b.drops.no_route),
                         neigh_miss: sub(r.drops.neigh_miss, b.drops.neigh_miss),
-                        ttl_expired: 0,
+                        ttl_expired: sub(r.drops.ttl_expired, b.drops.ttl_expired),
                         tx_error: sub(r.drops.tx_error, b.drops.tx_error),
+                        tx_full: 0,
+                        no_port: sub(r.drops.no_port, b.drops.no_port),
+                        hairpin: sub(r.drops.hairpin, b.drops.hairpin),
+                        local_dst: sub(r.drops.local_dst, b.drops.local_dst),
+                        egress_mtu: sub(r.drops.egress_mtu, b.drops.egress_mtu),
+                        admin_down: sub(r.drops.admin_down, b.drops.admin_down),
                     },
                     queues: (0..8)
                         .map(|q| {
@@ -259,9 +284,17 @@ impl Control {
                 "the port set cannot change at run time (running {cur:?}); restart mira-swd"
             ));
         }
+        let eff = Arc::new(eff);
+        let prev = self.eff.lock().expect("eff lock").clone();
         let mut applied = self.applied_addrs.lock().expect("addrs lock");
-        cfg::apply_kernel(&eff, &mut applied)?;
-        self.shared.apply(Arc::new(eff))?;
+        // Validate (done) -> swap the data plane -> kernel changes; undo the swap if the kernel step fails.
+        self.shared.apply(eff.clone())?;
+        if let Err(e) = cfg::apply_kernel(&eff, &mut applied) {
+            let _ = self.shared.apply(prev.clone());
+            let _ = cfg::apply_kernel(&prev, &mut applied);
+            return Err(format!("kernel: {e} (previous config restored)"));
+        }
+        *self.eff.lock().expect("eff lock") = eff;
         *self.db.lock().expect("db lock") = new;
         Ok(())
     }
@@ -291,11 +324,41 @@ impl Control {
     }
 }
 
+/// Peer uid via SO_PEERCRED (only root may use the control socket).
+fn peer_uid(s: &UnixStream) -> Option<u32> {
+    use std::os::fd::AsRawFd;
+    let mut cred = libc::ucred {
+        pid: 0,
+        uid: u32::MAX,
+        gid: 0,
+    };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: cred is a valid buffer of len bytes.
+    let rc = unsafe {
+        libc::getsockopt(
+            s.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut cred).cast(),
+            &mut len,
+        )
+    };
+    (rc == 0).then_some(cred.uid)
+}
+
 fn serve_one(ctl: &Control, s: UnixStream) {
+    if peer_uid(&s) != Some(0) {
+        return;
+    }
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = s.set_write_timeout(Some(Duration::from_secs(5)));
     let mut line = String::new();
     let Ok(rs) = s.try_clone() else { return };
-    if BufReader::new(rs).read_line(&mut line).is_err() {
+    // One request line, at most 1 MiB.
+    if BufReader::new(rs.take(1 << 20))
+        .read_line(&mut line)
+        .is_err()
+    {
         return;
     }
     let resp = match control::decode::<Request>(&line) {
@@ -312,7 +375,12 @@ pub fn serve(ctl: Arc<Control>, path: &str, stop: &AtomicBool) -> Result<(), Str
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     let _ = std::fs::remove_file(path);
-    let l = UnixListener::bind(path).map_err(|e| format!("bind {path}: {e}"))?;
+    // SAFETY: umask only affects this process's file creation mode.
+    let old = unsafe { libc::umask(0o177) };
+    let l = UnixListener::bind(path);
+    // SAFETY: restore the previous umask.
+    unsafe { libc::umask(old) };
+    let l = l.map_err(|e| format!("bind {path}: {e}"))?;
     l.set_nonblocking(true).map_err(|e| e.to_string())?;
     while !stop.load(Relaxed) {
         match l.accept() {
