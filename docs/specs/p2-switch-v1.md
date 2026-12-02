@@ -1,6 +1,6 @@
 # P2 spec: switch v1 (`mira-swd`, `mira-cli`, `mira-switch`, M2)
 
-Status: approved 2026-12-01 (decisions D23–D27 in [plan §14](../plan.md#14-decisions-decided-2026-11-29)).
+Status: implemented 2026-12-02, gate passing on both arches (decisions D23–D27 in [plan §14](../plan.md#14-decisions-decided-2026-11-29)).
 Exit criterion (plan §8): ECN marks are observed and counted; lab M2 passes `verify` on arm64 and amd64.
 Release: tag `v0.2.0-alpha.1`.
 
