@@ -320,3 +320,6 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 | D25 | `mira-cli` language | Rust, in the `swd/` workspace, sharing the config schema types with `mira-swd` (2026-12-01) |
 | D26 | Port speed on amd64 (amends D5) | Per-arch default sim speed: 1000 Mb/s = 400G on arm64 and native hosts; the QEMU amd64 VM defaults to 200 Mb/s with buffers and thresholds scaled the same, because its hosts push only ~395 Mbit/s each and could not congest a 1000 Mb/s port (2026-12-01) |
 | D27 | AF_XDP rings (amends D24) | Replace `xdpilone` (EUPL-1.2) with our own AF_XDP ring code over libc, keeping `mira-swd` Apache-2.0; aya stays for the XDP program and loader (2026-12-01) |
+| D28 | Host PFC honouring | eBPF pause agent in `rp/` (C, libbpf, GPL): XDP on the host port consumes 802.1Qbb frames; tc-egress eBPF holds paused-priority packets with EDT timestamps in an `fq` qdisc (lossless). Shares machinery with P4's DCQCN pacing (2026-12-02) |
+| D29 | Host PFC config surface | `mira-dcb` shim that accepts and prints iproute2 `dcb pfc`/`dcb app` syntax (veth has no DCB support); labs say it's a shim (2026-12-02) |
+| D30 | Multi-switch labs on laptops | `mira-swd` sleeps in `poll()` when idle (need-wakeup, timer-driven) instead of spinning; the amd64 lab VM grows to 6 vCPU / 10 GiB (2026-12-02) |
