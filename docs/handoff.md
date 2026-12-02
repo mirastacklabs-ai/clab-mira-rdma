@@ -1,7 +1,15 @@
 # Handoff
 
-Last updated 2026-12-02 20:37. Start here when resuming. **P2 is complete** (merged to `main`, tagged
-`v0.2.0-alpha.1`). Next is **P3 (lossless)**: plan first as Opus, ask the open questions in one round.
+Last updated 2026-12-02 20:41. Start here when resuming. **P2 is built and gated but NOT merged yet**: PR #5
+(`p2-switch-v1`) is open; GitHub Actions had a partial outage, so CI never ran. P3 decisions D28–D30 are on branch
+`p3-lossless` (plan §14 only; the P3 spec is not written yet).
+
+**Resume in this order:**
+
+1. PR #5: check CI ran (`gh pr checks 5`; if no runs, close + reopen the PR). When green: rebase-merge, tag
+   `v0.2.0-alpha.1`, confirm the image workflow publishes `mira-host` and `mira-switch` (first real run of the
+   `mira-switch` CI path).
+2. Rebase `p3-lossless` onto `main`, write `docs/specs/p3-lossless.md` (scope below), then build P3.
 
 ## Task list
 
@@ -9,8 +17,8 @@ Last updated 2026-12-02 20:37. Start here when resuming. **P2 is complete** (mer
 |---|---|---|---|
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
-| P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **Next** | — |
+| P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Built, local gate PASS both arches (2026-12-02); **PR #5 waiting on CI**, then merge + tag `v0.2.0-alpha.1` | `p2-switch-v1` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **Next**: D28–D30 decided; spec to write | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
@@ -43,8 +51,14 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 
 1. **P3 lossless** (plan §4.2, §8): shared-buffer MMU with dynamic thresholds, ingress PG accounting, headroom, PFC
    frame generation and honouring (802.1Qbb) on the switch and the hosts, PFC watchdog, scaling profiles; labs M3–M4;
-   golden scenarios 1 and 4 (plan §9). Open questions to ask first: how hosts honour PFC (rxe/veth have no PFC: a host
-   shaper/eBPF pause agent?), buffer sizes per scale profile, deadlock topology size on amd64.
+   golden scenarios 1 and 4 (plan §9). Decided (plan §14): **D28** host PFC via an eBPF EDT pause agent in `rp/`
+   (XDP reads 802.1Qbb frames; tc-egress holds paused priorities in `fq`; caveat: XON can't release packets early,
+   so keep PFC quanta short and refresh often; raise fq `limit`/`flow_limit`), **D29** `mira-dcb` shim with `dcb`
+   syntax, **D30** idle-sleep `mira-swd` (poll + need-wakeup, timer-driven) and amd64 VM 6 vCPU / 10 GiB.
+   Spec outline: SONiC-like BUFFER_POOL/BUFFER_PROFILE/BUFFER_PG/BUFFER_QUEUE/PFC_WD tables; DSCP-based PFC (untagged
+   links); XDP redirects ethertype 0x8808 to the XSK; quanta in sim bit-times; buffer-time-preserving scale profile
+   (generic 400G-class pool); watermarks; M3 (incast lossy vs lossless, headroom, HOL blocking), M4 (4-switch
+   deadlock ring + watchdog, pause storm); dev image `images/dev/` for clang/libbpf.
 2. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.
 3. P4 → P6 (P5 alongside) → prebuilt binaries → close-out diagrams → v1.0.
 
