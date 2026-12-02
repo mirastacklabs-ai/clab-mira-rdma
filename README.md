@@ -10,9 +10,10 @@ fabric on your laptop, break it, and learn to fix it, with no hardware and no ve
 
 ## Status
 
-P1 (MVP) is complete as v0.1.0-alpha.1: the `mira lab` engine and labs M0 (RDMA fundamentals) and M1
-(lossy RoCE), checked on arm64 and amd64 lab VMs (macOS Apple Silicon via Colima, and Linux). See
-[Getting started](docs/getting-started.md). Target: v1.0.
+P2 (switch v1) is complete as v0.2.0-alpha.1: a userspace AF_XDP switch (`mira-switch`) with DSCP→TC
+classification, strict priority + DWRR (ETS) scheduling and ECN marking, plus labs M0 (RDMA fundamentals), M1 (lossy
+RoCE) and M2 (traffic classes), checked on arm64 and amd64 lab VMs (macOS Apple Silicon via Colima, and Linux). PFC
+and DCQCN come next. See [Getting started](docs/getting-started.md). Target: v1.0.
 
 ## Quickstart (macOS)
 
