@@ -1,15 +1,9 @@
 # Handoff
 
-Last updated 2026-12-02 20:41. Start here when resuming. **P2 is built and gated but NOT merged yet**: PR #5
-(`p2-switch-v1`) is open; GitHub Actions had a partial outage, so CI never ran. P3 decisions D28–D30 are on branch
-`p3-lossless` (plan §14 only; the P3 spec is not written yet).
-
-**Resume in this order:**
-
-1. PR #5: check CI ran (`gh pr checks 5`; if no runs, close + reopen the PR). When green: rebase-merge, tag
-   `v0.2.0-alpha.1`, confirm the image workflow publishes `mira-host` and `mira-switch` (first real run of the
-   `mira-switch` CI path).
-2. Rebase `p3-lossless` onto `main`, write `docs/specs/p3-lossless.md` (scope below), then build P3.
+Last updated 2026-12-03 19:25. Start here when resuming. **P2 is complete**: merged to `main`, tagged
+`v0.2.0-alpha.1` (images `mira-host` and `mira-switch` published and signed). **Next is P3 (lossless)** on branch
+`p3-lossless`: decisions D28–D30 and the spec [specs/p3-lossless.md](specs/p3-lossless.md) are there; rebase it onto
+`main`, then build per the spec's milestones.
 
 ## Task list
 
@@ -17,8 +11,8 @@ Last updated 2026-12-02 20:41. Start here when resuming. **P2 is built and gated
 |---|---|---|---|
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
-| P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Built, local gate PASS both arches (2026-12-02); **PR #5 waiting on CI**, then merge + tag `v0.2.0-alpha.1` | `p2-switch-v1` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **Next**: D28–D30 decided; spec to write | `p3-lossless` |
+| P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **Next**: D28–D30 decided, spec written | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
@@ -71,7 +65,8 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 - Strict-priority tests need offered load ≥ 1.5× the port rate; the QEMU amd64 sender tops out near 100 Mb/s, so
   `swd-it` runs that check at SPEED/4. Start the starved flow first or its TCP handshake waits behind the strict queue.
 - The switch sends no ICMP Time Exceeded (TTL expiry is counted as `ttl_expired`).
-- CI publishes `mira-switch` via a local registry for the dev toolchain image (first real run is the P2 merge).
+- CI publishes `mira-switch` via a local registry for the dev toolchain image. The `BIN=build` stage must build
+  `swd-ebpf` from its own directory: cargo reads `.cargo/config.toml` from the cwd, not `--manifest-path`.
 
 ## Known limitations and gotchas
 
