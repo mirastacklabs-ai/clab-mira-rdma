@@ -1,6 +1,6 @@
 # P3 spec: lossless Ethernet (MMU, PFC, headroom, watchdog), M3–M4
 
-Status: approved 2026-12-03 (decisions D28–D30 in [plan §14](../plan.md#14-decisions-decided-2026-11-29)).
+Status: approved 2026-12-03 (decisions D28–D31 in [plan §14](../plan.md#14-decisions-decided-2026-11-29)).
 Exit criterion (plan §8): zero drops under incast with PFC; PFC deadlock reproducible and cleared by the watchdog;
 labs M3 and M4 pass `verify` on arm64 and amd64. Release: tag `v0.3.0-alpha.1`.
 
@@ -51,13 +51,14 @@ labs M3 and M4 pass `verify` on arm64 and amd64. Release: tag `v0.3.0-alpha.1`.
 - **Toolchain:** new `images/dev/bpf-c/` (clang, libbpf, bpftool pinned). `rp/` builds in it; `mira-host` gets the
   binaries.
 - **`mira-pfcd`:** loads (a) an XDP program on the host port that consumes PFC frames (updates a per-priority
-  `pause_until` map, counts indications, `XDP_DROP`s them) and passes everything else, and (b) a tc-egress program
-  that maps DSCP → priority (from `dcb app`) and, for PFC-enabled priorities with `pause_until > now`, sets
-  `skb->tstamp = pause_until` so an `fq` qdisc holds the packet (EDT). `fq` runs with large `limit`/`flow_limit` and a
-  horizon above the max pause, so nothing is dropped.
-- **Known limitation (documented in labs):** EDT timestamps can't be pulled back, so an early XON doesn't release
-  packets already held; they leave when their quanta expire. Keep switch quanta short and refreshed so over-pause stays
-  small.
+  `pause_until` map, counts indications, `XDP_DROP`s them) and passes everything else, and (b) a **BPF qdisc**
+  (`sch_bpf` struct_ops, D31) as the port's root qdisc: enqueue maps DSCP → priority (from `dcb app`) into
+  per-priority FIFOs; dequeue serves the FIFOs in priority order and **skips priorities that are PFC-enabled and
+  paused now**, arming the qdisc watchdog timer for the earliest `pause_until` so dequeue re-runs when a pause ends;
+  quanta 0 (XON) clears the pause and kicks the qdisc. Queue limits are large (nothing is dropped while paused; a
+  limit hit is counted, never silent). `requests` counts packets held.
+- **Why not EDT (D28 as first written):** `skb->tstamp` is fixed at enqueue, so a refreshed pause can't extend a hold
+  already queued; measured on arm64 a 1 s storm only throttled a flow instead of stopping it.
 - **`mira-dcb` shim (D29):** accepts and prints iproute2 `dcb` syntax: `dcb pfc set|show dev eth1 prio-pfc 3:on`,
   `dcb app add|del|show dev eth1 dscp-prio 26:3`, `dcb pfc show dev eth1` with `requests`/`indications` counters.
   Installed as `mira-dcb` (and `dcb` resolves to it inside `mira-host` only if the real one can't drive veth).
@@ -114,4 +115,4 @@ the switch port, restoration after the storm stops; (4) fix the routing (up/down
 
 Each README ends with **What's real vs modelled** (real: Linux RDMA stack, PFC frame format and semantics on the
 wire; modelled: buffer and headroom accounting and timing in a userspace data plane at scaled rates, host PFC via
-eBPF EDT, not NIC hardware).
+eBPF qdisc, not NIC hardware).
