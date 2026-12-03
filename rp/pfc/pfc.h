@@ -10,5 +10,10 @@
 
 /* cfg[0]: nanoseconds per pause quantum (512 bit times at the port's sim speed), times 1000. */
 #define MIRA_CFG_NSQ_MILLI 0
+/* cfg[1]: port speed in Mb/s (the qdisc paces dequeue at this rate while it is installed, D32). */
+#define MIRA_CFG_SPEED_MBPS 1
+/* cfg[2]: pacing burst in bytes (about 2 x MTU of 1500 plus wire overhead). */
+#define MIRA_CFG_BURST_BYTES 2
+#define MIRA_WIRE_OVERHEAD 20 /* preamble + SFD + inter-frame gap, added to every frame's length */
 
 #endif

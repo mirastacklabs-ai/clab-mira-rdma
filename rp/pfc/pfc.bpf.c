@@ -22,7 +22,7 @@
 
 struct {
 	__uint(type, BPF_MAP_TYPE_ARRAY);
-	__uint(max_entries, 1);
+	__uint(max_entries, 4);
 	__type(key, __u32);
 	__type(value, __u64);
 } cfg SEC(".maps");
@@ -139,6 +139,7 @@ int mira_pfc_tx(struct __sk_buff *skb)
 /* ---- BPF qdisc (struct_ops). Minimal kernel type definitions, relocated by name against the running kernel's BTF. */
 #pragma clang attribute push(__attribute__((preserve_access_index)), apply_to = record)
 struct sk_buff {
+	__u32 len;
 	__u32 priority;
 };
 struct qdisc_skb_head {
@@ -201,6 +202,7 @@ private(Q) struct bpf_list_head q6 __contains(skb_node, node);
 private(Q) struct bpf_list_head q7 __contains(skb_node, node);
 
 static __u32 qcount[MIRA_NPRIO]; /* packets queued per priority (the qdisc runs under the root lock) */
+static __u64 busy_until;         /* pacing: monotonic ns until which the (virtual) wire is busy */
 static __u32 rr;                 /* round-robin start, so a busy priority cannot starve the others */
 
 static int push(__u32 p, struct skb_node *n)
@@ -298,7 +300,21 @@ SEC("struct_ops/mira_dequeue")
 struct sk_buff *BPF_PROG(mira_dequeue, struct Qdisc *sch)
 {
 	__u64 now = bpf_ktime_get_ns(), until, wake = 0;
-	__u32 start = rr++;
+	__u32 start = rr++, k1 = MIRA_CFG_SPEED_MBPS, k2 = MIRA_CFG_BURST_BYTES;
+	__u64 *speed = bpf_map_lookup_elem(&cfg, &k1), *burst = bpf_map_lookup_elem(&cfg, &k2);
+	__u64 burst_ns = 0, total = 0;
+
+	/* Pace at the port speed like a NIC at line rate (D32): a released pause must not burst faster than the link. */
+	if (speed && *speed && burst) {
+		burst_ns = *burst * 8000 / *speed;
+		if (busy_until > now + burst_ns) {
+			for (__u32 i = 0; i < MIRA_NPRIO; i++)
+				total += qcount[i & (MIRA_NPRIO - 1)];
+			if (total)
+				bpf_qdisc_watchdog_schedule(sch, busy_until - burst_ns, 0);
+			return NULL;
+		}
+	}
 
 	for (__u32 i = 0; i < MIRA_NPRIO; i++) {
 		__u32 p = (start + i) & (MIRA_NPRIO - 1);
@@ -318,6 +334,11 @@ struct sk_buff *BPF_PROG(mira_dequeue, struct Qdisc *sch)
 		}
 		qcount[p]--;
 		sch->q.qlen--;
+		if (speed && *speed) {
+			if (busy_until < now)
+				busy_until = now;
+			busy_until += (__u64)(skb->len + MIRA_WIRE_OVERHEAD) * 8000 / *speed;
+		}
 		bpf_qdisc_bstats_update(sch, skb);
 		return skb;
 	}
@@ -334,6 +355,7 @@ SEC("struct_ops/mira_init")
 int BPF_PROG(mira_init, struct Qdisc *sch, struct nlattr *opt, struct netlink_ext_ack *extack)
 {
 	sch->limit = PRIO_LIMIT;
+	busy_until = 0;
 	return 0;
 }
 

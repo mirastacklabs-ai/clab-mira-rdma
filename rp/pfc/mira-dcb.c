@@ -88,8 +88,14 @@ static void pfc_show(const char *dev)
 		bpf_map_lookup_elem(req, &k, &r[k]);
 		bpf_map_lookup_elem(drp, &k, &dr[k]);
 	}
+	__u64 speed = 0;
+	{
+		int cf = open_map(dev, "cfg");
+		__u32 ks = MIRA_CFG_SPEED_MBPS;
+		bpf_map_lookup_elem(cf, &ks, &speed);
+	}
 	if (json) {
-		printf("{\"pfc\":{\"dev\":\"%s\",\"pfc-cap\":8,\"prio-pfc\":{", dev);
+		printf("{\"pfc\":{\"dev\":\"%s\",\"pfc-cap\":8,\"pacing-mbps\":%llu,\"prio-pfc\":{", dev, (unsigned long long)speed);
 		for (int k = 0; k < MIRA_NPRIO; k++)
 			printf("%s\"%d\":\"%s\"", k ? "," : "", k, e[k] ? "on" : "off");
 		printf("},\"requests\":{");
@@ -104,7 +110,7 @@ static void pfc_show(const char *dev)
 		printf("}}}\n");
 		return;
 	}
-	printf("pfc-cap 8 macsec-bypass off delay 0\nprio-pfc");
+	printf("pfc-cap 8 macsec-bypass off delay 0\npacing-rate %lluMbit\nprio-pfc", (unsigned long long)speed);
 	for (int k = 0; k < MIRA_NPRIO; k++)
 		printf(" %d:%s", k, e[k] ? "on" : "off");
 	printf("\nrequests");

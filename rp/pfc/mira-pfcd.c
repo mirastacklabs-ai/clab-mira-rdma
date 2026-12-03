@@ -2,6 +2,7 @@
 /*
  * mira-pfcd: load the host PFC datapath (pfc.bpf.c) on a port and exit; the programs stay attached.
  *   MIRA_RDMA_NETDEV  port (default eth1)      MIRA_PORT_SPEED  simulated port speed in Mb/s (default 1000)
+ *   MIRA_PACING_BURST  pacing bucket in bytes (default 3076, about 2 MTU on the wire)
  * Maps are pinned under /sys/fs/bpf/mira/<dev>/ for mira-dcb. Usage: mira-pfcd [attach|detach] [dev]
  */
 #include <errno.h>
@@ -101,24 +102,49 @@ int main(int argc, char **argv)
 
 	if (mira_qid(qid, sizeof(qid)))
 		return die("reading the netns id", errno);
-	skel = pfc__open();
-	if (!skel)
-		return die("opening the eBPF object", errno);
-	{
-		size_t sz = 0;
-		char *ops = bpf_map__initial_value(skel->maps.mira_pfc, &sz); /* local layout: id[16] is the first member */
-		if (!ops || sz < 16)
-			return die("reading the qdisc ops", EINVAL);
-		snprintf(ops, 16, "%s", qid);
+	/* The BPF qdisc (D31): register the struct_ops and pin its link so it outlives this process. It is NOT made the
+	 * root qdisc here: `mira-dcb pfc set` installs it while a priority is enabled and removes it when none is, so
+	 * a host that never uses PFC pays nothing on its datapath. A previous registration (restart in the same
+	 * container) is released asynchronously, and a failed attempt cannot be retried on the same loaded object, so
+	 * on EEXIST reopen and reload the whole object (up to ~20 s; slow emulated VMs need it). */
+	struct bpf_link *link = NULL;
+	for (int t = 0; t < 200 && !link; t++) {
+		skel = pfc__open();
+		if (!skel)
+			return die("opening the eBPF object", errno);
+		{
+			size_t sz = 0;
+			char *ops = bpf_map__initial_value(skel->maps.mira_pfc, &sz); /* local layout: id[16] is first */
+			if (!ops || sz < 16)
+				return die("reading the qdisc ops", EINVAL);
+			snprintf(ops, 16, "%s", qid);
+		}
+		if (pfc__load(skel))
+			return die("loading the eBPF programs", errno);
+		link = bpf_map__attach_struct_ops(skel->maps.mira_pfc);
+		if (link)
+			break;
+		if (errno != EEXIST)
+			return die("registering the BPF qdisc (kernel needs CONFIG_NET_SCH_BPF)", errno);
+		pfc__destroy(skel);
+		usleep(100000);
 	}
-	if (pfc__load(skel))
-		return die("loading the eBPF programs", errno);
+	if (!link)
+		return die("registering the BPF qdisc (old registration still present)", EEXIST);
+	snprintf(path, sizeof(path), "%s/qdisc_link", dir);
+	if ((err = bpf_link__pin(link, path)))
+		return die("pinning the qdisc link", err);
 
 	{
 		__u32 k = MIRA_CFG_NSQ_MILLI;
 		__u64 v = 512ULL * 1000000ULL / speed; /* ns per quantum x 1000 */
-		if (bpf_map_update_elem(bpf_map__fd(skel->maps.cfg), &k, &v, BPF_ANY))
-			return die("setting the quantum", errno);
+		__u32 ks = MIRA_CFG_SPEED_MBPS, kb = MIRA_CFG_BURST_BYTES;
+		const char *bs = getenv("MIRA_PACING_BURST"); /* bytes; default about 2 x a 1500-byte MTU on the wire */
+		__u64 vs = speed, vb = bs && *bs ? strtoull(bs, NULL, 10) : 2 * (1500 + MIRA_WIRE_OVERHEAD + 18);
+		int cfd = bpf_map__fd(skel->maps.cfg);
+		if (bpf_map_update_elem(cfd, &k, &v, BPF_ANY) || bpf_map_update_elem(cfd, &ks, &vs, BPF_ANY) ||
+		    bpf_map_update_elem(cfd, &kb, &vb, BPF_ANY))
+			return die("setting the port speed", errno);
 	}
 
 #define PIN(m) do { \
@@ -127,26 +153,6 @@ int main(int argc, char **argv)
 			return die("pinning " #m, err); \
 	} while (0)
 	PIN(cfg); PIN(pause_until); PIN(pfc_enable); PIN(dscp_prio); PIN(indications); PIN(requests); PIN(drops);
-
-	/* The BPF qdisc (D31): register the struct_ops and pin its link so it outlives this process. It is NOT made the
-	 * root qdisc here: `mira-dcb pfc set` installs it while a priority is enabled and removes it when none is, so
-	 * a host that never uses PFC pays nothing on its datapath. */
-	{
-		struct bpf_link *link = NULL;
-		/* A previous link (restart in the same container) is released asynchronously: retry briefly. */
-		for (int t = 0; t < 40 && !link; t++) {
-			link = bpf_map__attach_struct_ops(skel->maps.mira_pfc);
-			if (!link && errno == EEXIST)
-				usleep(50000);
-			else
-				break;
-		}
-		if (!link)
-			return die("registering the BPF qdisc (kernel needs CONFIG_NET_SCH_BPF)", errno);
-		snprintf(path, sizeof(path), "%s/qdisc_link", dir);
-		if ((err = bpf_link__pin(link, path)))
-			return die("pinning the qdisc link", err);
-	}
 
 	{
 		LIBBPF_OPTS(bpf_tc_hook, hook, .ifindex = ifindex, .attach_point = BPF_TC_EGRESS);
