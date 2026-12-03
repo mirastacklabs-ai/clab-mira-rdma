@@ -2,7 +2,7 @@
 
 Last updated 2026-12-03 19:25. Start here when resuming. **P2 is complete**: merged to `main`, tagged
 `v0.2.0-alpha.1` (images `mira-host` and `mira-switch` published and signed). **Next is P3 (lossless)** on branch
-`p3-lossless`: decisions D28–D30 and the spec [specs/p3-lossless.md](specs/p3-lossless.md) are there; rebase it onto
+`p3-lossless`: decisions D28–D30 and the spec `docs/specs/p3-lossless.md` are there; rebase it onto
 `main`, then build per the spec's milestones.
 
 ## Task list
