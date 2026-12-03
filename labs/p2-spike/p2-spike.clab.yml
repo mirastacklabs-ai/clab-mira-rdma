@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # P2 spike (not a learner lab): h1 - sw1 - h2, routed /24s; sw1 forwards with mira-swd (AF_XDP).
-# Lab name comes from P2S_NAME so benchmark runs get unique names.
+# Lab name comes from P2S_NAME so benchmark runs get unique names; P2S_SPEED is the sim port speed (Mb/s), P2S_MTU
+# the link MTU (max 3498 for native XDP on veth).
 name: ${P2S_NAME:-p2-spike}
 
 topology:
@@ -24,7 +25,7 @@ topology:
     sw1:
       kind: linux
       image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:dev}
-      env: {MIRA_SWD_ARGS: "${P2S_SWD_ARGS:-}", MIRA_PORT_MTU: "${P2S_MTU:-1500}"}
+      env: {MIRA_PORT_SPEED: "${P2S_SPEED:-1000}", MIRA_PORT_MTU: "${P2S_MTU:-1500}"}
       exec:
         - ip addr add 10.1.1.254/24 dev eth1
         - ip addr add 10.2.2.254/24 dev eth2

@@ -3,7 +3,7 @@
 # P2 spike benchmark: iperf3 TCP, 64 B UDP pps and ib_write_bw (rxe) from h1 to h2 through sw1 (mira-swd),
 # with the per-port shaper off and on. Prints one table row per measurement plus sw1 data-plane CPU and drops.
 #   bench.sh <docker-context> <tag> [secs]
-#   env: SHAPER_MBPS (default 1000), P2S_MTU (default 3500), TESTS (default "tcp udp rdma"), CLAB_IMAGE
+#   env: SHAPER_MBPS (default 1000), P2S_MTU (default 3400), TESTS (default "tcp udp rdma"), CLAB_IMAGE
 # Runs on the Mac host against a lab VM's Docker (e.g. colima-mira, colima-mira-amd64). bash 3.2 compatible.
 set -uo pipefail
 
@@ -11,7 +11,7 @@ CTX="${1:?usage: bench.sh <docker-context> <tag> [secs]}"
 TAG="${2:?usage: bench.sh <docker-context> <tag> [secs]}"
 SECS="${3:-10}"
 SHAPER_MBPS="${SHAPER_MBPS:-1000}"
-P2S_MTU="${P2S_MTU:-3500}"
+P2S_MTU="${P2S_MTU:-3400}"
 TESTS="${TESTS:-tcp udp rdma}"
 CLAB_IMAGE="${CLAB_IMAGE:-ghcr.io/srl-labs/clab:0.83.0}"
 LAB="p2s-$TAG"
@@ -24,7 +24,7 @@ clab() {
   local act=$1 flag=--reconfigure
   [[ "$act" == destroy ]] && flag=--cleanup
   dk run --rm --privileged --network host --pid host -e P2S_NAME="$LAB" -e P2S_MTU="$P2S_MTU" \
-    -e P2S_SWD_ARGS="--stats-secs 1" \
+    -e P2S_SPEED="$SPEED" \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$HERE":"$HERE" -w "$HERE" \
     "$CLAB_IMAGE" containerlab "$act" -t p2-spike.clab.yml "$flag"
 }
@@ -32,17 +32,23 @@ clab() {
 destroy() { clab destroy >/dev/null 2>&1 || true; }
 trap destroy EXIT
 
-# Restart mira-swd on sw1 with the given shaper rate (0 = off) and wait until h1 reaches h2.
-restart_swd() {
+# (Re)deploy the lab at the given port speed (0 = effectively unshaped, 1 Tb/s) and wait until h1 reaches h2 and
+# both rxe devices exist. swd reads the speed from MIRA_PORT_SPEED; it is supervised by the container's init, so
+# it is never restarted in place.
+redeploy() {
   local mbps=$1 i
-  dk exec "$SW" pkill -x mira-swd >/dev/null 2>&1
-  sleep 1
-  dk exec -d "$SW" sh -c "mira-swd run --stats-secs 1 --shaper-mbps $mbps >>/var/log/mira/swd.log 2>&1"
-  for ((i = 0; i < 30; i++)); do
-    dk exec "$H1" ping -c1 -W1 10.2.2.1 >/dev/null 2>&1 && return 0
+  SPEED=$mbps
+  [[ "$SPEED" == 0 ]] && SPEED=1000000
+  destroy
+  if ! clab deploy >"/tmp/$LAB.deploy" 2>&1; then
+    tail -20 "/tmp/$LAB.deploy"; rm -f "/tmp/$LAB.deploy"; return 1
+  fi
+  rm -f "/tmp/$LAB.deploy"
+  for ((i = 0; i < 90; i++)); do
+    [[ -n "$(own_dev "$H1")" && -n "$(own_dev "$H2")" ]] && dk exec "$H1" ping -c1 -W1 10.2.2.1 >/dev/null 2>&1 && return 0
     sleep 1
   done
-  echo "ERROR: h1 cannot reach h2 after swd restart" >&2
+  echo "ERROR: lab not ready (h1 cannot reach h2 / no rxe devices)" >&2
   return 1
 }
 
@@ -128,19 +134,10 @@ bench_rdma() {
 }
 
 echo "=== $TAG ($CTX): MTU $P2S_MTU, ${SECS}s per test ==="
-destroy
-if ! clab deploy >/tmp/p2s-deploy.$$ 2>&1; then
-  tail -20 /tmp/p2s-deploy.$$; rm -f /tmp/p2s-deploy.$$; exit 1
-fi
-rm -f /tmp/p2s-deploy.$$
-for ((i = 0; i < 60; i++)); do
-  [[ -n "$(own_dev "$H1")" && -n "$(own_dev "$H2")" ]] && break
-  sleep 1
-done
 printf '| %-6s | %-10s | %-5s | %-34s | %-18s | %8s |\n' arch config test result "sw1 CPU%" drops
 for mbps in 0 "$SHAPER_MBPS"; do
   cfg="shaper off"; [[ "$mbps" != 0 ]] && cfg="shaper ${mbps}M"
-  restart_swd "$mbps" || exit 1
+  redeploy "$mbps" || exit 1
   for t in $TESTS; do
     case "$t" in tcp) bench_tcp "$cfg" ;; udp) bench_udp "$cfg" ;; rdma) bench_rdma "$cfg" ;; esac
   done

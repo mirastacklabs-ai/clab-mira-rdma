@@ -9,6 +9,7 @@ mod cfg;
 mod control;
 mod ctl;
 mod dp;
+mod lossless;
 mod metrics;
 mod pkt;
 mod port;

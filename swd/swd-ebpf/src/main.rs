@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! swd XDP program (spec §3). Transit IPv4 (unicast, TTL > 1, no options, destination not a local address) is
 //! redirected to the AF_XDP socket of the ingress port; everything else (ARP, traffic to the switch itself,
-//! multicast, TTL expiry, non-IPv4) is passed to the kernel stack.
+//! multicast, TTL expiry, non-IPv4) is passed to the kernel stack. PFC frames (0x8808) always go to the XSK.
 
 #![no_std]
 #![no_main]
@@ -33,6 +33,14 @@ fn classify(ctx: &XdpContext) -> Result<u32, ()> {
     }
     let p = start as *const u8;
     let b = |o: usize| unsafe { *p.add(o) };
+    // PFC / MAC control (ethertype 0x8808, multicast dst 01:80:C2:00:00:01): consumed by userspace, never by the
+    // kernel stack. A port without a socket drops them.
+    if b(12) == 0x88 && b(13) == 0x08 {
+        let ifindex = ctx.ingress_ifindex() as u32;
+        return Ok(XSKS
+            .redirect(ifindex, xdp_action::XDP_DROP as u64)
+            .unwrap_or(xdp_action::XDP_DROP));
+    }
     // Ethernet: dst MAC must be unicast, ethertype IPv4.
     if b(0) & 1 != 0 || b(12) != 0x08 || b(13) != 0x00 {
         return Ok(xdp_action::XDP_PASS);

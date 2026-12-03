@@ -41,14 +41,16 @@ pub struct Control {
     applied_addrs: Mutex<HashSet<(String, String)>>,
     eff: Mutex<Arc<swd_config::EffectiveConfig>>,
     baseline: Mutex<Vec<Raw>>,
+    /// QoS counters at the last `clear counters` (PFC, headroom overflow, watchdog, MMU drops; watermarks excluded).
+    qbase: Mutex<Vec<Option<crate::shared::PortQosSnap>>>,
 }
 
-fn raw_all(shared: &Shared) -> (Vec<Raw>, Vec<[crate::shared::QSnap; 8]>) {
+fn raw_all(shared: &Shared) -> (Vec<Raw>, crate::shared::Snap) {
     let snap = shared.fresh_snapshot();
     let raws = shared
         .ports
         .iter()
-        .zip(&snap)
+        .zip(&snap.queues)
         .map(|(p, qs)| {
             let c = &p.ctr;
             let mut r = Raw {
@@ -100,6 +102,7 @@ impl Control {
             applied_addrs: Mutex::new(applied),
             eff: Mutex::new(eff),
             baseline: Mutex::new(vec![Raw::default(); n]),
+            qbase: Mutex::new(vec![None; n]),
         }
     }
 
@@ -154,7 +157,7 @@ impl Control {
                                     wred: sub(x.3, y.3),
                                 },
                                 ecn_marked: sub(x.4, y.4),
-                                depth_bytes: snap[i][q].depth_bytes,
+                                depth_bytes: snap.queues[i][q].depth_bytes,
                             }
                         })
                         .collect(),
@@ -177,11 +180,13 @@ impl Control {
         {
             return Err(format!("unknown port {w:?}"));
         }
-        let (raws, _) = raw_all(&self.shared);
+        let (raws, snap) = raw_all(&self.shared);
         let mut base = self.baseline.lock().expect("baseline lock");
+        let mut qbase = self.qbase.lock().expect("qbase lock");
         for (i, p) in self.shared.ports.iter().enumerate() {
             if want.as_ref().is_none_or(|w| w == &p.name) {
                 base[i] = raws[i].clone();
+                qbase[i] = snap.qos.ports.get(i).cloned();
             }
         }
         Ok(())
@@ -240,6 +245,144 @@ impl Control {
             })
             .collect();
         Fib { routes, neighbors }
+    }
+
+    /// True when the P3 MMU/PFC path is active (last published snapshot).
+    pub fn qos_enabled(&self) -> bool {
+        self.shared.snap.lock().expect("snap lock").qos.enabled
+    }
+
+    /// Shared-buffer, PFC and watchdog view (spec p3-lossless section 5).
+    pub fn qos_counters(&self) -> swd_config::control::QosCounters {
+        self.qos_with(true)
+    }
+
+    /// `since_clear`: subtract the `clear counters` baseline (Prometheus output uses raw values).
+    pub fn qos_with(&self, since_clear: bool) -> swd_config::control::QosCounters {
+        use swd_config::control::{
+            PfcwdCounters, PgCounters, PoolCounters, PortQos, PrioCounters, QosCounters,
+            QueueQosCounters, WdState,
+        };
+        let snap = self.shared.fresh_snapshot();
+        let ports = self
+            .shared
+            .ports
+            .iter()
+            .zip(&snap.qos.ports)
+            .map(|(m, p)| PortQos {
+                port: m.name.clone(),
+                pgs: p
+                    .pgs
+                    .iter()
+                    .enumerate()
+                    .map(|(g, s)| PgCounters {
+                        pg: g as u8,
+                        reserved_bytes: s.reserved,
+                        shared_bytes: s.shared,
+                        headroom_bytes: s.headroom,
+                        watermark_bytes: s.watermark,
+                        headroom_watermark_bytes: s.headroom_watermark,
+                        peak_bytes: s.peak,
+                        headroom_peak_bytes: s.headroom_peak,
+                        xoff: s.xoff,
+                        headroom_overflow: s.headroom_overflow,
+                    })
+                    .collect(),
+                queues: p
+                    .queues
+                    .iter()
+                    .enumerate()
+                    .map(|(q, s)| QueueQosCounters {
+                        queue: q as u8,
+                        reserved_bytes: s.reserved,
+                        shared_bytes: s.shared,
+                        watermark_bytes: s.watermark,
+                        peak_bytes: s.peak,
+                        pfc_paused: s.paused,
+                        drops_threshold: s.drops_threshold,
+                        drops_cap: s.drops_cap,
+                    })
+                    .collect(),
+                priorities: p
+                    .prios
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| PrioCounters {
+                        priority: i as u8,
+                        pfc_tx_xoff: s.tx_xoff,
+                        pfc_tx_xon: s.tx_xon,
+                        pfc_rx: s.rx,
+                        pause_duration_us: s.pause_duration_us,
+                    })
+                    .collect(),
+                pfcwd: p
+                    .wd
+                    .iter()
+                    .map(|w| PfcwdCounters {
+                        queue: w.queue,
+                        state: if w.stormed {
+                            WdState::Stormed
+                        } else {
+                            WdState::Operational
+                        },
+                        storms: w.storms,
+                        restorations: w.restorations,
+                        drop_pkts: w.drop_pkts,
+                        drop_bytes: w.drop_bytes,
+                    })
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        let ports = {
+            let qb = self.qbase.lock().expect("qbase lock");
+            let mut ports = ports;
+            let qb: Vec<Option<crate::shared::PortQosSnap>> = if since_clear {
+                qb.clone()
+            } else {
+                vec![None; ports.len()]
+            };
+            for (p, b) in ports.iter_mut().zip(qb.iter()) {
+                let Some(b) = b else { continue };
+                for (g, bg) in p.pgs.iter_mut().zip(&b.pgs) {
+                    g.headroom_overflow = g.headroom_overflow.saturating_sub(bg.headroom_overflow);
+                }
+                for (q, bq) in p.queues.iter_mut().zip(&b.queues) {
+                    q.drops_threshold = q.drops_threshold.saturating_sub(bq.drops_threshold);
+                    q.drops_cap = q.drops_cap.saturating_sub(bq.drops_cap);
+                }
+                for (r, br) in p.priorities.iter_mut().zip(&b.prios) {
+                    r.pfc_tx_xoff = r.pfc_tx_xoff.saturating_sub(br.tx_xoff);
+                    r.pfc_tx_xon = r.pfc_tx_xon.saturating_sub(br.tx_xon);
+                    r.pfc_rx = r.pfc_rx.saturating_sub(br.rx);
+                    r.pause_duration_us = r.pause_duration_us.saturating_sub(br.pause_duration_us);
+                }
+                for w in &mut p.pfcwd {
+                    if let Some(bw) = b.wd.iter().find(|x| x.queue == w.queue) {
+                        w.storms = w.storms.saturating_sub(bw.storms);
+                        w.restorations = w.restorations.saturating_sub(bw.restorations);
+                        w.drop_pkts = w.drop_pkts.saturating_sub(bw.drop_pkts);
+                        w.drop_bytes = w.drop_bytes.saturating_sub(bw.drop_bytes);
+                    }
+                }
+            }
+            ports
+        };
+        let pools = snap
+            .qos
+            .pools
+            .iter()
+            .zip([swd_config::PoolKind::Ingress, swd_config::PoolKind::Egress])
+            .filter(|(p, _)| !p.name.is_empty())
+            .map(|(p, kind)| PoolCounters {
+                name: p.name.clone(),
+                kind,
+                size_bytes: p.size,
+                used_bytes: p.used,
+                watermark_bytes: p.watermark,
+                peak_bytes: p.peak,
+            })
+            .collect();
+        QosCounters { ports, pools }
     }
 
     pub fn state(&self) -> State {
@@ -320,8 +463,20 @@ impl Control {
             Request::GetState => Response::State {
                 state: self.state(),
             },
-            Request::GetQosCounters | Request::ClearWatermarks { .. } => {
-                err("not implemented yet (P3 milestone 2)".into())
+            Request::GetQosCounters => Response::QosCounters {
+                qos: self.qos_counters(),
+            },
+            Request::ClearWatermarks { port } => {
+                if let Some(p) = &port {
+                    let known = swd_config::naming::normalize_port(p)
+                        .is_some_and(|n| self.shared.ports.iter().any(|q| q.name == n));
+                    if !known {
+                        return err(format!("unknown port {p:?}"));
+                    }
+                }
+                // The MMU keeps one peak per object; clearing is switch-wide.
+                self.shared.clear_watermarks();
+                Response::Cleared
             }
         }
     }

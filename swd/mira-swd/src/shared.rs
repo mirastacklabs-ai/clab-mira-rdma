@@ -61,6 +61,80 @@ pub struct QSnap {
 
 pub type PortSnap = [QSnap; 8];
 
+#[derive(Clone, Copy, Default, Debug)]
+pub struct PgSnap {
+    pub reserved: u64,
+    pub shared: u64,
+    pub headroom: u64,
+    pub watermark: u64,
+    pub headroom_watermark: u64,
+    pub peak: u64,
+    pub headroom_peak: u64,
+    pub xoff: bool,
+    pub headroom_overflow: u64,
+}
+
+#[derive(Clone, Copy, Default, Debug)]
+pub struct QQSnap {
+    pub reserved: u64,
+    pub shared: u64,
+    pub watermark: u64,
+    pub peak: u64,
+    pub paused: bool,
+    pub drops_threshold: u64,
+    pub drops_cap: u64,
+}
+
+#[derive(Clone, Copy, Default, Debug)]
+pub struct PrioSnap {
+    pub tx_xoff: u64,
+    pub tx_xon: u64,
+    pub rx: u64,
+    pub pause_duration_us: u64,
+}
+
+#[derive(Clone, Copy, Default, Debug)]
+pub struct WdSnap {
+    pub queue: u8,
+    pub stormed: bool,
+    pub storms: u64,
+    pub restorations: u64,
+    pub drop_pkts: u64,
+    pub drop_bytes: u64,
+}
+
+#[derive(Clone, Default, Debug)]
+pub struct PoolSnap {
+    pub name: String,
+    pub size: u64,
+    pub used: u64,
+    pub watermark: u64,
+    pub peak: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct PortQosSnap {
+    pub pgs: [PgSnap; 8],
+    pub queues: [QQSnap; 8],
+    pub prios: [PrioSnap; 8],
+    pub wd: Vec<WdSnap>,
+}
+
+#[derive(Clone, Default, Debug)]
+pub struct QosSnap {
+    pub enabled: bool,
+    pub ports: Vec<PortQosSnap>,
+    /// `[ingress lossless, egress lossy]`.
+    pub pools: [PoolSnap; 2],
+}
+
+/// Everything the data plane publishes on request.
+#[derive(Clone, Default, Debug)]
+pub struct Snap {
+    pub queues: Vec<PortSnap>,
+    pub qos: QosSnap,
+}
+
 pub struct Shared {
     pub started: Instant,
     pub fib: SharedFib,
@@ -71,7 +145,10 @@ pub struct Shared {
     pub cfg_applied: AtomicU64,
     pub snap_req: AtomicU64,
     pub snap_done: AtomicU64,
-    pub snap: Mutex<Vec<PortSnap>>,
+    pub snap: Mutex<Snap>,
+    /// `clear watermarks` request/ack counters.
+    pub clear_wm_req: AtomicU64,
+    pub clear_wm_done: AtomicU64,
     /// Loop iteration counters of the data plane (busy, idle).
     pub loops_busy: AtomicU64,
     pub loops_idle: AtomicU64,
@@ -89,20 +166,34 @@ impl Shared {
             cfg_applied: AtomicU64::new(0),
             snap_req: AtomicU64::new(0),
             snap_done: AtomicU64::new(0),
-            snap: Mutex::new(vec![[QSnap::default(); 8]; n]),
+            snap: Mutex::new(Snap {
+                queues: vec![[QSnap::default(); 8]; n],
+                qos: QosSnap::default(),
+            }),
+            clear_wm_req: AtomicU64::new(0),
+            clear_wm_done: AtomicU64::new(0),
             loops_busy: AtomicU64::new(0),
             loops_idle: AtomicU64::new(0),
         }
     }
 
     /// Ask the data plane for a fresh queue snapshot and wait (briefly) for it.
-    pub fn fresh_snapshot(&self) -> Vec<PortSnap> {
+    pub fn fresh_snapshot(&self) -> Snap {
         let r = self.snap_req.fetch_add(1, Relaxed) + 1;
         let t0 = Instant::now();
         while self.snap_done.load(Relaxed) < r && t0.elapsed() < Duration::from_millis(500) {
             std::thread::sleep(Duration::from_micros(200));
         }
         self.snap.lock().expect("snap lock").clone()
+    }
+
+    /// Reset the MMU watermarks (persistent maxima are kept) and wait for the data plane to do it.
+    pub fn clear_watermarks(&self) {
+        let r = self.clear_wm_req.fetch_add(1, Relaxed) + 1;
+        let t0 = Instant::now();
+        while self.clear_wm_done.load(Relaxed) < r && t0.elapsed() < Duration::from_millis(500) {
+            std::thread::sleep(Duration::from_micros(200));
+        }
     }
 
     /// Hand a validated config to the data plane and wait until it has switched.

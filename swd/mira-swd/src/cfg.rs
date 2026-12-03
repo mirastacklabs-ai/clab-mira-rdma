@@ -36,7 +36,8 @@ pub fn default_db(aliases: &[String], speed_mbps: u64, mtu: u32) -> Result<Confi
 }
 
 /// QoS port config derived from the effective config of one port.
-pub fn qos_port(p: &swd_config::PortConfig) -> QosPort {
+/// With `buffer_mode` (P3 MMU) the static per-queue `max_bytes` tail drop is off: the MMU thresholds and caps decide.
+pub fn qos_port(p: &swd_config::PortConfig, buffer_mode: bool) -> QosPort {
     let mut c = QosPort {
         speed_mbps: p.speed_mbps,
         mtu: p.mtu,
@@ -45,7 +46,7 @@ pub fn qos_port(p: &swd_config::PortConfig) -> QosPort {
     };
     for q in &p.queues {
         c.queues[usize::from(q.queue)] = QosQueue {
-            max_bytes: q.max_bytes,
+            max_bytes: if buffer_mode { u64::MAX } else { q.max_bytes },
             sched: match q.kind {
                 SchedType::Strict => SchedKind::Strict,
                 SchedType::Dwrr => SchedKind::Dwrr(q.weight),

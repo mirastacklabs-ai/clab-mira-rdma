@@ -9,21 +9,21 @@ topology:
   nodes:
     h1:
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
-      env: {MIRA_RDMA: none}
+      env: {MIRA_RDMA: none, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}"}
       exec:
         - ip addr add 10.1.1.1/24 dev eth1
         - ip link set eth1 mtu 1500 up
         - ip route replace 10.0.0.0/8 via 10.1.1.254
     h2:
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
-      env: {MIRA_RDMA: none}
+      env: {MIRA_RDMA: none, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}"}
       exec:
         - ip addr add 10.2.2.1/24 dev eth1
         - ip link set eth1 mtu 1500 up
         - ip route replace 10.0.0.0/8 via 10.2.2.254
     h3:
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
-      env: {MIRA_RDMA: none}
+      env: {MIRA_RDMA: none, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}"}
       exec:
         - ip addr add 10.3.3.1/24 dev eth1
         - ip link set eth1 mtu 1500 up

@@ -125,6 +125,8 @@ pub struct EgressPort<D> {
     sched: Scheduler,
     shaper: Shaper,
     ring_slots: usize,
+    /// Bit `q` set: queue `q` is held by a PFC pause and skipped by the scheduler.
+    paused: u8,
 }
 
 impl<D: Descriptor> EgressPort<D> {
@@ -141,6 +143,7 @@ impl<D: Descriptor> EgressPort<D> {
             sched: Scheduler::new(kinds, cfg.mtu),
             shaper: Shaper::new(cfg.speed_mbps, cfg.burst_bytes),
             ring_slots: slots,
+            paused: 0,
             cfg,
         }
     }
@@ -200,8 +203,12 @@ impl<D: Descriptor> EgressPort<D> {
     pub fn dequeue(&mut self, now_ns: u64) -> Option<(usize, D)> {
         let mut heads = [0u32; NUM_QUEUES];
         let mut any = false;
-        for (h, q) in heads.iter_mut().zip(&self.queues) {
-            *h = q.ring.front().map_or(0, |d| d.frame_len().max(1));
+        for (i, (h, q)) in heads.iter_mut().zip(&self.queues).enumerate() {
+            *h = if self.paused >> i & 1 == 1 {
+                0
+            } else {
+                q.ring.front().map_or(0, |d| d.frame_len().max(1))
+            };
             any |= *h > 0;
         }
         if !any || !self.shaper.eligible(now_ns) {
@@ -218,9 +225,31 @@ impl<D: Descriptor> EgressPort<D> {
         Some((q, d))
     }
 
-    /// Earliest time a frame can be dequeued, or `None` if every queue is empty.
+    /// Sets the PFC-paused queue mask (bit `q` = queue `q`). Paused queues keep their frames but are never
+    /// selected by the scheduler.
+    pub fn set_paused_mask(&mut self, mask: u8) {
+        self.paused = mask;
+    }
+
+    /// True if some queue that is not paused holds a frame.
+    pub fn has_unpaused(&self) -> bool {
+        self.queues
+            .iter()
+            .enumerate()
+            .any(|(i, q)| self.paused >> i & 1 == 0 && !q.ring.is_empty())
+    }
+
+    /// Removes the oldest frame of queue `q` without scheduling or counting it as transmitted (watchdog drop).
+    pub fn pop_queue(&mut self, q: usize) -> Option<D> {
+        let queue = &mut self.queues[q];
+        let d = queue.ring.pop_front()?;
+        queue.bytes -= u64::from(d.frame_len());
+        Some(d)
+    }
+
+    /// Earliest time a frame can be dequeued, or `None` if no unpaused queue holds a frame.
     pub fn next_eligible(&mut self, now_ns: u64) -> Option<u64> {
-        if self.is_empty() {
+        if !self.has_unpaused() {
             return None;
         }
         Some(self.shaper.next_eligible(now_ns))
@@ -428,6 +457,33 @@ mod tests {
             p.enqueue(0, pkt(64), &mut rng),
             Enqueue::Dropped(DropReason::RingFull, _)
         ));
+    }
+
+    #[test]
+    fn paused_queue_is_skipped_and_can_be_drained() {
+        let mut cfg = PortConfig::default();
+        cfg.speed_mbps = 1_000_000;
+        let mut p = EgressPort::new(cfg);
+        let mut rng = XorShift64Star::new(5);
+        for _ in 0..3 {
+            let _ = p.enqueue(3, pkt(1000), &mut rng);
+            let _ = p.enqueue(0, pkt(500), &mut rng);
+        }
+        p.set_paused_mask(1 << 3);
+        let mut t = 1_000_000;
+        let mut got = vec![];
+        while let Some((q, _)) = p.dequeue(t) {
+            got.push(q);
+            t += 1_000_000;
+        }
+        assert_eq!(got, vec![0, 0, 0], "only the unpaused queue is served");
+        assert!(!p.has_unpaused() && !p.is_empty());
+        assert_eq!(p.next_eligible(t), None, "nothing eligible while paused");
+        p.set_paused_mask(0);
+        assert!(p.has_unpaused());
+        assert!(p.pop_queue(3).is_some());
+        assert_eq!(p.queue_bytes(3), 2000);
+        assert!(p.dequeue(t + 1_000_000).is_some());
     }
 
     #[test]

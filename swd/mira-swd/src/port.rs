@@ -142,15 +142,50 @@ impl Port {
         self.frame_mut(addr, 1).as_mut_ptr()
     }
 
+    /// True if a control frame can be sent right now (a free TX frame and a TX ring slot).
+    pub fn can_send_raw(&mut self) -> bool {
+        !self.free_tx.is_empty() && self.xsk.tx.free(1) >= 1
+    }
+
+    /// Send a locally generated frame (PFC) straight to the TX ring, ahead of the data queues. Uses any free TX
+    /// frame, ignoring the strict-queue reserve. Returns false if there is no room.
+    pub fn send_raw(&mut self, bytes: &[u8]) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        if bytes.len() > FRAME as usize || !self.can_send_raw() {
+            return false;
+        }
+        let Some(addr) = self.free_tx.pop() else {
+            return false;
+        };
+        self.frame_mut(addr, bytes.len() as u32)
+            .copy_from_slice(bytes);
+        let d = XdpDesc {
+            addr,
+            len: bytes.len() as u32,
+            options: 0,
+        };
+        let sent = self.xsk.tx.push(&[d]);
+        debug_assert_eq!(sent, 1);
+        self.xsk.kick_tx();
+        self.ctr.tx_packets.fetch_add(1, Relaxed);
+        self.ctr.tx_bytes.fetch_add(bytes.len() as u64, Relaxed);
+        true
+    }
+
     /// Dequeue from the egress queues (shaper + scheduler) into the TX ring; returns the work done.
-    pub fn release(&mut self, eg: &mut EgressPort<Frame>, now_ns: u64) -> u32 {
+    pub fn release(
+        &mut self,
+        eg: &mut EgressPort<Frame>,
+        now_ns: u64,
+        mut on_deq: impl FnMut(&Frame),
+    ) -> u32 {
         use std::sync::atomic::Ordering::Relaxed;
         // Copy-mode TX sends at most one budget (32 frames) per syscall: keep kicking while descriptors are pending.
         let backlog = self.xsk.tx.pending();
         if backlog > 0 {
             self.xsk.kick_tx(); // copy mode sends one budget per syscall, so a backlog always needs a kick
         }
-        if eg.is_empty() {
+        if !eg.has_unpaused() {
             return backlog.min(1);
         }
         let cap = self.xsk.tx.free(64) as usize;
@@ -161,6 +196,7 @@ impl Port {
             let Some((_, f)) = eg.dequeue(now_ns) else {
                 break;
             };
+            on_deq(&f);
             batch[k] = XdpDesc {
                 addr: f.addr,
                 len: f.len,

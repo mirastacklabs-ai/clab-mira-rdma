@@ -177,6 +177,87 @@ tail_drops=$(qf 0 .drops.tail); depth_ok=$(qf 0 .tx_bytes)
 check "tail drops counted when max_bytes is small and traffic is non-ECT" \
   "$(rc "${tail_drops:-0}" -gt 0 -a "${depth_ok:-0}" -gt 0)" "drops.tail=$tail_drops tx_bytes=$depth_ok"
 
+# =====================================================================================================================
+# P3: lossless (shared-buffer MMU, PFC, watchdog). Hosts run the eBPF PFC agent (mira-pfcd) + the mira-dcb shim.
+# Egress Ethernet8 is slowed to SPEED/4 so that two senders overload it (the QEMU amd64 hosts push ~100 Mb/s each).
+# Headroom is sized for this userspace data plane: the host qdisc is not paced, so an XON releases the held backlog
+# as a burst (bounded by the veth ring); measured peak headroom use is about 150 KB at 1 Gb/s on arm64.
+# =====================================================================================================================
+S3=$((SPEED / 4))
+XOFF=$((150 * SPEED)) TH=$((20 * SPEED)) XON=$((5 * SPEED)) XOFFSET=$((3 * SPEED))
+# On the slow QEMU amd64 VM the burst released by an XON is not smaller (it is bounded by the veth ring, about
+# 256 frames, not by the rate): measured peaks 160-400 KB at 200 Mb/s, so give it 1 MB.
+((SPEED < 500)) && XOFF=1000000
+
+for h in h1 h2 h3; do hx "$h" sh -c 'mira-pfcd attach eth1' >/dev/null 2>&1; done
+
+host_pfc() { # host_pfc on|off
+  for h in h1 h2 h3; do
+    hx "$h" sh -c "mira-dcb pfc set dev eth1 prio-pfc 3:$1; mira-dcb app add dev eth1 dscp-prio 26:3" >/dev/null 2>&1
+  done
+}
+
+slow_egress() {
+  sw sh -c "jq '.PORT.Ethernet8.speed=\"$S3\"' /run/mira/config_db.default.json >/tmp/slow3.json && mira-cli config reload /tmp/slow3.json" >/dev/null
+}
+
+switch_pfc() { # switch_pfc <xoff bytes>: lossless priority 3 on every port with a given headroom
+  slow_egress
+  for p in Ethernet0 Ethernet4 Ethernet8; do cli config interface pfc priority "$p" 3 on; done
+  cli config buffer profile add pg_lossless --pool ingress_lossless_pool --size 0 --static-th "$TH" --xoff "$1" \
+    --xon "$XON" --xon-offset "$XOFFSET"
+  cli config buffer pg 'Ethernet0,Ethernet4,Ethernet8|3' --profile pg_lossless
+}
+
+pgsum() { sw sh -c "mira-cli show priority-group watermark --json | jq '[.ports[].priority_groups[] | select(.pg==3) | .headroom_overflow] | add'"; }
+pfcsum() { sw sh -c "mira-cli show pfc counters --json | jq '[.ports[].priorities[3].$1] | add'"; }
+wdsum() { sw sh -c "mira-cli show pfcwd stats --json | jq '[.ports[].pfcwd[] | .$1] | add'"; }
+
+incast() { # 2:1 incast of DSCP 26 (priority 3) to h3
+  servers 5201 5202
+  udp h1 5201 104 "$RATE" &
+  udp h2 5202 104 "$RATE" &
+  wait
+}
+
+# (a) incast with PFC: lossless
+reset; host_pfc on; switch_pfc "$XOFF"; cli clear counters
+incast
+ov=$(pgsum); xo=$(pfcsum pfc_tx_xoff); d3=$(qf 3 '.drops.tail + .drops.wred'); t3=$(qf 3 .tx_packets)
+check "PFC: 2:1 incast at priority 3 with PFC is lossless (headroom_overflow 0, queue 3 drops 0, XOFF sent)" \
+  "$(rc "${ov:-1}" -eq 0 -a "${d3:-1}" -eq 0 -a "${xo:-0}" -gt 0 -a "${t3:-0}" -gt 0)" \
+  "headroom_overflow=$ov queue3_drops=$d3 pfc_tx_xoff=$xo q3_tx_pkts=$t3 port=${S3}Mb/s xoff=${XOFF}B"
+
+# (b) the same incast without PFC: drops
+reset; host_pfc off; cli clear counters
+slow_egress
+incast
+d3=$(qf 3 '.drops.tail + .drops.wred')
+check "PFC: the same incast without PFC drops on queue 3" "$(rc "${d3:-0}" -gt 0)" "queue3_drops=$d3"
+
+# (c) headroom too small: headroom_overflow
+reset; host_pfc on; switch_pfc 3000; cli clear counters
+incast
+ov=$(pgsum)
+check "PFC: tiny xoff (3000 B headroom) gives headroom_overflow > 0" "$(rc "${ov:-0}" -gt 0)" "headroom_overflow=$ov"
+
+# (d) watchdog: a host storm on the egress port, then restoration
+reset; host_pfc on; switch_pfc "$XOFF"
+cli config pfcwd start --action drop --detection-time 100 --restoration-time 100
+cli clear counters
+servers 5201
+hx h3 sh -c 'mira-dcb pfc storm dev eth1 prio 3 --duration 3' >/dev/null 2>&1 &
+sleep 1
+udp h1 5201 104 "$RATE" &
+sleep 4
+storms=$(wdsum storms); rx=$(pfcsum pfc_rx)
+check "PFC watchdog: a pause storm on the egress port trips the watchdog" "$(rc "${storms:-0}" -gt 0 -a "${rx:-0}" -gt 0)" \
+  "storms=$storms pfc_rx=$rx"
+sleep 2 # storm over (3 s) + restoration time
+restored=$(wdsum restorations)
+check "PFC watchdog: restored after the storm ends" "$(rc "${restored:-0}" -gt 0)" "restorations=$restored"
+wait
+
 echo
 if ((FAILS == 0)); then echo "swd-it ($ARCH): PASS"; else echo "swd-it ($ARCH): FAIL ($FAILS failed checks)"; fi
 destroy
