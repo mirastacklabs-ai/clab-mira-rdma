@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-04 03:26. Start here when resuming. **P2 is complete**: merged to `main`, tagged
+Last updated 2026-12-04 04:56. Start here when resuming. **P2 is complete**: merged to `main`, tagged
 `v0.2.0-alpha.1` (images `mira-host` and `mira-switch` published and signed). **P3 (lossless) is in progress** on branch
 `p3-lossless` (rebased onto `main`; spec [specs/p3-lossless.md](specs/p3-lossless.md)).
 
@@ -11,7 +11,7 @@ Last updated 2026-12-04 03:26. Start here when resuming. **P2 is complete**: mer
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (see "P3 resume notes") | `p3-lossless` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress**: logic, host agent, config/CLI, switch integration done; next pacing check, calibration, labs (see "P3 resume notes") | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
@@ -61,29 +61,39 @@ Spec: `docs/specs/p3-lossless.md`; decisions D28–D32 in plan §14 (D31: host P
 qdisc because EDT leaked under sustained pause; D32: that qdisc also paces at `MIRA_PORT_SPEED` while PFC is on, and
 the 400G profile's response time is calibrated from measurement).
 
-Done and pushed on `p3-lossless`: `swd-qos` MMU/PFC/watchdog/scale (39 tests); host agent `rp/pfc` (`mira-pfcd`,
-`mira-dcb`, `sch_bpf` qdisc; holds through 1 s / 10 s storms with 0 host drops on both arches); self-contained
-`mira-host` build (`BIN=build|prebuilt`, repo-root context; `make rp-build` / `rp-dist-colima`); `swd-config` tables +
-QoS counters + `mira-cli` pfc/buffer/watermark/pfcwd commands; idle-sleep `mira-swd` (D30) + amd64 VM 6 vCPU / 10 GiB;
-drafts of labs M3, M4 and golden g1, g4 (not yet run).
+**Done and pushed on `p3-lossless`:**
 
-In flight at the time of writing (check `git log` / `git status` for what landed):
+- `swd-qos` MMU/PFC/watchdog/scale (pure, property tests).
+- Host agent `rp/pfc` (`mira-pfcd`, `mira-dcb`, `sch_bpf` qdisc): holds through 1 s / 10 s refreshed storms with 0 host
+  drops on both arches; installed only while a priority is enabled. Self-contained `mira-host` build.
+- `swd-config` tables + QoS counters + `mira-cli` pfc/buffer/watermark/pfcwd commands.
+- Idle-sleep `mira-swd` (D30); amd64 VM 6 vCPU / 10 GiB.
+- **Switch integration** (`swd/mira-swd/src/lossless.rs` + dp/control/metrics): XDP redirects 0x8808; MMU with tickets
+  (gated on `buffer_configured`, P2 path unchanged otherwise); PFC TX on the ingress port, RX pauses egress queues;
+  watchdog drop/forward; timers in the D30 sleep; `GetQosCounters`/`ClearWatermarks`; metrics. `swd-it` P3 checks
+  (lossless incast with PFC, drops without, headroom overflow, watchdog storm/restore): 3/3 amd64, 1/1 arm64.
+- Drafts of labs M3, M4 and golden g1, g4 (**not yet run**).
 
-1. Switch integration (milestone 2) in `swd/mira-swd` + `swd/swd-ebpf`: XDP redirects 0x8808; MMU admission with
-   tickets; PFC TX on the ingress port, RX pauses egress queues; watchdog; timers in the D30 sleep hook;
-   `GetQosCounters`/`ClearWatermarks`; metrics; `labs/p2-spike/bench.sh` fix; component tests. Interim result on
-   arm64: lossless 2:1 incast works (0 of 256k lost per flow). Open items: calibrate response time after D32 pacing
-   (measured need ~150 KB headroom at 1 Gb/s unpaced); root-cause shaped rxe 22–24 MiB/s vs P2's 114 MiB/s; make
-   lossy MMU drops visible in `show queue counters --json`; confirm JSON paths the M3/M4 drafts use (listed in the
-   drafts' checks).
-2. D32 pacing in `rp/pfc/pfc.bpf.c` (token bucket at `MIRA_PORT_SPEED` in dequeue).
+**Next, in order:**
 
-Then: prototype M3, M4, g1, g4 on both VMs (3 passes each on amd64), add them to `smoke-all`, run the full gate, PR,
-CI, merge, tag `v0.3.0-alpha.1`, update this handoff, start P4.
+1. **Verify D32 pacing** (commit `769f220`, compiles, unmeasured): host with prio 3 on, iperf3 UDP 3 Gb/s DSCP 26 →
+   capped at ~port speed (±3%); storm/XON behaviour and 0 host drops still hold; both arches.
+2. **Calibrate headroom:** with paced hosts, measure peak headroom use (unpaced it was ~150 KB at 1 Gb/s, 160–400 KB at
+   200 Mb/s), set `response_time_ns` in `swd-qos/src/scale.rs` and the `swd-config/src/qos.rs` mirror, so the derived
+   default gives 0 overflow in 2:1 and 3:1 incast; remove the explicit large `xoff` from `swd-it` if no longer needed.
+3. **Prototype M3, M4, g1, g4** on both VMs (3 passes on amd64). Known draft fixes: `show priority-group watermark
+   --json` is `.ports[].priority_groups[].headroom_overflow` (drafts use `.priority_groups[]`); ring-deadlock routing
+   (`ip route replace`, /24 over /16) and single-switch watchdog breaking the ring are untested; iperf3 `-S` also
+   marks its TCP control connection (it can stall in the paused priority).
+4. Add M3/M4 to `verify` (automatic) and g1/g4 to the gate if they fit the time budget; record golden reference
+   results in `validation/golden/reference/`; README/docs status lines.
+5. Full `caffeinate -i make smoke-all`, review (qa-reviewer on `rp/` and `lossless.rs`), PR, CI, merge, tag
+   `v0.3.0-alpha.1`, update this handoff, start P4.
 
-Gotchas: `mira-host-init` skips `mira-pfcd attach` on `MIRA_RDMA=none` nodes; `sch_bpf` qdisc ids are global (named
-per netns inode); host XDP is `xdp.frags` (lab MTU 9500); clab `destroy --name` is a no-op (rewrite the topology
-name); never `make -n smoke-all`.
+**Gotchas:** `mira-host-init` skips `mira-pfcd attach` on `MIRA_RDMA=none` nodes (tests attach it explicitly);
+`sch_bpf` qdisc ids are global (named per netns inode); host XDP is `xdp.frags` (lab MTU 9500); default PFC quanta
+0xFFFF ≈ 33 ms at 1 Gb/s; the 256 KiB default lossy queue tail-drops rxe bursts when shaped (4 MB restores 114.8
+MiB/s — expected lossy behaviour); clab `destroy --name` is a no-op; never `make -n smoke-all`.
 
 ## P2 notes and gotchas
 
