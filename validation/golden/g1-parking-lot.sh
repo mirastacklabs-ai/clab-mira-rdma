@@ -37,7 +37,13 @@ clab() {
     -v /var/run/docker.sock:/var/run/docker.sock -v "$HERE":"$HERE" -w "$HERE" \
     "$CLAB_IMAGE" containerlab "$act" -t g1-parking-lot.clab.yml "$flag"
 }
-destroy() { clab destroy >/dev/null 2>&1 || true; }
+destroy() {
+  clab destroy >/dev/null 2>&1 || true
+  local ids
+  ids=$(dk ps -a -q --filter "label=containerlab=$LAB")
+  # shellcheck disable=SC2086 # ids is a list of container ids
+  [[ -z "$ids" ]] || dk rm -f $ids >/dev/null 2>&1 || true
+}
 trap 'destroy; rm -rf "$OUT"' EXIT
 
 n() { echo "clab-$LAB-$1"; }
@@ -123,6 +129,6 @@ check "unfair: Jain index below 0.95" "$(awk -v j="$jfi" 'BEGIN{exit !(j > 0 && 
 echo
 if ((FAILS == 0)); then echo "g1-parking-lot ($ARCH): PASS"; else echo "g1-parking-lot ($ARCH): FAIL ($FAILS failed checks)"; fi
 destroy
-left=$(dk ps -a --filter "name=clab-$LAB" -q | wc -l | tr -d ' ')
+left=$(dk ps -a --filter "label=containerlab=$LAB" -q | wc -l | tr -d ' ')
 [[ "$left" == 0 ]] || { echo "WARN: $left containers left for $LAB"; FAILS=$((FAILS + 1)); }
 exit $((FAILS > 0))

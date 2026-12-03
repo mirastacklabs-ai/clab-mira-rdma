@@ -29,6 +29,8 @@ export MIRA_HOST_IMAGE="${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:de
 export MIRA_SWITCH_IMAGE="${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:dev}"
 LAB="g4-${ARCH//_/}-$$"
 OUT="$(mktemp -d)"
+TMP="$(mktemp -d "$HOME/.g4-XXXXXX")" # topology copy with a unique name (containerlab 0.83 ignores destroy --name)
+sed "s/^name:.*/name: $LAB/" "$TOPO_DIR/$TOPO" >"$TMP/$TOPO"
 FAILS=0
 CAP=$(awk -v s="$SPEED" -v w="$WIN" 'BEGIN{printf "%.0f", s * 1e6 / 8 * w}') # bytes a port can send in one window
 
@@ -39,11 +41,17 @@ clab() {
   [[ "$act" == destroy ]] && flag=--cleanup
   dk run --rm --privileged --network host --pid host -e MIRA_PORT_SPEED="$SPEED" \
     -e MIRA_HOST_IMAGE -e MIRA_SWITCH_IMAGE \
-    -v /var/run/docker.sock:/var/run/docker.sock -v "$ROOT":"$ROOT" -w "$TOPO_DIR" \
-    "$CLAB_IMAGE" containerlab "$act" -t "$TOPO" --name "$LAB" "$flag"
+    -v /var/run/docker.sock:/var/run/docker.sock -v "$TMP":"$TMP" -w "$TMP" \
+    "$CLAB_IMAGE" containerlab "$act" -t "$TMP/$TOPO" "$flag"
 }
-destroy() { clab destroy >/dev/null 2>&1 || true; }
-trap 'destroy; rm -rf "$OUT"' EXIT
+destroy() {
+  clab destroy >/dev/null 2>&1 || true
+  local ids
+  ids=$(dk ps -a -q --filter "label=containerlab=$LAB")
+  # shellcheck disable=SC2086 # ids is a list of container ids
+  [[ -z "$ids" ]] || dk rm -f $ids >/dev/null 2>&1 || true
+}
+trap 'destroy; rm -rf "$OUT" "$TMP"' EXIT
 
 n() { echo "clab-$LAB-$1"; }
 nd() { dk exec "$(n "$1")" "${@:2}"; }
@@ -176,6 +184,6 @@ check "C: all four flows completed with a bandwidth result" "$done_all" "flows w
 echo
 if ((FAILS == 0)); then echo "g4-deadlock ($ARCH): PASS"; else echo "g4-deadlock ($ARCH): FAIL ($FAILS failed checks)"; fi
 destroy
-left=$(dk ps -a --filter "name=clab-$LAB" -q | wc -l | tr -d ' ')
+left=$(dk ps -a --filter "label=containerlab=$LAB" -q | wc -l | tr -d ' ')
 [[ "$left" == 0 ]] || { echo "WARN: $left containers left for $LAB"; FAILS=$((FAILS + 1)); }
 exit $((FAILS > 0))
