@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Golden scenario 4 (plan section 9): PFC deadlock on a cyclic topology, recovered by the PFC watchdog.
+# Uses the M4 topology (labs/m4-pfc-failure-modes): a 4-switch ring, clockwise static routes, four 2-hop RoCE flows.
+#   A. PFC only: the ring deadlocks (every ring egress queue stalls, pauses persist).
+#   B. Watchdog (action drop) on sw1: a storm is detected, packets are dropped, traffic resumes.
+#   C. Routing without the sw4-sw1 link, watchdog off: no deadlock, all four flows complete.
+# Needs a lab VM (kernel >= 7.1). Env: MIRA_ARCH (aarch64|x86_64), DOCKER, MIRA_PORT_SPEED, SETTLE (seconds before the
+#      deadlock samples, default 12), MIRA_HOST_IMAGE, MIRA_SWITCH_IMAGE (default :dev), CLAB_IMAGE.
+# Prints the measured values and PASS/FAIL against relative criteria. Exit 0 = PASS. Tears the lab down on exit.
+set -uo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
+ROOT="$(cd ../.. && pwd)"
+TOPO_DIR="$ROOT/labs/m4-pfc-failure-modes"
+TOPO=m4-pfc-failure-modes.clab.yml
+ARCH="${MIRA_ARCH:-aarch64}"
+case "$ARCH" in
+  aarch64) DEF_DOCKER="docker --context colima-mira"; DEF_SPEED=1000 ;;
+  x86_64) DEF_DOCKER="docker --context colima-mira-amd64"; DEF_SPEED=200 ;;
+  *) echo "g4: unknown MIRA_ARCH $ARCH" >&2; exit 2 ;;
+esac
+DOCKER="${DOCKER:-$DEF_DOCKER}"
+SPEED="${MIRA_PORT_SPEED:-$DEF_SPEED}"
+SETTLE="${SETTLE:-12}"
+WIN=5 # seconds between the two samples of a window
+CLAB_IMAGE="${CLAB_IMAGE:-ghcr.io/srl-labs/clab:0.83.0}"
+export MIRA_HOST_IMAGE="${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}"
+export MIRA_SWITCH_IMAGE="${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:dev}"
+LAB="g4-${ARCH//_/}-$$"
+OUT="$(mktemp -d)"
+FAILS=0
+CAP=$(awk -v s="$SPEED" -v w="$WIN" 'BEGIN{printf "%.0f", s * 1e6 / 8 * w}') # bytes a port can send in one window
+
+# shellcheck disable=SC2086 # DOCKER is intentionally word-split ("docker --context x")
+dk() { $DOCKER "$@"; }
+clab() {
+  local act=$1 flag=--reconfigure
+  [[ "$act" == destroy ]] && flag=--cleanup
+  dk run --rm --privileged --network host --pid host -e MIRA_PORT_SPEED="$SPEED" \
+    -e MIRA_HOST_IMAGE -e MIRA_SWITCH_IMAGE \
+    -v /var/run/docker.sock:/var/run/docker.sock -v "$ROOT":"$ROOT" -w "$TOPO_DIR" \
+    "$CLAB_IMAGE" containerlab "$act" -t "$TOPO" --name "$LAB" "$flag"
+}
+destroy() { clab destroy >/dev/null 2>&1 || true; }
+trap 'destroy; rm -rf "$OUT"' EXIT
+
+n() { echo "clab-$LAB-$1"; }
+nd() { dk exec "$(n "$1")" "${@:2}"; }
+
+# rc <test args>: prints 0 if `test` succeeds, else 1
+rc() { if test "$@"; then echo 0; else echo 1; fi; }
+
+check() { # check <name> <0 = ok, else fail> <detail>
+  if [[ "$2" == 0 ]]; then echo "PASS  $1 ($3)"; else echo "FAIL  $1 ($3)"; FAILS=$((FAILS + 1)); fi
+}
+bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' "$1" 2>/dev/null; }
+
+# snap <sw>: "tx_bytes pause_duration_us pfc_rx depth_bytes" of queue/priority 3 on Ethernet4 (the clockwise ring port)
+snap() {
+  nd "$1" sh -c "
+    q=\$(mira-cli show queue counters Ethernet4 --json | jq -r '[.ports[0].queues[] | select(.queue == 3)][0] | \"\\(.tx_bytes) \\(.depth_bytes)\"')
+    p=\$(mira-cli show pfc counters Ethernet4 --json | jq -r '[.ports[0].priorities[] | select(.priority == 3)][0] | \"\\(.pause_duration_us) \\(.pfc_rx)\"')
+    set -- \$q \$p; echo \"\$1 \$3 \$4 \$2\""
+}
+# wd <sw> <field>: PFC watchdog counter of queue 3 on Ethernet4
+wd() { nd "$1" sh -c "mira-cli show pfcwd stats Ethernet4 --json | jq -r '[.ports[0].pfcwd[] | select(.queue == 3)][0].$2 // 0'"; }
+# f <line> <1-based field>
+f() { awk -v k="$2" '{print $k}' <<<"$1"; }
+# pct <numerator> <denominator>
+pct() { awk -v a="$1" -v b="$2" 'BEGIN{ if (b > 0) printf "%.1f", 100 * a / b; else print 0 }'; }
+
+prep() { # PFC on every switch port, hosts honour priority 3 and map DSCP 26 to it
+  for sw in sw1 sw2 sw3 sw4; do
+    for p in Ethernet0 Ethernet4 Ethernet8; do nd "$sw" mira-cli config interface pfc priority $p 3 on >/dev/null; done
+  done
+  for h in h1 h2 h3 h4; do
+    nd "$h" mira-dcb pfc set dev eth1 prio-pfc 3:on && nd "$h" mira-dcb app add dev eth1 dscp-prio 26:3 \
+      || echo "WARN: mira-dcb setup failed on $h"
+  done
+}
+declare -A ME=([h1]=10.0.1.1 [h2]=10.0.2.1 [h3]=10.0.3.1 [h4]=10.0.4.1)
+declare -A PEER=([h1]=10.0.3.1 [h2]=10.0.4.1 [h3]=10.0.1.1 [h4]=10.0.2.1)
+start_servers() { # <seconds>
+  for h in h1 h2 h3 h4; do
+    nd "$h" sh -c "pkill -x ib_write_bw; true"
+    dk exec -d "$(n "$h")" sh -c "ib_write_bw -R -F -D $1 -d \$(mira-dev) --bind_source_ip=${ME[$h]} </dev/null >/tmp/srv.log 2>&1"
+  done
+  sleep 2
+}
+start_clients() { # <seconds> <tag>: detached, output in /root/results/<tag>_<host>.txt inside each host
+  for h in h1 h2 h3 h4; do
+    dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) ib_write_bw -R -F -D $1 -T 104 -d \$(mira-dev) --bind_source_ip=${ME[$h]} ${PEER[$h]} </dev/null >/root/results/$2_$h.txt 2>&1"
+  done
+}
+stop_flows() { for h in h1 h2 h3 h4; do nd "$h" sh -c "pkill -x ib_write_bw; true"; done; }
+
+echo "=== g4 deadlock: $ARCH via '$DOCKER', port speed ${SPEED} Mb/s, lab $LAB ==="
+destroy
+if ! clab deploy >"$OUT/deploy" 2>&1; then
+  tail -20 "$OUT/deploy"; echo "FAIL  deploy"; exit 1
+fi
+ready=1
+for ((i = 0; i < 150; i++)); do
+  ok=0
+  for sw in sw1 sw2 sw3 sw4; do nd "$sw" mira-cli show version >/dev/null 2>&1 || ok=1; done
+  for h in h1 h2 h3 h4; do nd "$h" ping -c1 -W1 "${PEER[$h]}" >/dev/null 2>&1 || ok=1; done
+  if ((ok == 0)); then ready=0; break; fi
+  sleep 1
+done
+check "lab ready (swd up on sw1..sw4, every host reaches its peer over the ring)" "$ready" "after ${i}s"
+if ((ready != 0)); then exit 1; fi
+prep
+for sw in sw1 sw2 sw3 sw4; do nd "$sw" mira-cli clear counters >/dev/null; done
+
+# --- A. PFC only: deadlock -------------------------------------------------------------------------------------------
+echo "--- A. clockwise routing, PFC on, no watchdog"
+start_servers 150
+start_clients 150 a
+sleep "$SETTLE"
+declare -A A0 A1
+for sw in sw1 sw2 sw3 sw4; do A0[$sw]=$(snap $sw); done
+sleep "$WIN"
+for sw in sw1 sw2 sw3 sw4; do A1[$sw]=$(snap $sw); done
+stalled=0
+for sw in sw1 sw2 sw3 sw4; do
+  dtx=$(( $(f "${A1[$sw]}" 1) - $(f "${A0[$sw]}" 1) )); dpause=$(( $(f "${A1[$sw]}" 2) - $(f "${A0[$sw]}" 2) ))
+  drx=$(( $(f "${A1[$sw]}" 3) - $(f "${A0[$sw]}" 3) )); depth=$(f "${A1[$sw]}" 4)
+  echo "$sw Ethernet4 q3: tx ${dtx} B in ${WIN}s = $(pct "$dtx" "$CAP")% of capacity, paused $(pct "$dpause" "$((WIN * 1000000))")% of the window, pfc_rx +${drx}, depth ${depth} B"
+  ok=$(awk -v t="$(pct "$dtx" "$CAP")" -v p="$(pct "$dpause" "$((WIN * 1000000))")" -v d="$depth" 'BEGIN{exit !(t < 2 && p >= 80 && d > 0)}'; echo $?)
+  stalled=$((stalled + ok))
+done
+check "A: deadlock: all four ring egress queues stalled (tx < 2%), paused >= 80% of the window, bytes held" "$stalled" "ports not stalled: ${stalled}"
+
+# --- B. Watchdog on sw1 -----------------------------------------------------------------------------------------------
+echo "--- B. PFC watchdog (drop) on sw1"
+nd sw1 mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 400 >/dev/null
+sleep 8
+B0=$(snap sw1)
+sleep "$WIN"
+B1=$(snap sw1)
+dtx=$(( $(f "$B1" 1) - $(f "$B0" 1) ))
+storms=$(wd sw1 storms); dpk=$(wd sw1 drop_pkts)
+echo "sw1 Ethernet4 q3: tx ${dtx} B in ${WIN}s = $(pct "$dtx" "$CAP")% of capacity, storms=${storms} restorations=$(wd sw1 restorations) dropped_pkts=${dpk}"
+check "B: watchdog detected a storm and dropped packets" "$(rc "${storms:-0}" -gt 0 -a "${dpk:-0}" -gt 0)" "storms=${storms} drop_pkts=${dpk}"
+check "B: traffic resumed (tx > 5% of capacity in the window)" \
+  "$(awk -v t="$(pct "$dtx" "$CAP")" 'BEGIN{exit !(t > 5)}'; echo $?)" "$(pct "$dtx" "$CAP")%"
+
+# --- C. Fixed routing, watchdog off -----------------------------------------------------------------------------------
+echo "--- C. routing without the sw4-sw1 link, watchdog off"
+stop_flows
+sleep 5
+nd sw1 mira-cli config pfcwd stop >/dev/null
+nd sw2 ip route replace 10.0.1.0/24 via 10.1.12.1
+nd sw3 sh -c "ip route replace 10.0.1.0/24 via 10.1.23.1; ip route replace 10.0.2.0/24 via 10.1.23.1"
+nd sw4 sh -c "for k in 1 2 3; do ip route replace 10.0.\$k.0/24 via 10.1.34.1; done"
+for sw in sw1 sw2 sw3 sw4; do nd "$sw" mira-cli clear counters >/dev/null; done
+RUN=$((SETTLE + WIN + 10))
+start_servers "$RUN"
+start_clients "$RUN" c
+sleep "$SETTLE"
+C0=$(snap sw1); sleep "$WIN"; C1=$(snap sw1)
+dtx=$(( $(f "$C1" 1) - $(f "$C0" 1) ))
+echo "sw1 Ethernet4 q3: tx ${dtx} B in ${WIN}s = $(pct "$dtx" "$CAP")% of capacity"
+check "C: no deadlock: traffic flows (tx > 10% of capacity) with the watchdog off" \
+  "$(awk -v t="$(pct "$dtx" "$CAP")" 'BEGIN{exit !(t > 10)}'; echo $?)" "$(pct "$dtx" "$CAP")%"
+sleep 15 # let the -D runs end and write their results
+done_all=0
+for h in h1 h2 h3 h4; do
+  nd "$h" cat "/root/results/c_$h.txt" >"$OUT/c_$h" 2>/dev/null
+  v=$(bw "$OUT/c_$h"); echo "flow $h -> ${PEER[$h]}: ${v} MB/s"
+  awk -v v="$v" 'BEGIN{exit !(v > 0)}' || done_all=$((done_all + 1))
+done
+check "C: all four flows completed with a bandwidth result" "$done_all" "flows without result: ${done_all}"
+
+echo
+if ((FAILS == 0)); then echo "g4-deadlock ($ARCH): PASS"; else echo "g4-deadlock ($ARCH): FAIL ($FAILS failed checks)"; fi
+destroy
+left=$(dk ps -a --filter "name=clab-$LAB" -q | wc -l | tr -d ' ')
+[[ "$left" == 0 ]] || { echo "WARN: $left containers left for $LAB"; FAILS=$((FAILS + 1)); }
+exit $((FAILS > 0))

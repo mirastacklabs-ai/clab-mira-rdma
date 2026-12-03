@@ -1,0 +1,255 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m4-pfc-failure-modes
+module: M4
+title: PFC deadlock, pause storms and the watchdog
+summary: Build a PFC deadlock on a ring with static routes, break it with the PFC watchdog, survive a host pause storm, and fix the routing.
+topology: m4-pfc-failure-modes.clab.yml
+ready:
+  timeout: 150s
+  probes:
+    - {node: h1, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev && command -v mira-dcb"}
+    - {node: h2, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev && command -v mira-dcb"}
+    - {node: h3, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev && command -v mira-dcb"}
+    - {node: h4, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev && command -v mira-dcb"}
+    - {node: sw1, cmd: "test -d /root/results && mira-cli show version >/dev/null && ip -o link show eth3"}
+    - {node: sw2, cmd: "test -d /root/results && mira-cli show version >/dev/null && ip -o link show eth3"}
+    - {node: sw3, cmd: "test -d /root/results && mira-cli show version >/dev/null && ip -o link show eth3"}
+    - {node: sw4, cmd: "test -d /root/results && mira-cli show version >/dev/null && ip -o link show eth3"}
+tasks:
+  - id: t1
+    title: Build the deadlock
+  - id: t2
+    title: Break it with the PFC watchdog
+  - id: t3
+    title: A pause storm from a host
+  - id: t4
+    title: Fix the routing
+checks:
+  - id: t1-stall
+    task: t1
+    desc: "queue 3 of Ethernet4 on sw1 sent under 2% of the port capacity during the 5 s sample (traffic stalled)"
+    node: sw1
+    cmd: |
+      qb() { jq -r --argjson q 3 '[.ports[0].queues[] | select(.queue == $q)][0].tx_bytes // 0' "$1" 2>/dev/null || echo 0; }
+      a=/root/results/t1_q_a.json; b=/root/results/t1_q_b.json; [ -s $a ] && [ -s $b ] || { echo 100; exit 0; }
+      awk -v x="$(qb $a)" -v y="$(qb $b)" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ cap = s * 1e6 / 8 * 5; printf "%.2f", 100 * (y - x) / cap }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "<", value: 2}
+    hints:
+      - "Start the four flows (priority 3, DSCP 26) and wait about 12 seconds, then take two samples 5 seconds apart on sw1: mira-cli show queue counters Ethernet4 --json > /root/results/t1_q_a.json (then t1_q_b.json), and the same for mira-cli show pfc counters Ethernet4 --json > t1_pfc_a.json / t1_pfc_b.json."
+      - "A stall needs a deadlock first: PFC must be enabled for priority 3 on all ring ports of all four switches, and every host must send with ToS 104 and have mira-dcb enabled. The routing is already cyclic."
+  - id: t1-backlog
+    task: t1
+    desc: "queue 3 of Ethernet4 on sw1 still held bytes in the second sample (frames stuck, not an idle link)"
+    node: sw1
+    cmd: |
+      f=/root/results/t1_q_b.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.ports[0].queues[] | select(.queue == 3)][0].depth_bytes // 0' $f 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "If the queue is empty and the traffic is zero, the flows are not running. Check the client output and mira-cli show queue counters Ethernet4."
+      - "Run the samples while the clients are still sending."
+  - id: t1-paused
+    task: t1
+    desc: "priority 3 on Ethernet4 of sw1 stayed paused for at least 80% of the 5 s sample (percent)"
+    node: sw1
+    cmd: |
+      pd() { jq -r '.ports[0].priorities[] | select(.priority == 3) | .pause_duration_us // 0' "$1" 2>/dev/null || echo 0; }
+      a=/root/results/t1_pfc_a.json; b=/root/results/t1_pfc_b.json; [ -s $a ] && [ -s $b ] || { echo 0; exit 0; }
+      awk -v x="$(pd $a)" -v y="$(pd $b)" 'BEGIN{ printf "%.1f", 100 * (y - x) / 5e6 }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: ">=", value: 80}
+    hints:
+      - "pause_duration_us counts the time the egress queue was paused. In a deadlock it grows as fast as the clock."
+      - "mira-cli show pfc counters shows it per priority. Use the samples taken for the stall check."
+  - id: t1-refresh
+    task: t1
+    desc: "sw1 kept receiving PFC pause refreshes for priority 3 on Ethernet4 during the sample (pfc_rx grew)"
+    node: sw1
+    cmd: |
+      pd() { jq -r '.ports[0].priorities[] | select(.priority == 3) | .pfc_rx // 0' "$1" 2>/dev/null || echo 0; }
+      a=/root/results/t1_pfc_a.json; b=/root/results/t1_pfc_b.json; [ -s $a ] && [ -s $b ] || { echo 0; exit 0; }
+      echo $(( $(pd $b) - $(pd $a) ))
+    expect:
+      number: {regex: '^(-?\d+)', op: ">", value: 0}
+    hints:
+      - "A neighbour that keeps its buffer full keeps refreshing the pause. pfc_rx counts those frames."
+      - "Compare t1_pfc_a.json and t1_pfc_b.json."
+  - id: t2-storm
+    task: t2
+    desc: "the PFC watchdog on sw1 detected a storm on queue 3 of Ethernet4"
+    node: sw1
+    cmd: |
+      f=/root/results/t2_wd.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.ports[] | select(.port == "Ethernet4") | .pfcwd[] | select(.queue == 3) | .storms][0] // 0' $f 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Enable the watchdog on sw1 while the deadlock is in place: mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 400, then save mira-cli show pfcwd stats Ethernet4 --json to /root/results/t2_wd.json."
+      - "One watchdog is enough to break a cycle. The deadlock must exist when you start it, so run it after the stall check."
+  - id: t2-drop
+    task: t2
+    desc: "the watchdog dropped packets of the stormed queue"
+    node: sw1
+    cmd: |
+      f=/root/results/t2_wd.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.ports[] | select(.port == "Ethernet4") | .pfcwd[] | select(.queue == 3) | .drop_pkts][0] // 0' $f 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "With action drop the watchdog discards what is queued (and arriving) for the stormed queue. That is how the cycle opens."
+      - "See DroppedPkts in mira-cli show pfcwd stats."
+  - id: t2-resume
+    task: t2
+    desc: "queue 3 of Ethernet4 on sw1 sent more than 5% of the port capacity in a 5 s sample after the watchdog fired (traffic resumed)"
+    node: sw1
+    cmd: |
+      qb() { jq -r --argjson q 3 '[.ports[0].queues[] | select(.queue == $q)][0].tx_bytes // 0' "$1" 2>/dev/null || echo 0; }
+      a=/root/results/t2_q_a.json; b=/root/results/t2_q_b.json; [ -s $a ] && [ -s $b ] || { echo 0; exit 0; }
+      awk -v x="$(qb $a)" -v y="$(qb $b)" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ cap = s * 1e6 / 8 * 5; printf "%.2f", 100 * (y - x) / cap }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: ">", value: 5}
+    hints:
+      - "Take the two 5-second samples after the watchdog fired, while the flows are still sending: t2_q_a.json and t2_q_b.json (and t2_pfc_a/b.json if you like)."
+      - "If the flows ended earlier, start them with a longer -D (60) in task 1."
+  - id: t3-storm
+    task: t3
+    desc: "the watchdog on Ethernet0 (the port toward h1) detected a storm caused by the host's pause frames"
+    node: sw1
+    cmd: |
+      f=/root/results/t3_wd.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.ports[] | select(.port == "Ethernet0") | .pfcwd[] | select(.queue == 3) | .storms][0] // 0' $f 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Stop the other flows, clear the counters on sw1, send traffic from h3 to h1 so that sw1 has frames queued for h1, then run mira-dcb pfc storm dev eth1 prio 3 --duration 6 on h1."
+      - "The watchdog needs frames waiting in the paused queue. Without traffic toward h1 there is nothing to detect. Save mira-cli show pfcwd stats --json to /root/results/t3_wd.json a few seconds after the storm ended."
+  - id: t3-restored
+    task: t3
+    desc: "after the storm ended the watchdog restored queue 3 of Ethernet0"
+    node: sw1
+    cmd: |
+      f=/root/results/t3_wd.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.ports[] | select(.port == "Ethernet0") | .pfcwd[] | select(.queue == 3) | .restorations][0] // 0' $f 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Restoration happens after restoration-time without pause frames. Save the stats at least a second after the storm stopped."
+      - "mira-cli show pfcwd stats shows Restored and the status (operational again)."
+  - id: t3-pause
+    task: t3
+    desc: "sw1 counted received PFC frames for priority 3 on Ethernet0"
+    node: sw1
+    cmd: |
+      f=/root/results/t3_pfc.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.ports[] | select(.port == "Ethernet0") | .priorities[] | select(.priority == 3) | .pfc_rx] | add // 0' $f 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Save mira-cli show pfc counters --json to /root/results/t3_pfc.json after the storm."
+      - "The storm frames arrive on Ethernet0, the port facing h1."
+  - id: t4-route
+    task: t4
+    desc: "sw4 reaches h2 through sw3 now (the sw4-sw1 link is out of the paths)"
+    node: sw4
+    cmd: |
+      ip route show 10.0.2.0/24
+    expect:
+      regex: "via 10\\.1\\.34\\.1"
+    hints:
+      - "Add specific routes so that no flow uses the link between sw4 and sw1: sw4 and sw3 must send toward h1 and h2 the counter-clockwise way."
+      - "sw4: ip route replace 10.0.2.0/24 via 10.1.34.1 (also for 10.0.1.0/24 and 10.0.3.0/24); sw3: ip route replace 10.0.1.0/24 via 10.1.23.1 and 10.0.2.0/24 via 10.1.23.1; sw2: ip route replace 10.0.1.0/24 via 10.1.12.1"
+  - id: t4-nowd
+    task: t4
+    desc: "the watchdog is off on sw1, so the deadlock is not hidden"
+    node: sw1
+    cmd: |
+      mira-cli show pfcwd config --json | jq -r '[.ports[] | select(.enabled)] | length'
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 0}
+    hints:
+      - "The fix is the routing, not the watchdog. Turn it off: mira-cli config pfcwd stop"
+      - "Check with mira-cli show pfcwd config."
+  - id: t4-flow
+    task: t4
+    desc: "with the fixed routing and no watchdog, queue 3 of Ethernet4 on sw1 sent more than 10% of the port capacity in a 5 s sample"
+    node: sw1
+    cmd: |
+      qb() { jq -r --argjson q 3 '[.ports[0].queues[] | select(.queue == $q)][0].tx_bytes // 0' "$1" 2>/dev/null || echo 0; }
+      a=/root/results/t4_q_a.json; b=/root/results/t4_q_b.json; [ -s $a ] && [ -s $b ] || { echo 0; exit 0; }
+      awk -v x="$(qb $a)" -v y="$(qb $b)" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ cap = s * 1e6 / 8 * 5; printf "%.2f", 100 * (y - x) / cap }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: ">", value: 10}
+    hints:
+      - "Run the four flows again (-D 25) with the new routes and no watchdog, and take the 5-second samples t4_q_a.json and t4_q_b.json on sw1 while they send."
+      - "Clear the old state first: stop the old flows and mira-cli clear counters."
+  - id: t4-bw-h3
+    task: t4
+    desc: "the h3 flow, whose path changed, completed with a bandwidth result"
+    node: h3
+    cmd: |
+      awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' /root/results/t4_h3.txt 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">", value: 0}
+    hints:
+      - "Save the client output of h3 as /root/results/t4_h3.txt and wait for it to finish."
+      - "If it is empty, the flow was stuck: check routes and the PFC state with mira-cli show pfc counters."
+  - id: t4-bw-h4
+    task: t4
+    desc: "the h4 flow, whose path changed, completed with a bandwidth result"
+    node: h4
+    cmd: |
+      awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' /root/results/t4_h4.txt 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">", value: 0}
+    hints:
+      - "Save the client output of h4 as /root/results/t4_h4.txt and wait for it to finish."
+      - "If it is empty, the flow was stuck: check routes and the PFC state with mira-cli show pfc counters."
+solution:
+  - {node: sw1, cmd: "for p in Ethernet0 Ethernet4 Ethernet8; do mira-cli config interface pfc priority $p 3 on; done"}
+  - {node: sw2, cmd: "for p in Ethernet0 Ethernet4 Ethernet8; do mira-cli config interface pfc priority $p 3 on; done"}
+  - {node: sw3, cmd: "for p in Ethernet0 Ethernet4 Ethernet8; do mira-cli config interface pfc priority $p 3 on; done"}
+  - {node: sw4, cmd: "for p in Ethernet0 Ethernet4 Ethernet8; do mira-cli config interface pfc priority $p 3 on; done"}
+  - {node: h1, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3"}
+  - {node: h2, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3"}
+  - {node: h3, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3"}
+  - {node: h4, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3"}
+  - {node: sw1, cmd: "mira-cli config pfcwd stop; mira-cli clear counters"}
+  - {node: h1, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 60 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h2, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 60 -d $(mira-dev) --bind_source_ip=10.0.2.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h3, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 60 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h4, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 60 -d $(mira-dev) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h1, cmd: "(timeout 120 ib_write_bw -R -F -D 60 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t1_h1.txt 2>&1 </dev/null &)"}
+  - {node: h2, cmd: "(timeout 120 ib_write_bw -R -F -D 60 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/t1_h2.txt 2>&1 </dev/null &)"}
+  - {node: h3, cmd: "(timeout 120 ib_write_bw -R -F -D 60 -T 104 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t1_h3.txt 2>&1 </dev/null &)"}
+  - {node: h4, cmd: "(timeout 120 ib_write_bw -R -F -D 60 -T 104 -d $(mira-dev) --bind_source_ip=10.0.4.1 10.0.2.1 > /root/results/t1_h4.txt 2>&1 </dev/null &)"}
+  - {node: sw1, cmd: "sleep 12; mira-cli show queue counters Ethernet4 --json > /root/results/t1_q_a.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t1_pfc_a.json; sleep 5; mira-cli show queue counters Ethernet4 --json > /root/results/t1_q_b.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t1_pfc_b.json", timeout: 60s}
+  - {node: sw1, cmd: "mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 400; sleep 8; mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_a.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t2_pfc_a.json; sleep 5; mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_b.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t2_pfc_b.json; mira-cli show pfcwd stats Ethernet4 --json > /root/results/t2_wd.json", timeout: 90s}
+  - {node: h1, cmd: "pkill -x ib_write_bw; true"}
+  - {node: h2, cmd: "pkill -x ib_write_bw; true"}
+  - {node: h3, cmd: "pkill -x ib_write_bw; true"}
+  - {node: h4, cmd: "pkill -x ib_write_bw; true"}
+  - {node: sw1, cmd: "sleep 5; mira-cli clear counters"}
+  - {node: h1, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 16 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h3, cmd: "(timeout 76 ib_write_bw -R -F -D 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t3_h3.txt 2>&1 </dev/null &)"}
+  - {node: h1, cmd: "sleep 3; mira-dcb pfc storm dev eth1 prio 3 --duration 6", timeout: 60s}
+  - {node: sw1, cmd: "sleep 3; mira-cli show pfcwd stats --json > /root/results/t3_wd.json; mira-cli show pfc counters --json > /root/results/t3_pfc.json", timeout: 30s}
+  - {node: h1, cmd: "pkill -x ib_write_bw; true"}
+  - {node: h2, cmd: "pkill -x ib_write_bw; true"}
+  - {node: h3, cmd: "pkill -x ib_write_bw; true"}
+  - {node: h4, cmd: "pkill -x ib_write_bw; true"}
+  - {node: sw1, cmd: "sleep 5; mira-cli config pfcwd stop; mira-cli clear counters", timeout: 30s}
+  - {node: sw2, cmd: "ip route replace 10.0.1.0/24 via 10.1.12.1"}
+  - {node: sw3, cmd: "ip route replace 10.0.1.0/24 via 10.1.23.1; ip route replace 10.0.2.0/24 via 10.1.23.1"}
+  - {node: sw4, cmd: "for n in 1 2 3; do ip route replace 10.0.$n.0/24 via 10.1.34.1; done"}
+  - {node: h1, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 25 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h2, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 25 -d $(mira-dev) --bind_source_ip=10.0.2.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h3, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 25 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h4, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 25 -d $(mira-dev) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h1, cmd: "(timeout 85 ib_write_bw -R -F -D 25 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t4_h1.txt 2>&1 </dev/null &)"}
+  - {node: h2, cmd: "(timeout 85 ib_write_bw -R -F -D 25 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/t4_h2.txt 2>&1 </dev/null &)"}
+  - {node: h3, cmd: "(timeout 85 ib_write_bw -R -F -D 25 -T 104 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t4_h3.txt 2>&1 </dev/null &)"}
+  - {node: h4, cmd: "(timeout 85 ib_write_bw -R -F -D 25 -T 104 -d $(mira-dev) --bind_source_ip=10.0.4.1 10.0.2.1 > /root/results/t4_h4.txt 2>&1 </dev/null &)"}
+  - {node: sw1, cmd: "sleep 8; mira-cli show queue counters Ethernet4 --json > /root/results/t4_q_a.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t4_pfc_a.json; sleep 5; mira-cli show queue counters Ethernet4 --json > /root/results/t4_q_b.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t4_pfc_b.json", timeout: 60s}
+  - {node: h4, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/t4_h4.txt 2>/dev/null || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 60 ]", timeout: 90s}

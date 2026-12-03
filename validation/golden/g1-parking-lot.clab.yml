@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+# Golden scenario 1: PFC-only parking lot. h1 -> sw1 -> sw2 -> sw3 -> h4, with h2 on sw2 and h3 on sw3 joining on the way.
+# All of h1, h2, h3 send to h4, so the bottleneck is sw3 eth2 (Ethernet4, toward h4). Link MTU 1500.
+# Ports: sw1 eth1 = host h1, eth2 = to sw2. sw2 eth1 = host h2, eth2 = to sw3, eth3 = from sw1.
+#        sw3 eth1 = host h3, eth2 = host h4, eth3 = from sw2.
+name: ${G1_NAME:-g1-parking-lot}
+
+topology:
+  defaults:
+    kind: linux
+  nodes:
+    h1:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}"}
+      exec:
+        - ip addr add 10.0.1.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.1.254
+    h2:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}"}
+      exec:
+        - ip addr add 10.0.2.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.2.254
+    h3:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}"}
+      exec:
+        - ip addr add 10.0.3.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.3.254
+    h4:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}"}
+      exec:
+        - ip addr add 10.0.4.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.4.254
+    sw1:
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:dev}
+      env: {MIRA_PORTS: "eth1,eth2", MIRA_PORT_MTU: "1500", MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}"}
+      exec:
+        - ip addr add 10.0.1.254/24 dev eth1
+        - ip addr add 10.1.12.1/24 dev eth2
+        - ip route replace 10.0.2.0/24 via 10.1.12.2
+        - ip route replace 10.0.3.0/24 via 10.1.12.2
+        - ip route replace 10.0.4.0/24 via 10.1.12.2
+    sw2:
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:dev}
+      env: {MIRA_PORTS: "eth1,eth2,eth3", MIRA_PORT_MTU: "1500", MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}"}
+      exec:
+        - ip addr add 10.0.2.254/24 dev eth1
+        - ip addr add 10.1.23.1/24 dev eth2
+        - ip addr add 10.1.12.2/24 dev eth3
+        - ip route replace 10.0.1.0/24 via 10.1.12.1
+        - ip route replace 10.0.3.0/24 via 10.1.23.2
+        - ip route replace 10.0.4.0/24 via 10.1.23.2
+    sw3:
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:dev}
+      env: {MIRA_PORTS: "eth1,eth2,eth3", MIRA_PORT_MTU: "1500", MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}"}
+      exec:
+        - ip addr add 10.0.3.254/24 dev eth1
+        - ip addr add 10.0.4.254/24 dev eth2
+        - ip addr add 10.1.23.2/24 dev eth3
+        - ip route replace 10.0.1.0/24 via 10.1.23.1
+        - ip route replace 10.0.2.0/24 via 10.1.23.1
+  links:
+    - endpoints: ["h1:eth1", "sw1:eth1"]
+      mtu: 1500
+    - endpoints: ["h2:eth1", "sw2:eth1"]
+      mtu: 1500
+    - endpoints: ["h3:eth1", "sw3:eth1"]
+      mtu: 1500
+    - endpoints: ["h4:eth1", "sw3:eth2"]
+      mtu: 1500
+    - endpoints: ["sw1:eth2", "sw2:eth3"]
+      mtu: 1500
+    - endpoints: ["sw2:eth2", "sw3:eth3"]
+      mtu: 1500

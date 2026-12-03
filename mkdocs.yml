@@ -38,5 +38,7 @@ nav:
       - "M0: RDMA fundamentals": labs/m0-rdma-basics.md
       - "M1: Lossy RoCE": labs/m1-lossy-roce.md
       - "M2: Traffic classes and ECN": labs/m2-traffic-classes.md
+      - "M3: Lossless RoCE with PFC": labs/m3-pfc-lossless.md
+      - "M4: PFC deadlock and watchdog": labs/m4-pfc-failure-modes.md
   - Engineering plan: plan.md
   - P1 spec: specs/p1-mvp.md

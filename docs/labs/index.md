@@ -9,5 +9,7 @@ real and what is modelled.
 | [M0: RDMA fundamentals](m0-rdma-basics.md) | `m0-rdma-basics` | Address two RDMA hosts, read the GID table, run perftest and rping, read the NIC counters. |
 | [M1: Lossy RoCE](m1-lossy-roce.md) | `m1-lossy-roce` | Run RoCEv2 over a lossy fabric and observe what loss does to RDMA traffic. |
 | [M2: Traffic classes and ECN](m2-traffic-classes.md) | `m2-traffic-classes` | Mark RoCE with DSCP, share a congested port 70/30 with ETS, and watch ECN marks. |
+| [M3: Lossless RoCE with PFC](m3-pfc-lossless.md) | `m3-pfc-lossless` | Watch an incast drop RoCE packets, make a priority lossless with PFC, size its headroom, and see head-of-line blocking. |
+| [M4: PFC deadlock and watchdog](m4-pfc-failure-modes.md) | `m4-pfc-failure-modes` | Build a PFC deadlock on a switch ring, break it with the PFC watchdog, survive a pause storm, and fix the routing. |
 
-More labs (PFC, ECN/DCQCN, topologies) arrive in later phases; see the [engineering plan](../plan.md).
+More labs (ECN/DCQCN, topologies) arrive in later phases; see the [engineering plan](../plan.md).
