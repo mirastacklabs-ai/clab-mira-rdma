@@ -1,9 +1,8 @@
 # Handoff
 
-Last updated 2026-12-03 19:25. Start here when resuming. **P2 is complete**: merged to `main`, tagged
-`v0.2.0-alpha.1` (images `mira-host` and `mira-switch` published and signed). **Next is P3 (lossless)** on branch
-`p3-lossless`: decisions D28–D30 and the spec `docs/specs/p3-lossless.md` are there; rebase it onto
-`main`, then build per the spec's milestones.
+Last updated 2026-12-03 19:36. Start here when resuming. **P2 is complete**: merged to `main`, tagged
+`v0.2.0-alpha.1` (images `mira-host` and `mira-switch` published and signed). **P3 (lossless) is in progress** on branch
+`p3-lossless` (rebased onto `main`; spec [specs/p3-lossless.md](specs/p3-lossless.md)).
 
 ## Task list
 
@@ -12,7 +11,7 @@ Last updated 2026-12-03 19:25. Start here when resuming. **P2 is complete**: mer
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **Next**: D28–D30 decided, spec written | `p3-lossless` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress**: milestone 1 (MMU/PFC/watchdog logic, host pause agent + `mira-dcb`, idle-sleep swd + amd64 VM 6/10) | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
