@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include <bpf/bpf.h>
 #include "pfc.h"
+#include "qid.h"
 
 static int json;
 
@@ -78,13 +79,14 @@ static int pair(const char *s, int *m, int allow_all, const char *m_on_off)
 
 static void pfc_show(const char *dev)
 {
-	int en = open_map(dev, "pfc_enable"), ind = open_map(dev, "indications"), req = open_map(dev, "requests");
+	int en = open_map(dev, "pfc_enable"), ind = open_map(dev, "indications"), req = open_map(dev, "requests"), drp = open_map(dev, "drops");
 	__u32 e[MIRA_NPRIO] = {0};
-	__u64 i[MIRA_NPRIO] = {0}, r[MIRA_NPRIO] = {0};
+	__u64 i[MIRA_NPRIO] = {0}, r[MIRA_NPRIO] = {0}, dr[MIRA_NPRIO] = {0};
 	for (__u32 k = 0; k < MIRA_NPRIO; k++) {
 		bpf_map_lookup_elem(en, &k, &e[k]);
 		bpf_map_lookup_elem(ind, &k, &i[k]);
 		bpf_map_lookup_elem(req, &k, &r[k]);
+		bpf_map_lookup_elem(drp, &k, &dr[k]);
 	}
 	if (json) {
 		printf("{\"pfc\":{\"dev\":\"%s\",\"pfc-cap\":8,\"prio-pfc\":{", dev);
@@ -96,6 +98,9 @@ static void pfc_show(const char *dev)
 		printf("},\"indications\":{");
 		for (int k = 0; k < MIRA_NPRIO; k++)
 			printf("%s\"%d\":%llu", k ? "," : "", k, (unsigned long long)i[k]);
+		printf("},\"drops\":{");
+		for (int k = 0; k < MIRA_NPRIO; k++)
+			printf("%s\"%d\":%llu", k ? "," : "", k, (unsigned long long)dr[k]);
 		printf("}}}\n");
 		return;
 	}
@@ -108,7 +113,43 @@ static void pfc_show(const char *dev)
 	printf("\nindications");
 	for (int k = 0; k < MIRA_NPRIO; k++)
 		printf(" %d:%llu", k, (unsigned long long)i[k]);
+	printf("\ndrops");
+	for (int k = 0; k < MIRA_NPRIO; k++)
+		printf(" %d:%llu", k, (unsigned long long)dr[k]);
 	printf("\n");
+}
+
+/* Install the BPF qdisc as the root while any priority is enabled; remove it (after releasing held packets) when none is. */
+static void sync_qdisc(const char *dev, const __u32 *e, int pause_map)
+{
+	char qid[16], cmd[160], line[256];
+	int any = 0, have = 0;
+	FILE *f;
+	for (int k = 0; k < MIRA_NPRIO; k++)
+		any |= e[k] != 0;
+	if (mira_qid(qid, sizeof(qid)))
+		fail("cannot read the netns id");
+	snprintf(cmd, sizeof(cmd), "tc qdisc show dev %s root 2>/dev/null", dev);
+	if ((f = popen(cmd, "r"))) {
+		if (fgets(line, sizeof(line), f) && strstr(line, qid))
+			have = 1;
+		pclose(f);
+	}
+	if (any && !have) {
+		snprintf(cmd, sizeof(cmd), "tc qdisc replace dev %s root %s", dev, qid);
+		if (system(cmd))
+			fail("cannot install the BPF qdisc (is mira-pfcd running, and the kernel built with CONFIG_NET_SCH_BPF?)");
+	} else if (!any && have) {
+		/* Un-pause every priority and give the qdisc time to dequeue what it held: removing it would free the packets. */
+		for (__u32 k = 0; k < MIRA_NPRIO; k++) {
+			__u64 z = 0;
+			bpf_map_update_elem(pause_map, &k, &z, BPF_ANY);
+		}
+		usleep(3000);
+		snprintf(cmd, sizeof(cmd), "tc qdisc del dev %s root", dev);
+		if (system(cmd))
+			fail("cannot remove the BPF qdisc");
+	}
 }
 
 static void pfc_set(const char *dev, char **argv, int argc, int i)
@@ -124,6 +165,12 @@ static void pfc_set(const char *dev, char **argv, int argc, int i)
 		for (__u32 k = 0; k < MIRA_NPRIO; k++)
 			if (p == -1 || (int)k == p)
 				bpf_map_update_elem(en, &k, &val, BPF_ANY);
+	}
+	{
+		__u32 e[MIRA_NPRIO] = {0};
+		for (__u32 k = 0; k < MIRA_NPRIO; k++)
+			bpf_map_lookup_elem(en, &k, &e[k]);
+		sync_qdisc(dev, e, open_map(dev, "pause_until"));
 	}
 }
 
@@ -248,7 +295,9 @@ int main(int argc, char **argv)
 		else
 			fail("unknown pfc operation");
 	} else if (!strcmp(obj, "app")) {
-		app_cmd(op, devarg(argv, argc, &i), argv, argc, i);
+		/* devarg() advances i: sequence it before use (C leaves argument evaluation order unspecified). */
+		const char *dev = devarg(argv, argc, &i);
+		app_cmd(op, dev, argv, argc, i);
 	} else {
 		fail("unknown object (pfc|app)");
 	}

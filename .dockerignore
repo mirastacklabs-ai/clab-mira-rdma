@@ -4,3 +4,7 @@
 !images/mira-switch/
 swd/target/*
 !swd/target/dist/
+# mira-host: the host PFC agent sources and its prebuilt binaries (images/mira-host/rp-dist).
+!rp/
+rp/pfc/build/
+!images/mira-host/

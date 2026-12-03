@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * mira-pfcd datapath: honour IEEE 802.1Qbb priority flow control on a host port.
+ * mira-pfcd datapath: honour IEEE 802.1Qbb priority flow control on a host port (plan D28/D31).
  *
  * XDP (ingress): consume PFC frames (ethertype 0x8808, opcode 0x0101), update pause_until[prio], count indications.
- * tc (egress):   map DSCP -> priority; for PFC-enabled priorities that are paused, set the earliest departure time
- *                (skb->tstamp) so the fq qdisc holds the packet. The agent never drops.
+ * tc (egress):   classify DSCP -> priority (dcb app map) into skb->priority.
+ * qdisc (root):  BPF struct_ops qdisc with one FIFO per priority. Dequeue skips PFC-enabled priorities that are
+ *                paused now and arms the qdisc watchdog, so a paused priority is held for as long as the pause
+ *                is refreshed and released as soon as it clears. Packets are dropped only when a queue hits its
+ *                (large) limit, and every such drop is counted in `drops`.
  */
 #include <linux/bpf.h>
 #include <linux/if_ether.h>
@@ -13,6 +16,8 @@
 #include <linux/pkt_cls.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_endian.h>
+#include <bpf/bpf_tracing.h>
+#include <bpf/bpf_core_read.h>
 #include "pfc.h"
 
 struct {
@@ -56,6 +61,13 @@ struct {
 	__type(key, __u32);
 	__type(value, __u64);
 } requests SEC(".maps"); /* packets held (given a future departure time) */
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, MIRA_NPRIO);
+	__type(key, __u32);
+	__type(value, __u64);
+} drops SEC(".maps"); /* packets dropped because a priority queue hit its limit */
 
 struct pfc_frame {
 	struct ethhdr eth;
@@ -120,22 +132,250 @@ int mira_pfc_tx(struct __sk_buff *skb)
 	}
 
 	__u32 *m = bpf_map_lookup_elem(&dscp_prio, &dscp);
-	__u32 prio = (m && *m) ? (*m - 1) & (MIRA_NPRIO - 1) : 0;
-	__u32 *en = bpf_map_lookup_elem(&pfc_enable, &prio);
-	if (!en || !*en)
-		return TC_ACT_OK;
-	__u64 *pu = bpf_map_lookup_elem(&pause_until, &prio);
-	if (!pu)
-		return TC_ACT_OK;
-	__u64 until = *pu;
-	if (until > bpf_ktime_get_ns()) {
-		if (skb->tstamp < until)
-			skb->tstamp = until;
-		__u64 *rq = bpf_map_lookup_elem(&requests, &prio);
-		if (rq)
-			__sync_fetch_and_add(rq, 1);
-	}
+	skb->priority = (m && *m) ? (*m - 1) & (MIRA_NPRIO - 1) : 0;
 	return TC_ACT_OK;
 }
+
+/* ---- BPF qdisc (struct_ops). Minimal kernel type definitions, relocated by name against the running kernel's BTF. */
+#pragma clang attribute push(__attribute__((preserve_access_index)), apply_to = record)
+struct sk_buff {
+	__u32 priority;
+};
+struct qdisc_skb_head {
+	__u32 qlen;
+};
+struct gnet_stats_queue {
+	__u32 drops;
+};
+struct Qdisc {
+	__u32 limit;
+	struct qdisc_skb_head q;
+	struct gnet_stats_queue qstats;
+};
+struct bpf_sk_buff_ptr {
+	struct sk_buff *skb;
+};
+struct nlattr;
+struct netlink_ext_ack;
+struct Qdisc_ops {
+	char id[16];
+	int (*enqueue)(struct sk_buff *, struct Qdisc *, struct bpf_sk_buff_ptr *);
+	struct sk_buff *(*dequeue)(struct Qdisc *);
+	int (*init)(struct Qdisc *, struct nlattr *, struct netlink_ext_ack *);
+	void (*reset)(struct Qdisc *);
+	void (*destroy)(struct Qdisc *);
+};
+#pragma clang attribute pop
+
+#define __kptr __attribute__((btf_type_tag("kptr")))
+#define __contains(name, node) __attribute__((btf_decl_tag("contains:" #name ":" #node)))
+#define private(name) SEC(".data." #name) __hidden __attribute__((aligned(8)))
+#define NET_XMIT_SUCCESS 0
+#define NET_XMIT_DROP 1
+#define PRIO_LIMIT 1000000 /* packets per priority queue: effectively unbounded for a lab */
+#define POLL_NS 100000     /* while a paused priority has packets: re-check at least every 100 us (early XON) */
+
+extern void bpf_qdisc_skb_drop(struct sk_buff *skb, struct bpf_sk_buff_ptr *to_free) __ksym;
+extern void bpf_qdisc_watchdog_schedule(struct Qdisc *sch, __u64 expire, __u64 delta_ns) __weak __ksym;
+extern void bpf_qdisc_bstats_update(struct Qdisc *sch, const struct sk_buff *skb) __weak __ksym;
+extern void bpf_kfree_skb(struct sk_buff *skb) __weak __ksym;
+extern void *bpf_obj_new(__u64 local_type_id__k) __weak __ksym;
+extern void bpf_obj_drop(void *p__alloc) __weak __ksym;
+extern int bpf_list_push_back(struct bpf_list_head *head, struct bpf_list_node *node) __weak __ksym;
+extern struct bpf_list_node *bpf_list_pop_front(struct bpf_list_head *head) __weak __ksym;
+#define new_node(type) ((type *)bpf_obj_new(bpf_core_type_id_local(type)))
+
+struct skb_node {
+	struct sk_buff __kptr *skb;
+	struct bpf_list_node node;
+};
+
+private(Q) struct bpf_spin_lock qlock;
+private(Q) struct bpf_list_head q0 __contains(skb_node, node);
+private(Q) struct bpf_list_head q1 __contains(skb_node, node);
+private(Q) struct bpf_list_head q2 __contains(skb_node, node);
+private(Q) struct bpf_list_head q3 __contains(skb_node, node);
+private(Q) struct bpf_list_head q4 __contains(skb_node, node);
+private(Q) struct bpf_list_head q5 __contains(skb_node, node);
+private(Q) struct bpf_list_head q6 __contains(skb_node, node);
+private(Q) struct bpf_list_head q7 __contains(skb_node, node);
+
+static __u32 qcount[MIRA_NPRIO]; /* packets queued per priority (the qdisc runs under the root lock) */
+static __u32 rr;                 /* round-robin start, so a busy priority cannot starve the others */
+
+static int push(__u32 p, struct skb_node *n)
+{
+	int r = 1;
+	bpf_spin_lock(&qlock);
+	switch (p) {
+	case 0: r = bpf_list_push_back(&q0, &n->node); break;
+	case 1: r = bpf_list_push_back(&q1, &n->node); break;
+	case 2: r = bpf_list_push_back(&q2, &n->node); break;
+	case 3: r = bpf_list_push_back(&q3, &n->node); break;
+	case 4: r = bpf_list_push_back(&q4, &n->node); break;
+	case 5: r = bpf_list_push_back(&q5, &n->node); break;
+	case 6: r = bpf_list_push_back(&q6, &n->node); break;
+	default: r = bpf_list_push_back(&q7, &n->node); break;
+	}
+	bpf_spin_unlock(&qlock);
+	return r;
+}
+
+static struct sk_buff *pop(__u32 p)
+{
+	struct bpf_list_node *node;
+	struct skb_node *n;
+	struct sk_buff *skb;
+
+	bpf_spin_lock(&qlock);
+	switch (p) {
+	case 0: node = bpf_list_pop_front(&q0); break;
+	case 1: node = bpf_list_pop_front(&q1); break;
+	case 2: node = bpf_list_pop_front(&q2); break;
+	case 3: node = bpf_list_pop_front(&q3); break;
+	case 4: node = bpf_list_pop_front(&q4); break;
+	case 5: node = bpf_list_pop_front(&q5); break;
+	case 6: node = bpf_list_pop_front(&q6); break;
+	default: node = bpf_list_pop_front(&q7); break;
+	}
+	bpf_spin_unlock(&qlock);
+	if (!node)
+		return NULL;
+	n = container_of(node, struct skb_node, node);
+	skb = bpf_kptr_xchg(&n->skb, NULL);
+	bpf_obj_drop(n);
+	return skb;
+}
+
+static __always_inline void count(void *map, __u32 p)
+{
+	__u64 *c = bpf_map_lookup_elem(map, &p);
+	if (c)
+		__sync_fetch_and_add(c, 1);
+}
+
+static __always_inline int paused(__u32 p, __u64 now, __u64 *until)
+{
+	__u32 *en = bpf_map_lookup_elem(&pfc_enable, &p);
+	__u64 *pu = bpf_map_lookup_elem(&pause_until, &p);
+	if (!en || !*en || !pu || *pu <= now)
+		return 0;
+	*until = *pu;
+	return 1;
+}
+
+SEC("struct_ops/mira_enqueue")
+int BPF_PROG(mira_enqueue, struct sk_buff *skb, struct Qdisc *sch, struct bpf_sk_buff_ptr *to_free)
+{
+	__u32 p = skb->priority & (MIRA_NPRIO - 1);
+	struct skb_node *n;
+	__u64 until;
+
+	if (qcount[p] >= PRIO_LIMIT)
+		goto drop;
+	n = new_node(struct skb_node);
+	if (!n)
+		goto drop;
+	skb = bpf_kptr_xchg(&n->skb, skb);
+	if (skb)
+		bpf_qdisc_skb_drop(skb, to_free);
+	if (push(p, n))
+		goto drop_counted; /* the node (and its skb) was released by the failed push */
+	qcount[p]++;
+	sch->q.qlen++;
+	if (paused(p, bpf_ktime_get_ns(), &until))
+		count(&requests, p);
+	return NET_XMIT_SUCCESS;
+drop:
+	bpf_qdisc_skb_drop(skb, to_free);
+drop_counted:
+	count(&drops, p);
+	sch->qstats.drops++;
+	return NET_XMIT_DROP;
+}
+
+SEC("struct_ops/mira_dequeue")
+struct sk_buff *BPF_PROG(mira_dequeue, struct Qdisc *sch)
+{
+	__u64 now = bpf_ktime_get_ns(), until, wake = 0;
+	__u32 start = rr++;
+
+	for (__u32 i = 0; i < MIRA_NPRIO; i++) {
+		__u32 p = (start + i) & (MIRA_NPRIO - 1);
+		struct sk_buff *skb;
+
+		if (!qcount[p])
+			continue;
+		if (paused(p, now, &until)) {
+			if (!wake || until < wake)
+				wake = until;
+			continue;
+		}
+		skb = pop(p);
+		if (!skb) {
+			qcount[p] = 0;
+			continue;
+		}
+		qcount[p]--;
+		sch->q.qlen--;
+		bpf_qdisc_bstats_update(sch, skb);
+		return skb;
+	}
+	if (wake) {
+		/* Packets are held: wake up when the pause expires, or sooner to notice a quanta-0 (XON) frame. */
+		if (wake > now + POLL_NS)
+			wake = now + POLL_NS;
+		bpf_qdisc_watchdog_schedule(sch, wake, 0);
+	}
+	return NULL;
+}
+
+SEC("struct_ops/mira_init")
+int BPF_PROG(mira_init, struct Qdisc *sch, struct nlattr *opt, struct netlink_ext_ack *extack)
+{
+	sch->limit = PRIO_LIMIT;
+	return 0;
+}
+
+static long drain_one(__u32 idx, void *ctx)
+{
+	struct sk_buff *skb = pop(*(__u32 *)ctx);
+	if (!skb)
+		return 1;
+	bpf_kfree_skb(skb);
+	return 0;
+}
+
+static void drain(struct Qdisc *sch)
+{
+	for (__u32 p = 0; p < MIRA_NPRIO; p++) {
+		__u32 pp = p;
+		bpf_loop(PRIO_LIMIT, drain_one, &pp, 0);
+		qcount[p] = 0;
+	}
+	sch->q.qlen = 0;
+}
+
+SEC("struct_ops/mira_reset")
+void BPF_PROG(mira_reset, struct Qdisc *sch)
+{
+	drain(sch);
+}
+
+SEC("struct_ops/mira_destroy")
+void BPF_PROG(mira_destroy, struct Qdisc *sch)
+{
+	drain(sch);
+}
+
+SEC(".struct_ops.link")
+struct Qdisc_ops mira_pfc = {
+	.enqueue = (void *)mira_enqueue,
+	.dequeue = (void *)mira_dequeue,
+	.init = (void *)mira_init,
+	.reset = (void *)mira_reset,
+	.destroy = (void *)mira_destroy,
+	.id = "mira_pfc",
+};
 
 char LICENSE[] SEC("license") = "GPL";

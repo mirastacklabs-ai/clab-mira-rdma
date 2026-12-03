@@ -3,8 +3,9 @@ name: image
 # mira-host and mira-switch images (matrix over the image name): PRs build only; main publishes :edge/:sha-<short>;
 # vX.Y.Z tags publish :X.Y.Z, :X.Y, :latest.
 # Registries: ghcr.io/mirastacklabs-ai/<image> always; docker.io/mirastack/<image> when the Docker Hub secrets are set.
-# mira-switch compiles mira-swd in its multi-stage Dockerfile (BIN=build) on the native runner of each arch; the build
-# context is the repo root and the toolchain image (images/dev/rust-bpf) comes from a throwaway local registry.
+# mira-switch compiles mira-swd and mira-host compiles the rp/pfc host PFC agent in their multi-stage Dockerfiles
+# (BIN=build) on the native runner of each arch; the build context is the repo root and the toolchain image
+# (images/dev/rust-bpf, images/dev/bpf-c) comes from a throwaway local registry.
 # Plan decisions D14, D15, D16, D18.
 
 on:
@@ -13,7 +14,9 @@ on:
       - "images/mira-host/**"
       - "images/mira-switch/**"
       - "images/dev/rust-bpf/**"
+      - "images/dev/bpf-c/**"
       - "swd/**"
+      - "rp/**"
       - ".dockerignore"
       - ".github/workflows/image.yml"
   push:
@@ -22,7 +25,9 @@ on:
       - "images/mira-host/**"
       - "images/mira-switch/**"
       - "images/dev/rust-bpf/**"
+      - "images/dev/bpf-c/**"
       - "swd/**"
+      - "rp/**"
       - ".dockerignore"
       - ".github/workflows/image.yml"
     tags: ["v*"]
@@ -47,12 +52,24 @@ jobs:
       matrix:
         include:
           - image: mira-host
-            context: images/mira-host
+            context: .
+            file: images/mira-host/Dockerfile
+            build_args: |
+              BIN=build
+              DEV_IMAGE=localhost:5000/mira-dev-bpf-c:ci
+            toolchain: images/dev/bpf-c
+            dev_image: localhost:5000/mira-dev-bpf-c:ci
             platform: linux/amd64
             runner: ubuntu-24.04
             arch: amd64
           - image: mira-host
-            context: images/mira-host
+            context: .
+            file: images/mira-host/Dockerfile
+            build_args: |
+              BIN=build
+              DEV_IMAGE=localhost:5000/mira-dev-bpf-c:ci
+            toolchain: images/dev/bpf-c
+            dev_image: localhost:5000/mira-dev-bpf-c:ci
             platform: linux/arm64
             runner: ubuntu-24.04-arm
             arch: arm64
@@ -62,6 +79,8 @@ jobs:
             build_args: |
               BIN=build
               DEV_IMAGE=localhost:5000/mira-dev-rust-bpf:ci
+            toolchain: images/dev/rust-bpf
+            dev_image: localhost:5000/mira-dev-rust-bpf:ci
             platform: linux/amd64
             runner: ubuntu-24.04
             arch: amd64
@@ -71,37 +90,36 @@ jobs:
             build_args: |
               BIN=build
               DEV_IMAGE=localhost:5000/mira-dev-rust-bpf:ci
+            toolchain: images/dev/rust-bpf
+            dev_image: localhost:5000/mira-dev-rust-bpf:ci
             platform: linux/arm64
             runner: ubuntu-24.04-arm
             arch: arm64
     env:
       PUBLISH: ${{ github.event_name != 'pull_request' }}
       GHCR_IMAGE: ghcr.io/mirastacklabs-ai/${{ matrix.image }}
-      DEV_IMAGE: localhost:5000/mira-dev-rust-bpf:ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          driver-opts: network=host # lets buildkit reach the local toolchain registry (mira-switch only)
+          driver-opts: network=host # lets buildkit reach the local toolchain registry
 
-      # mira-switch compiles Rust: build the pinned toolchain image once per job and hand it to the Dockerfile via
+      # Both images compile from source: build the pinned toolchain image once per job and hand it to the Dockerfile via
       # a throwaway local registry (buildkit's docker-container driver cannot see locally built images).
       - name: Start local registry
-        if: matrix.image == 'mira-switch'
         run: docker run -d --name registry -p 5000:5000 registry:2.8.3
 
       - name: Build toolchain image
-        if: matrix.image == 'mira-switch'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: images/dev/rust-bpf
+          context: ${{ matrix.toolchain }}
           platforms: ${{ matrix.platform }}
           push: true
-          tags: ${{ env.DEV_IMAGE }}
+          tags: ${{ matrix.dev_image }}
           provenance: false
-          cache-from: type=gha,scope=dev-rust-bpf-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=dev-rust-bpf-${{ matrix.arch }}
+          cache-from: type=gha,scope=dev-${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=dev-${{ matrix.image }}-${{ matrix.arch }}
 
       # Build jobs never log in to Docker Hub: its org token is scoped to mirastack/* and would break
       # anonymous pulls of the base image and the buildkit SBOM scanner. Docker Hub is handled in merge.

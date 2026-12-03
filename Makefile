@@ -104,6 +104,10 @@ BPF_C_RUN    = $(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -v "$(CURDIR)":
 dev-image-bpf-c: ## Build the pinned C/eBPF toolchain image (mira-dev-bpf-c:local, images/dev/bpf-c)
 	$(DOCKER) build -t $(BPF_C_IMAGE) images/dev/bpf-c
 
+.PHONY: rp-dist-colima
+rp-dist-colima: override DOCKER = docker --context colima
+rp-dist-colima: dev-image-bpf-c rp-build
+
 rp-build: ## Build mira-pfcd + mira-dcb + pfc.bpf.o for arm64 and amd64 into rp/pfc/build/<arch>/ and images/mira-host/rp-dist/<arch>/ (needs dev-image-bpf-c)
 	$(BPF_C_RUN) sh -ec 'rm -rf build; make bpf; make user ARCH=arm64; make user ARCH=amd64; \
 	  for a in arm64 amd64; do mkdir -p /w/images/mira-host/rp-dist/$$a; cp build/$$a/* /w/images/mira-host/rp-dist/$$a/; done'
@@ -129,13 +133,16 @@ MIRA_HOST_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-host:dev
 
 .PHONY: image-mira-host image-push smoke-p0 smoke-all hooks
 
-image-mira-host: ## Build the mira-host image for the local arch (use DOCKER="docker --context colima-mira")
-	$(DOCKER) build -t $(MIRA_HOST_IMAGE) images/mira-host
+# Context is the repo root (rp/ is reachable for BIN=build). Local builds use the prebuilt, cross-compiled rp/pfc binaries.
+HOST_BUILD = -f images/mira-host/Dockerfile --build-arg BIN=prebuilt -t $(MIRA_HOST_IMAGE) .
+
+image-mira-host: ## Build the mira-host image for the local arch from `make rp-build` output (DOCKER="docker --context colima-mira")
+	$(DOCKER) build $(HOST_BUILD)
 
 IMAGE_REPOS ?= ghcr.io/mirastacklabs-ai/mira-host docker.io/mirastack/mira-host
 BUILDER     ?= mira-multiarch
 
-image-push: ## Multi-arch push of mira-host to GHCR and Docker Hub (TAG=0.1.0-dev1, never edge/latest; needs docker login)
+image-push: dev-image-bpf-c rp-build ## Multi-arch push of mira-host to GHCR and Docker Hub (TAG=0.1.0-dev1, never edge/latest; needs docker login)
 	@case "$(TAG)" in \
 	  "") echo "image-push: TAG is required, e.g. make image-push TAG=0.1.0-dev1 (CI publishes edge, latest and releases)"; exit 1;; \
 	  edge|latest) echo "image-push: TAG=$(TAG) is reserved for CI; pick another tag"; exit 1;; \
@@ -144,7 +151,7 @@ image-push: ## Multi-arch push of mira-host to GHCR and Docker Hub (TAG=0.1.0-de
 	@# QEMU binfmt is installed inside the Docker VM (privileged container), not on the host; no-op if present.
 	$(DOCKER) run --rm --privileged tonistiigi/binfmt:latest --install arm64,amd64 >/dev/null
 	$(DOCKER) buildx build --builder $(BUILDER) --platform linux/amd64,linux/arm64 \
-	  $(foreach r,$(IMAGE_REPOS),-t $(r):$(TAG)) --provenance=mode=max --sbom=true --push images/mira-host
+	  $(foreach r,$(IMAGE_REPOS),-t $(r):$(TAG)) --provenance=mode=max --sbom=true --push --build-arg BIN=prebuilt -f images/mira-host/Dockerfile .
 
 smoke-p0: ## Run the P0 smoke lab (rxe and siw) in the mira VM
 	labs/p0-smoke/smoke.sh
@@ -172,23 +179,23 @@ mira-host-bin: _need-cli ## Build only the mira binary for this host (cli/bin/mi
 	$(GO_RUN) -e CGO_ENABLED=0 -e GOOS=$(HOST_OS) -e GOARCH=$(HOST_ARCH) $(GO_IMAGE) \
 	  go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$(VERSION)" -o bin/mira-$(HOST_OS)-$(HOST_ARCH) ./cmd/mira
 
-labs-verify: mira-host-bin swd-dist-colima ## Build mira-host and mira-switch in one lab VM (MIRA_ARCH=aarch64|x86_64) and run `mira lab verify --all` there
+labs-verify: mira-host-bin swd-dist-colima rp-dist-colima ## Build mira-host and mira-switch in one lab VM (MIRA_ARCH=aarch64|x86_64) and run `mira lab verify --all` there
 	@command -v colima >/dev/null || { echo "labs-verify: colima not found on PATH"; exit 1; }; \
 	case "$(MIRA_ARCH)" in aarch64) p=mira;; x86_64) p=mira-amd64;; *) echo "labs-verify: unknown MIRA_ARCH $(MIRA_ARCH)"; exit 2;; esac; \
 	echo "=== labs-verify: $(MIRA_ARCH) (profile $$p) ==="; \
 	env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) vm/colima/mira-vm.sh up \
-	  && docker --context colima-$$p build -t $(MIRA_HOST_IMAGE) images/mira-host \
+	  && docker --context colima-$$p build $(HOST_BUILD) \
 	  && docker --context colima-$$p build $(SWITCH_BUILD) \
 	  && MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p
 
-swd-it: swd-dist-colima ## swd component tests (ETS, strict, ECN, tail drops) in one lab VM (MIRA_ARCH=aarch64|x86_64)
+swd-it: swd-dist-colima rp-dist-colima ## swd component tests (ETS, strict, ECN, tail drops) in one lab VM (MIRA_ARCH=aarch64|x86_64)
 	@case "$(MIRA_ARCH)" in aarch64) p=mira;; x86_64) p=mira-amd64;; *) echo "swd-it: unknown MIRA_ARCH $(MIRA_ARCH)"; exit 2;; esac; \
 	env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) vm/colima/mira-vm.sh up \
-	  && docker --context colima-$$p build -t $(MIRA_HOST_IMAGE) images/mira-host \
+	  && docker --context colima-$$p build $(HOST_BUILD) \
 	  && docker --context colima-$$p build $(SWITCH_BUILD) \
 	  && env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) DOCKER="docker --context colima-$$p" validation/p2-switch/swd-it.sh
 
-smoke-all: mira-host-bin swd-dist-colima ## Per existing lab VM: build mira-host and mira-switch, P0 smoke, then `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1)
+smoke-all: mira-host-bin swd-dist-colima rp-dist-colima ## Per existing lab VM: build mira-host and mira-switch, P0 smoke, then `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1)
 	@command -v colima >/dev/null || { echo "smoke-all: colima not found on PATH"; exit 1; }; \
 	rc=0; ran=0; summary=""; \
 	for a in $(SMOKE_ARCHES); do \
@@ -200,7 +207,7 @@ smoke-all: mira-host-bin swd-dist-colima ## Per existing lab VM: build mira-host
 	  [ "$$st" = Running ] || echo "INFO: starting $$p ($$st); it stays running afterwards"; \
 	  echo "=== smoke-all: $$a (profile $$p) ==="; ran=$$((ran + 1)); \
 	  if env -u MIRA_PROFILE MIRA_ARCH=$$a vm/colima/mira-vm.sh up \
-	     && docker --context colima-$$p build -t $(MIRA_HOST_IMAGE) images/mira-host \
+	     && docker --context colima-$$p build $(HOST_BUILD) \
 	     && docker --context colima-$$p build $(SWITCH_BUILD) \
 	     && env -u MIRA_PROFILE DOCKER="docker --context colima-$$p" labs/p0-smoke/smoke.sh; \
 	  then summary="$$summary$$a smoke: PASS\n"; \
