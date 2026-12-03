@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-03 20:05. Start here when resuming. **P2 is complete**: merged to `main`, tagged
+Last updated 2026-12-04 03:26. Start here when resuming. **P2 is complete**: merged to `main`, tagged
 `v0.2.0-alpha.1` (images `mira-host` and `mira-switch` published and signed). **P3 (lossless) is in progress** on branch
 `p3-lossless` (rebased onto `main`; spec [specs/p3-lossless.md](specs/p3-lossless.md)).
 
@@ -11,7 +11,7 @@ Last updated 2026-12-03 20:05. Start here when resuming. **P2 is complete**: mer
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress**. Done: `swd-qos` MMU/PFC/watchdog logic; config tables + QoS counters + CLI; idle-sleep swd (D30) + amd64 VM 6/10. Running: host BPF-qdisc pause agent (D31), switch integration (milestone 2), M3/M4 + golden 1/4 drafts | `p3-lossless` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (see "P3 resume notes") | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
@@ -54,6 +54,36 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
    deadlock ring + watchdog, pause storm); dev image `images/dev/` for clang/libbpf.
 2. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.
 3. P4 → P6 (P5 alongside) → prebuilt binaries → close-out diagrams → v1.0.
+
+## P3 resume notes
+
+Spec: `docs/specs/p3-lossless.md`; decisions D28–D32 in plan §14 (D31: host PFC holds packets in a `sch_bpf`
+qdisc because EDT leaked under sustained pause; D32: that qdisc also paces at `MIRA_PORT_SPEED` while PFC is on, and
+the 400G profile's response time is calibrated from measurement).
+
+Done and pushed on `p3-lossless`: `swd-qos` MMU/PFC/watchdog/scale (39 tests); host agent `rp/pfc` (`mira-pfcd`,
+`mira-dcb`, `sch_bpf` qdisc; holds through 1 s / 10 s storms with 0 host drops on both arches); self-contained
+`mira-host` build (`BIN=build|prebuilt`, repo-root context; `make rp-build` / `rp-dist-colima`); `swd-config` tables +
+QoS counters + `mira-cli` pfc/buffer/watermark/pfcwd commands; idle-sleep `mira-swd` (D30) + amd64 VM 6 vCPU / 10 GiB;
+drafts of labs M3, M4 and golden g1, g4 (not yet run).
+
+In flight at the time of writing (check `git log` / `git status` for what landed):
+
+1. Switch integration (milestone 2) in `swd/mira-swd` + `swd/swd-ebpf`: XDP redirects 0x8808; MMU admission with
+   tickets; PFC TX on the ingress port, RX pauses egress queues; watchdog; timers in the D30 sleep hook;
+   `GetQosCounters`/`ClearWatermarks`; metrics; `labs/p2-spike/bench.sh` fix; component tests. Interim result on
+   arm64: lossless 2:1 incast works (0 of 256k lost per flow). Open items: calibrate response time after D32 pacing
+   (measured need ~150 KB headroom at 1 Gb/s unpaced); root-cause shaped rxe 22–24 MiB/s vs P2's 114 MiB/s; make
+   lossy MMU drops visible in `show queue counters --json`; confirm JSON paths the M3/M4 drafts use (listed in the
+   drafts' checks).
+2. D32 pacing in `rp/pfc/pfc.bpf.c` (token bucket at `MIRA_PORT_SPEED` in dequeue).
+
+Then: prototype M3, M4, g1, g4 on both VMs (3 passes each on amd64), add them to `smoke-all`, run the full gate, PR,
+CI, merge, tag `v0.3.0-alpha.1`, update this handoff, start P4.
+
+Gotchas: `mira-host-init` skips `mira-pfcd attach` on `MIRA_RDMA=none` nodes; `sch_bpf` qdisc ids are global (named
+per netns inode); host XDP is `xdp.frags` (lab MTU 9500); clab `destroy --name` is a no-op (rewrite the topology
+name); never `make -n smoke-all`.
 
 ## P2 notes and gotchas
 
