@@ -1,6 +1,6 @@
 # P3 spec: lossless Ethernet (MMU, PFC, headroom, watchdog), M3–M4
 
-Status: approved 2026-12-03 (decisions D28–D31 in [plan §14](../plan.md#14-decisions-decided-2026-11-29)).
+Status: approved 2026-12-03 (decisions D28–D32 in [plan §14](../plan.md#14-decisions-decided-2026-11-29)).
 Exit criterion (plan §8): zero drops under incast with PFC; PFC deadlock reproducible and cleared by the watchdog;
 labs M3 and M4 pass `verify` on arm64 and amd64. Release: tag `v0.3.0-alpha.1`.
 
@@ -56,7 +56,9 @@ labs M3 and M4 pass `verify` on arm64 and amd64. Release: tag `v0.3.0-alpha.1`.
   per-priority FIFOs; dequeue serves the FIFOs in priority order and **skips priorities that are PFC-enabled and
   paused now**, arming the qdisc watchdog timer for the earliest `pause_until` so dequeue re-runs when a pause ends;
   quanta 0 (XON) clears the pause and kicks the qdisc. Queue limits are large (nothing is dropped while paused; a
-  limit hit is counted, never silent). `requests` counts packets held.
+  limit hit is counted, never silent). `requests` counts packets held. **Pacing (D32):** while installed, the qdisc
+  also paces dequeue at `MIRA_PORT_SPEED` (token bucket incl. 20 B wire overhead), like a NIC at line rate, so a
+  released backlog can't arrive faster than the link.
 - **Why not EDT (D28 as first written):** `skb->tstamp` is fixed at enqueue, so a refreshed pause can't extend a hold
   already queued; measured on arm64 a 1 s storm only throttled a flow instead of stopping it.
 - **`mira-dcb` shim (D29):** accepts and prints iproute2 `dcb` syntax: `dcb pfc set|show dev eth1 prio-pfc 3:on`,
@@ -81,8 +83,8 @@ All `show` commands take `--json`. Metrics add `mira_pg_*`, `mira_pfc_{tx,rx}_to
 
 Buffer time is preserved: `sim_bytes = real_bytes × sim_speed / real_speed`. Default profile `400G` models a generic
 400G-class switch: 64 MiB shared buffer per switch (≈ 168 KB at 1000 Mb/s, ≈ 34 KB at 200 Mb/s on amd64), headroom
-per lossless PG = `2 × MTU + (cable + response time) × rate`, computed from sim rates with a documented response time
-for the userspace data plane. Profiles are data (a table), so labs can switch them.
+per lossless PG = `2 × MTU + (cable + response time) × rate`, computed from sim rates; the response time is
+**calibrated by measurement** of the userspace data plane + host agent (D32) and documented in the profile. Profiles are data (a table), so labs can switch them.
 
 ## 7. Performance (D30)
 
