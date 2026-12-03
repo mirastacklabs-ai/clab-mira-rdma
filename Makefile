@@ -94,6 +94,20 @@ swd-dist: ## Build mira-swd for linux/arm64 and linux/amd64 into swd/target/dist
 	    cargo build --release -p mira-swd -p mira-cli && mkdir -p target/dist/amd64 && cp target/release/mira-swd target/release/mira-cli target/dist/amd64/; \
 	  fi'
 
+# Host PFC agent (rp/, plan D28): C + libbpf, built in images/dev/bpf-c. The BPF object is built once; the userspace tools
+# are built for both arches with a cross compiler (never under QEMU) and staged for the mira-host image.
+BPF_C_IMAGE ?= mira-dev-bpf-c:local
+BPF_C_RUN    = $(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -v "$(CURDIR)":/w -w /w/rp/pfc $(BPF_C_IMAGE)
+
+.PHONY: dev-image-bpf-c rp-build
+
+dev-image-bpf-c: ## Build the pinned C/eBPF toolchain image (mira-dev-bpf-c:local, images/dev/bpf-c)
+	$(DOCKER) build -t $(BPF_C_IMAGE) images/dev/bpf-c
+
+rp-build: ## Build mira-pfcd + mira-dcb + pfc.bpf.o for arm64 and amd64 into rp/pfc/build/<arch>/ and images/mira-host/rp-dist/<arch>/ (needs dev-image-bpf-c)
+	$(BPF_C_RUN) sh -ec 'rm -rf build; make bpf; make user ARCH=arm64; make user ARCH=amd64; \
+	  for a in arm64 amd64; do mkdir -p /w/images/mira-host/rp-dist/$$a; cp build/$$a/* /w/images/mira-host/rp-dist/$$a/; done'
+
 MIRA_SWITCH_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-switch:dev
 
 image-mira-switch: ## Build mira-switch from prebuilt binaries (run swd-dist first; DOCKER="docker --context colima-mira[-amd64]")

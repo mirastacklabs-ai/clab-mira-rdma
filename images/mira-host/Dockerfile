@@ -13,12 +13,15 @@ LABEL org.opencontainers.image.source="https://github.com/mirastacklabs-ai/clab-
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         rdma-core ibverbs-utils ibverbs-providers rdmacm-utils perftest \
-        iproute2 iputils-ping ethtool tcpdump iperf3 openmpi-bin ucx-utils \
+        iproute2 iputils-ping ethtool tcpdump iperf3 openmpi-bin ucx-utils libbpf1 \
     && rm -rf /var/lib/apt/lists/*
 
+# Host PFC agent (rp/, GPL-2.0): `make rp-build` stages the per-arch binaries into rp-dist/ (not committed).
+ARG TARGETARCH
+COPY rp-dist/${TARGETARCH}/mira-pfcd rp-dist/${TARGETARCH}/mira-dcb /usr/local/sbin/
 COPY mira-host-init /usr/local/sbin/mira-host-init
 COPY mira-dev /usr/local/bin/mira-dev
-RUN chmod 0755 /usr/local/sbin/mira-host-init /usr/local/bin/mira-dev
+RUN chmod 0755 /usr/local/sbin/mira-host-init /usr/local/sbin/mira-pfcd /usr/local/sbin/mira-dcb /usr/local/bin/mira-dev
 
 ENTRYPOINT ["/usr/local/sbin/mira-host-init"]
 CMD ["sleep","infinity"]

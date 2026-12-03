@@ -4,6 +4,9 @@
 #   MIRA_RDMA          rxe|siw|none (default rxe)
 #   MIRA_RDMA_NETDEV   netdev to attach to (default eth1)
 #   MIRA_NETDEV_TIMEOUT  seconds to wait for the netdev (default 60)
+#   MIRA_PFC           on|off (default on): start the host PFC agent (mira-pfcd, rp/) on the netdev; with no
+#                      priority enabled (mira-dcb pfc set ...) it never holds a packet
+#   MIRA_PORT_SPEED    simulated port speed in Mb/s for pause quanta (default 1000)
 set -euo pipefail
 
 log() { echo "mira-host-init: $*"; }
@@ -35,6 +38,15 @@ for ((i = 0; i < TIMEOUT; i++)); do
 done
 [[ -e "/sys/class/net/$NETDEV" ]] || die "netdev '$NETDEV' did not appear within ${TIMEOUT}s (is the link wired in the topology?)"
 log "netdev $NETDEV present"
+
+case "${MIRA_PFC:-on}" in
+  on)
+    # Never fatal: a lab without PFC support (older kernel, no BPF) must still run.
+    if /usr/local/sbin/mira-pfcd attach "$NETDEV"; then log "PFC agent attached to $NETDEV"
+    else log "WARNING: mira-pfcd failed on $NETDEV; continuing without host PFC"; fi ;;
+  off) log "MIRA_PFC=off, skipping the host PFC agent" ;;
+  *) die "MIRA_PFC must be on or off (got '${MIRA_PFC}')" ;;
+esac
 
 # RDMA devices are shared across netns, so the name must be globally unique and fit the IB name
 # limit (63 chars). Name: <type>-<lab>-<node> from Containerlab's labels; else <type>-<hostname>.
