@@ -18,3 +18,5 @@ serde_json.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+# Dev-only: checks that the mirrored scale model equals swd-qos's (a dev-dependency cycle is allowed).
+swd-qos.workspace = true

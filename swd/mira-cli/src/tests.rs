@@ -517,3 +517,585 @@ fn daemon_error_is_reported() {
         Err(CliError::Failed("cannot connect".into()))
     );
 }
+
+// ---- P3 commands ----
+
+use swd_config::control::{
+    PfcwdCounters, PgCounters, PoolCounters, PortQos, PrioCounters, QosCounters, QueueQosCounters,
+    WdState,
+};
+
+const CFG_P3: &str = r#"{
+  "PORT": {"Ethernet0": {}, "Ethernet4": {"speed": "500"}},
+  "PORT_QOS_MAP": {"Ethernet0": {"pfc_enable": "3"}},
+  "BUFFER_PROFILE": {"lossless": {"pool": "ingress_lossless_pool", "dynamic_th": "1", "xoff": "20000"}},
+  "BUFFER_PG": {"Ethernet0|3": {"profile": "lossless"}},
+  "PFC_WD": {"Ethernet0": {"detection_time": "150", "action": "forward"}}
+}"#;
+
+fn port_qos(name: &str, k: u64) -> PortQos {
+    PortQos {
+        port: name.into(),
+        pgs: (0..8u8)
+            .map(|pg| PgCounters {
+                pg,
+                watermark_bytes: if pg == 3 { 1000 * k } else { 0 },
+                headroom_watermark_bytes: if pg == 3 { 200 * k } else { 0 },
+                peak_bytes: if pg == 3 { 3000 * k } else { 0 },
+                headroom_peak_bytes: if pg == 3 { 700 * k } else { 0 },
+                headroom_overflow: if pg == 3 { 5 } else { 0 },
+                xoff: pg == 3,
+                ..Default::default()
+            })
+            .collect(),
+        queues: (0..8u8)
+            .map(|queue| QueueQosCounters {
+                queue,
+                watermark_bytes: u64::from(queue) * 10 * k,
+                peak_bytes: u64::from(queue) * 100 * k,
+                pfc_paused: queue == 3,
+                ..Default::default()
+            })
+            .collect(),
+        priorities: (0..8u8)
+            .map(|priority| PrioCounters {
+                priority,
+                pfc_tx_xoff: if priority == 3 { 7 * k } else { 0 },
+                pfc_tx_xon: if priority == 3 { 6 * k } else { 0 },
+                pfc_rx: if priority == 3 { 4 * k } else { 0 },
+                pause_duration_us: if priority == 3 { 1234 * k } else { 0 },
+            })
+            .collect(),
+        pfcwd: vec![PfcwdCounters {
+            queue: 3,
+            state: WdState::Stormed,
+            storms: 2,
+            restorations: 1,
+            drop_pkts: 9,
+            drop_bytes: 9000,
+        }],
+    }
+}
+
+fn fake_p3() -> FakeClient {
+    let mut f = FakeClient::new(ConfigDb::from_json_str(CFG_P3).unwrap());
+    f.qos = QosCounters {
+        ports: vec![port_qos("Ethernet0", 1), port_qos("Ethernet4", 2)],
+        pools: vec![PoolCounters {
+            name: "ingress_lossless_pool".into(),
+            kind: swd_config::PoolKind::Ingress,
+            size_bytes: 83_886,
+            used_bytes: 100,
+            watermark_bytes: 5000,
+            peak_bytes: 9000,
+        }],
+    };
+    f
+}
+
+fn json_of(f: &mut FakeClient, line: &str) -> serde_json::Value {
+    serde_json::from_str(&ok(f, line)).unwrap()
+}
+
+#[test]
+fn show_pfc_counters() {
+    let mut f = fake_p3();
+    let t = ok(&mut f, "show pfc counters");
+    assert!(t.contains("Port Rx") && t.contains("Port Tx XOFF") && t.contains("Port Tx XON"));
+    assert!(t.contains("PFC0") && t.contains("PFC7"));
+    let l = t
+        .lines()
+        .find(|l| l.starts_with("Ethernet0") && l.contains(" 7 "))
+        .unwrap();
+    assert_eq!(
+        l.split_whitespace().collect::<Vec<_>>(),
+        ["Ethernet0", "0", "0", "0", "7", "0", "0", "0", "0"]
+    );
+    assert!(t.contains("1234") && t.contains("2468"));
+    let one = ok(&mut f, "show pfc counters eth2");
+    assert!(one.contains("Ethernet4") && !one.contains("Ethernet0"));
+    let j = json_of(&mut f, "show pfc counters Ethernet0 --json");
+    let p = &j["ports"][0]["priorities"][3];
+    assert_eq!(j["ports"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        (
+            p["priority"].as_u64(),
+            p["pfc_tx_xoff"].as_u64(),
+            p["pfc_tx_xon"].as_u64(),
+            p["pfc_rx"].as_u64(),
+            p["pause_duration_us"].as_u64()
+        ),
+        (Some(3), Some(7), Some(6), Some(4), Some(1234))
+    );
+    assert_eq!(j["ports"][0]["priorities"].as_array().unwrap().len(), 8);
+    assert!(matches!(
+        err(&mut f, "show pfc counters Ethernet8"),
+        CliError::Failed(_)
+    ));
+    assert!(matches!(
+        err(&mut f, "show pfc counters bogus"),
+        CliError::Usage(_)
+    ));
+    assert!(matches!(err(&mut f, "show pfc"), CliError::Usage(_)));
+}
+
+#[test]
+fn show_priority_group_watermarks() {
+    let mut f = fake_p3();
+    let t = ok(&mut f, "show priority-group watermark");
+    assert!(t.contains("watermark") && t.contains("PG3") && t.contains("Ethernet4"));
+    assert!(t.contains("1000") && t.contains("2000"));
+    assert!(!t.contains("3000"));
+    assert!(t.contains("sim x 400"), "{t}");
+    let p = ok(&mut f, "show priority-group persistent-watermark Ethernet0");
+    assert!(p.contains("persistent watermark") && p.contains("3000") && !p.contains("Ethernet4"));
+    let h = ok(&mut f, "show priority-group watermark headroom");
+    assert!(h.contains("headroom") && h.contains("200") && h.contains("400"));
+    let hp = ok(
+        &mut f,
+        "show priority-group persistent-watermark headroom eth1",
+    );
+    assert!(hp.contains("700") && !hp.contains("Ethernet4"));
+    let j = json_of(&mut f, "show priority-group watermark --json");
+    assert_eq!(j["scale_factor"], 400.0);
+    let g = &j["ports"][0]["priority_groups"][3];
+    assert_eq!(g["watermark_bytes"], 1000);
+    assert_eq!(g["peak_bytes"], 3000);
+    assert_eq!(g["headroom_watermark_bytes"], 200);
+    assert_eq!(g["headroom_overflow"], 5);
+    assert_eq!(g["xoff"], true);
+    assert_eq!(g["real_watermark_bytes"], 400_000.0);
+    assert!(matches!(
+        err(&mut f, "show priority-group watermark headroom headroom"),
+        CliError::Usage(_)
+    ));
+}
+
+#[test]
+fn show_queue_watermarks() {
+    let mut f = fake_p3();
+    let t = ok(&mut f, "show queue watermark");
+    assert!(t.contains("Q0") && t.contains("Q7") && t.contains("70") && t.contains("140"));
+    let p = ok(&mut f, "show queue persistent-watermark eth1");
+    assert!(p.contains("700") && !p.contains("Ethernet4"));
+    let j = json_of(&mut f, "show queue watermark Ethernet4 --json");
+    let q = &j["ports"][0]["queues"][3];
+    assert_eq!(
+        (
+            q["watermark_bytes"].as_u64(),
+            q["peak_bytes"].as_u64(),
+            q["pfc_paused"].as_bool()
+        ),
+        (Some(60), Some(600), Some(true))
+    );
+    // The P2 command is untouched.
+    assert!(ok(&mut f, "show queue counters").contains("TxPkts"));
+}
+
+#[test]
+fn show_buffer_pool_and_information() {
+    let mut f = fake_p3();
+    let t = ok(&mut f, "show buffer pool watermark");
+    assert!(
+        t.contains("ingress_lossless_pool")
+            && t.contains("83886")
+            && t.contains("5000")
+            && t.contains("9000")
+    );
+    assert!(t.contains("32.0 MiB"), "real-eq of 83886 B x400: {t}");
+    let j = json_of(&mut f, "show buffer pool watermark --json");
+    let p = &j["pools"][0];
+    assert_eq!(
+        (
+            p["kind"].as_str(),
+            p["size_bytes"].as_u64(),
+            p["watermark_bytes"].as_u64(),
+            p["peak_bytes"].as_u64()
+        ),
+        (Some("ingress"), Some(83_886), Some(5000), Some(9000))
+    );
+
+    let t = ok(&mut f, "show buffer information");
+    assert!(
+        t.contains("Buffer pools")
+            && t.contains("egress_lossy_pool")
+            && t.contains("scale profile")
+    );
+    assert!(t.contains("lossless") && t.contains("dynamic 1") && t.contains("20000"));
+    assert!(t.contains("(derived)") || t.contains("Ethernet0"));
+    assert!(t.contains("Prio->PG") && t.contains("65535"));
+    let j = json_of(&mut f, "show buffer information --json");
+    assert_eq!(j["buffer_configured"], true);
+    assert_eq!(j["pools"].as_array().unwrap().len(), 2);
+    assert_eq!(j["profiles"][0]["name"], "lossless");
+    let e0 = &j["ports"][0];
+    assert_eq!(e0["pfc_enable"], serde_json::json!([3]));
+    assert_eq!(e0["priority_groups"][3]["xoff"], 20_000);
+    assert_eq!(e0["priority_groups"][3]["lossless"], true);
+    // Ethernet4 runs at 500 Mb/s with no pfc: all PGs lossy.
+    assert_eq!(j["ports"][1]["priority_groups"][3]["lossless"], false);
+}
+
+#[test]
+fn show_buffer_information_defaults() {
+    let mut f = fake();
+    let t = ok(&mut f, "show buffer information");
+    assert!(t.contains("All PGs lossy"), "{t}");
+    assert_eq!(
+        json_of(&mut f, "show buffer information --json")["buffer_configured"],
+        false
+    );
+}
+
+#[test]
+fn show_pfcwd() {
+    let mut f = fake_p3();
+    let c = ok(&mut f, "show pfcwd config");
+    let l0 = c.lines().find(|l| l.starts_with("Ethernet0")).unwrap();
+    assert_eq!(
+        l0.split_whitespace().collect::<Vec<_>>(),
+        ["Ethernet0", "enabled", "forward", "150", "200", "3"]
+    );
+    assert!(
+        c.lines()
+            .any(|l| l.starts_with("Ethernet4") && l.contains("disabled"))
+    );
+    let j = json_of(&mut f, "show pfcwd config eth1 --json");
+    assert_eq!(j["ports"][0]["enabled"], true);
+    assert_eq!(j["ports"][0]["detection_time_ms"], 150);
+    assert_eq!(j["ports"][0]["action"], "forward");
+    assert_eq!(j["ports"][0]["queues"], serde_json::json!([3]));
+    let s = ok(&mut f, "show pfcwd stats");
+    assert!(s.contains("stormed") && s.contains("9000") && s.contains("StormDetected"));
+    let j = json_of(&mut f, "show pfcwd stats Ethernet0 --json");
+    let w = &j["ports"][0]["pfcwd"][0];
+    assert_eq!(
+        (
+            w["state"].as_str(),
+            w["storms"].as_u64(),
+            w["restorations"].as_u64(),
+            w["drop_pkts"].as_u64(),
+            w["drop_bytes"].as_u64()
+        ),
+        (Some("stormed"), Some(2), Some(1), Some(9), Some(9000))
+    );
+    f.qos.ports.iter_mut().for_each(|p| p.pfcwd.clear());
+    assert!(ok(&mut f, "show pfcwd stats").contains("No PFC watchdog queues"));
+    assert!(matches!(err(&mut f, "show pfcwd"), CliError::Usage(_)));
+}
+
+#[test]
+fn clear_watermarks_cmd() {
+    let mut f = fake_p3();
+    assert!(ok(&mut f, "clear watermarks").contains("cleared"));
+    ok(&mut f, "clear watermarks eth2");
+    assert_eq!(f.cleared_watermarks, vec![None, Some("Ethernet4".into())]);
+    assert!(f.cleared.is_empty(), "counters untouched");
+    assert!(matches!(
+        err(&mut f, "clear watermarks bogus"),
+        CliError::Usage(_)
+    ));
+    assert!(matches!(err(&mut f, "clear nothing"), CliError::Usage(_)));
+}
+
+#[test]
+fn config_pfcwd() {
+    let mut f = fake_p3();
+    ok(
+        &mut f,
+        "config pfcwd start --action drop --detection-time 300",
+    );
+    let db = &f.config;
+    // A global start replaces per-port overrides.
+    assert_eq!(db.pfc_wd.len(), 1);
+    let g = &db.pfc_wd["GLOBAL"];
+    assert_eq!(
+        (
+            g.action.as_deref(),
+            g.detection_time.as_deref(),
+            g.restoration_time.as_deref()
+        ),
+        (Some("drop"), Some("300"), None)
+    );
+    let e = eff(&f);
+    assert!(e.port("Ethernet0").unwrap().pfcwd.enabled);
+    assert_eq!(e.port("Ethernet0").unwrap().pfcwd.detection_ms, 300);
+    // Per-port stop while GLOBAL is on writes a disabled override.
+    ok(&mut f, "config pfcwd stop eth1");
+    assert_eq!(
+        f.config.pfc_wd["Ethernet0"].status.as_deref(),
+        Some("disabled")
+    );
+    assert!(!eff(&f).port("Ethernet0").unwrap().pfcwd.enabled);
+    // Per-port start re-enables it with its own settings and keeps GLOBAL for the others.
+    ok(&mut f, "config pfcwd start --restoration-time 50 Ethernet0");
+    let p = &f.config.pfc_wd["Ethernet0"];
+    assert_eq!(
+        (p.status.as_deref(), p.restoration_time.as_deref()),
+        (None, Some("50"))
+    );
+    assert!(f.config.pfc_wd.contains_key("GLOBAL"));
+    // Global stop clears everything.
+    ok(&mut f, "config pfcwd stop");
+    assert!(f.config.pfc_wd.is_empty());
+    // Per-port start without GLOBAL, then stop removes the entry.
+    ok(&mut f, "config pfcwd start Ethernet4");
+    assert!(f.config.pfc_wd.contains_key("Ethernet4"));
+    ok(&mut f, "config pfcwd stop Ethernet4");
+    assert!(f.config.pfc_wd.is_empty());
+    // Errors
+    for l in [
+        "config pfcwd start --action stop",
+        "config pfcwd start --detection-time 0",
+        "config pfcwd start --restoration-time abc",
+        "config pfcwd start Ethernet44",
+    ] {
+        assert!(
+            matches!(err(&mut f, l), CliError::Failed(_) | CliError::Usage(_)),
+            "{l}"
+        );
+    }
+    assert!(matches!(
+        err(&mut f, "config pfcwd stop --action drop"),
+        CliError::Usage(_)
+    ));
+    assert!(matches!(
+        err(&mut f, "config pfcwd restart"),
+        CliError::Usage(_)
+    ));
+    assert!(matches!(
+        err(&mut f, "config pfcwd start bogus"),
+        CliError::Usage(_)
+    ));
+}
+
+#[test]
+fn config_interface_pfc_priority() {
+    let mut f = fake_p3();
+    ok(&mut f, "config interface pfc priority Ethernet0 4 on");
+    assert_eq!(eff(&f).port("Ethernet0").unwrap().pfc_enable, vec![3, 4]);
+    ok(&mut f, "config interface pfc priority eth1 3 off");
+    assert_eq!(eff(&f).port("Ethernet0").unwrap().pfc_enable, vec![4]);
+    ok(&mut f, "config interface pfc priority eth2 3 on");
+    assert_eq!(eff(&f).port("Ethernet4").unwrap().pfc_enable, vec![3]);
+    // Idempotent
+    ok(&mut f, "config interface pfc priority eth2 3 on");
+    assert_eq!(
+        f.config.port_qos_map["Ethernet4"].pfc_enable.as_deref(),
+        Some("3")
+    );
+    ok(&mut f, "config interface pfc priority eth2 3 off");
+    assert!(eff(&f).port("Ethernet4").unwrap().pfc_enable.is_empty());
+    assert!(matches!(
+        err(&mut f, "config interface pfc priority eth1 8 on"),
+        CliError::Failed(_)
+    ));
+    assert!(matches!(
+        err(&mut f, "config interface pfc priority Ethernet40 1 on"),
+        CliError::Failed(_)
+    ));
+    assert!(matches!(
+        err(&mut f, "config interface pfc priority eth1 1 maybe"),
+        CliError::Usage(_)
+    ));
+}
+
+#[test]
+fn config_buffer_profile() {
+    let mut f = fake_p3();
+    ok(
+        &mut f,
+        "config buffer profile add pg_lossless --pool ingress_lossless_pool --size 1500 --static-th 9000 --xoff 12000 --xon 4000 --xon-offset 2000",
+    );
+    let p = &f.config.buffer_profile["pg_lossless"];
+    assert_eq!(
+        (
+            p.pool.as_deref(),
+            p.size.as_deref(),
+            p.static_th.as_deref(),
+            p.dynamic_th.as_deref(),
+            p.xoff.as_deref(),
+            p.xon.as_deref(),
+            p.xon_offset.as_deref()
+        ),
+        (
+            Some("ingress_lossless_pool"),
+            Some("1500"),
+            Some("9000"),
+            None,
+            Some("12000"),
+            Some("4000"),
+            Some("2000")
+        )
+    );
+    // set switches the threshold mode and keeps other fields.
+    ok(
+        &mut f,
+        "config buffer profile set pg_lossless --dynamic-th 2 --xoff 8000",
+    );
+    let p = &f.config.buffer_profile["pg_lossless"];
+    assert_eq!(
+        (
+            p.static_th.as_deref(),
+            p.dynamic_th.as_deref(),
+            p.xoff.as_deref(),
+            p.size.as_deref()
+        ),
+        (None, Some("2"), Some("8000"), Some("1500"))
+    );
+    let e = eff(&f);
+    assert_eq!(
+        e.buffer_profiles
+            .iter()
+            .find(|p| p.name == "pg_lossless")
+            .unwrap()
+            .xoff,
+        Some(8000)
+    );
+    // Errors: duplicate add, set of unknown, missing pool, both thresholds, bad values, unknown pool.
+    for (l, kind) in [
+        (
+            "config buffer profile add pg_lossless --pool ingress_lossless_pool",
+            "failed",
+        ),
+        ("config buffer profile set nope --size 1", "failed"),
+        ("config buffer profile add x --size 1", "failed"),
+        (
+            "config buffer profile add x --pool ingress_lossless_pool --dynamic-th 1 --static-th 2",
+            "failed",
+        ),
+        (
+            "config buffer profile add x --pool ingress_lossless_pool --dynamic-th 9",
+            "failed",
+        ),
+        ("config buffer profile add x --pool nowhere", "failed"),
+        ("config buffer profile set pg_lossless", "failed"),
+        ("config buffer profile add x --bogus 1", "usage"),
+    ] {
+        let e = err(&mut f, l);
+        assert!(
+            matches!(
+                (&e, kind),
+                (CliError::Failed(_), "failed") | (CliError::Usage(_), "usage")
+            ),
+            "{l}: {e:?}"
+        );
+    }
+    assert!(
+        !f.config.buffer_profile.contains_key("x"),
+        "failed edits are not applied"
+    );
+    ok(&mut f, "config buffer profile remove pg_lossless");
+    assert!(!f.config.buffer_profile.contains_key("pg_lossless"));
+    assert!(matches!(
+        err(&mut f, "config buffer profile remove pg_lossless"),
+        CliError::Failed(_)
+    ));
+    // A profile that a PG uses cannot be removed (the whole config would be invalid).
+    assert!(matches!(
+        err(&mut f, "config buffer profile remove lossless"),
+        CliError::Failed(_)
+    ));
+}
+
+#[test]
+fn config_buffer_pg_and_queue() {
+    let mut f = fake_p3();
+    ok(
+        &mut f,
+        "config buffer profile add other --pool ingress_lossless_pool --xoff 5000",
+    );
+    // Range on one port merges with the existing Ethernet0|3 assignment per profile.
+    ok(&mut f, "config buffer pg eth1|3-4 --profile lossless");
+    assert_eq!(
+        f.config.buffer_pg.keys().collect::<Vec<_>>(),
+        ["Ethernet0|3-4"]
+    );
+    // Replace one PG inside the range.
+    ok(&mut f, "config buffer pg Ethernet0|4 --profile other");
+    assert_eq!(
+        f.config.buffer_pg.keys().collect::<Vec<_>>(),
+        ["Ethernet0|3", "Ethernet0|4"]
+    );
+    assert_eq!(
+        f.config.buffer_pg["Ethernet0|4"].profile.as_deref(),
+        Some("other")
+    );
+    // A bare range applies to all ports.
+    ok(&mut f, "config buffer pg 0-1 --profile other");
+    let keys: Vec<_> = f.config.buffer_pg.keys().cloned().collect();
+    assert_eq!(
+        keys,
+        [
+            "Ethernet0|0-1",
+            "Ethernet0|3",
+            "Ethernet0|4",
+            "Ethernet4|0-1"
+        ]
+    );
+    // none removes.
+    ok(&mut f, "config buffer pg Ethernet0|0-4 --profile none");
+    let keys: Vec<_> = f.config.buffer_pg.keys().cloned().collect();
+    assert_eq!(keys, ["Ethernet4|0-1"]);
+    let e = eff(&f);
+    assert_eq!(
+        e.port("Ethernet4").unwrap().pgs[1].profile.as_deref(),
+        Some("other")
+    );
+    // Queues use egress profiles.
+    ok(
+        &mut f,
+        "config buffer profile add q --pool egress_lossy_pool --size 3000 --dynamic-th -2",
+    );
+    ok(&mut f, "config buffer queue 0-2 --profile q");
+    assert_eq!(
+        eff(&f).port("Ethernet4").unwrap().queues[2].buffer.size,
+        3000
+    );
+    assert_eq!(
+        f.config.buffer_queue.keys().collect::<Vec<_>>(),
+        ["Ethernet0|0-2", "Ethernet4|0-2"]
+    );
+    // Wrong pool kind, unknown profile/port, bad range, missing flag.
+    assert!(matches!(
+        err(&mut f, "config buffer pg 0 --profile q"),
+        CliError::Failed(_)
+    ));
+    assert!(matches!(
+        err(&mut f, "config buffer queue 0 --profile other"),
+        CliError::Failed(_)
+    ));
+    assert!(matches!(
+        err(&mut f, "config buffer pg 0 --profile zzz"),
+        CliError::Failed(_)
+    ));
+    assert!(matches!(
+        err(&mut f, "config buffer pg Ethernet40|0 --profile other"),
+        CliError::Failed(_)
+    ));
+    assert!(matches!(
+        err(&mut f, "config buffer pg 9 --profile other"),
+        CliError::Failed(_)
+    ));
+    assert!(matches!(
+        err(&mut f, "config buffer pg 4-3 --profile other"),
+        CliError::Failed(_)
+    ));
+    assert!(matches!(
+        err(&mut f, "config buffer pg 0"),
+        CliError::Usage(_)
+    ));
+    assert!(matches!(err(&mut f, "config buffer"), CliError::Usage(_)));
+}
+
+#[test]
+fn p3_edits_apply_whole_config_once() {
+    let mut f = fake_p3();
+    ok(&mut f, "config interface pfc priority eth1 4 on");
+    let kinds: Vec<_> = f
+        .requests
+        .iter()
+        .map(|r| matches!(r, Request::GetConfig | Request::ApplyConfig { .. }))
+        .collect();
+    assert_eq!(kinds, [true, true]);
+}

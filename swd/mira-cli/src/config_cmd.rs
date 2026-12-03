@@ -3,6 +3,7 @@
 
 use crate::args::Args;
 use crate::ctx::{CliError, Ctx, usage};
+use crate::pfc_cmd as pfc;
 use std::path::PathBuf;
 use swd_config::{
     ConfigDb, DEFAULT_DSCP_MAP, EffectiveConfig, NUM_DSCP, NUM_QUEUES, default_dscp_map, naming,
@@ -46,9 +47,88 @@ pub fn run(ctx: &mut Ctx, a: &Args) -> Result<(), CliError> {
             a.allow(&[]).or_else(usage)?;
             edit(ctx, |db, _| interface_ip(db, *op == "add", port, cidr))
         }
-        _ => usage(
-            "usage: config reload [file] | save | qos dscp-tc <dscp> <tc> | scheduler <q|port|q> --type --weight | wred <profile> --min --max --prob --ecn on|off | queue <q|port|q> --wred-profile --max-bytes | interface ip add|remove <port> <cidr>",
-        ),
+        ["pfcwd", op @ ("start" | "stop"), rest @ ..] if rest.len() <= 1 => {
+            let start = *op == "start";
+            if start {
+                a.allow(&["action", "detection-time", "restoration-time"])
+                    .or_else(usage)?;
+            } else {
+                a.allow(&[]).or_else(usage)?;
+            }
+            let port = match rest.first() {
+                Some(p) => Some(
+                    naming::normalize_port(p)
+                        .ok_or_else(|| CliError::Usage(format!("invalid port {p:?}")))?,
+                ),
+                None => None,
+            };
+            edit(ctx, |db, _| {
+                pfc::pfcwd(
+                    db,
+                    start,
+                    port.as_deref(),
+                    a.flag("action"),
+                    a.flag("detection-time"),
+                    a.flag("restoration-time"),
+                )
+            })
+        }
+        [
+            "interface",
+            "pfc",
+            "priority",
+            port,
+            prio,
+            state @ ("on" | "off"),
+        ] => {
+            a.allow(&[]).or_else(usage)?;
+            let port = naming::normalize_port(port)
+                .ok_or_else(|| CliError::Usage(format!("invalid port {port:?}")))?;
+            edit(ctx, |db, eff| {
+                pfc::pfc_priority(db, eff, &port, prio, *state == "on")
+            })
+        }
+        ["buffer", "profile", op @ ("add" | "set"), name] => {
+            const F: [&str; 7] = [
+                "pool",
+                "size",
+                "dynamic-th",
+                "static-th",
+                "xoff",
+                "xon",
+                "xon-offset",
+            ];
+            a.allow(&F).or_else(usage)?;
+            let flags: std::collections::BTreeMap<String, String> = F
+                .iter()
+                .filter_map(|f| a.flag(f).map(|v| (f.to_string(), v.to_string())))
+                .collect();
+            edit(ctx, |db, _| {
+                pfc::buffer_profile(db, *op == "add", name, &flags)
+            })
+        }
+        ["buffer", "profile", "remove", name] => {
+            a.allow(&[]).or_else(usage)?;
+            edit(ctx, |db, _| {
+                db.buffer_profile
+                    .remove(*name)
+                    .map(|_| ())
+                    .ok_or_else(|| format!("unknown buffer profile {name:?}"))
+            })
+        }
+        ["buffer", which @ ("pg" | "queue"), target] => {
+            a.allow(&["profile"]).or_else(usage)?;
+            let profile = a
+                .flag("profile")
+                .ok_or_else(|| CliError::Usage("--profile NAME|none is required".into()))?;
+            edit(ctx, |db, _| {
+                pfc::buffer_assign(db, *which == "pg", target, profile)
+            })
+        }
+        _ => usage(format!(
+            "usage: config reload [file] | save | qos dscp-tc <dscp> <tc> | scheduler <q|port|q> --type --weight | wred <profile> --min --max --prob --ecn on|off | queue <q|port|q> --wred-profile --max-bytes | interface ip add|remove <port> <cidr>\n       {}",
+            pfc::CONFIG_USAGE
+        )),
     }
 }
 

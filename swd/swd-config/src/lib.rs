@@ -5,9 +5,11 @@
 pub mod control;
 mod effective;
 pub mod naming;
+mod qos;
 mod schema;
 
 pub use effective::*;
+pub use qos::*;
 pub use schema::*;
 
 /// Default path of the switch configuration.

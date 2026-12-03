@@ -5,6 +5,7 @@ mod args;
 mod client;
 mod config_cmd;
 mod ctx;
+mod pfc_cmd;
 mod render;
 mod show_cmd;
 
@@ -21,7 +22,15 @@ const USAGE: &str = "usage: mira-cli [--help] <command>
   config interface ip add|remove <port> <cidr>
   show interfaces status | interfaces counters | queue counters [port] | qos map dscp-tc
        scheduler | wred | ip route | arp | version        (all take --json)
-  clear counters
+  config pfcwd start|stop [--action drop|forward] [--detection-time MS] [--restoration-time MS] [port]
+  config interface pfc priority <port> <prio> on|off
+  config buffer profile add|set <name> --pool P --size B --dynamic-th N|--static-th B --xoff B --xon B --xon-offset B
+  config buffer profile remove <name>
+  config buffer pg|queue <[port|]range> --profile NAME|none
+  show pfc counters [port] | priority-group watermark|persistent-watermark [headroom] [port]
+       queue watermark|persistent-watermark [port] | buffer pool watermark | buffer information
+       pfcwd config|stats [port]                           (all take --json)
+  clear counters | clear watermarks [port]
 
 Environment: MIRA_SWD_SOCKET (default /run/mira/swd.sock), MIRA_CONFIG (default /etc/mira/config_db.json)";
 

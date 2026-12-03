@@ -59,18 +59,34 @@ pub fn run(ctx: &mut Ctx, a: &Args) -> Result<(), CliError> {
             a.allow(&["json"]).or_else(usage)?;
             version(ctx, json)
         }
-        _ => usage(SHOW_USAGE),
+        ["pfc", ..]
+        | ["priority-group", ..]
+        | ["queue", "watermark" | "persistent-watermark", ..]
+        | ["buffer", ..]
+        | ["pfcwd", ..] => crate::pfc_cmd::show(ctx, a),
+        _ => usage(format!(
+            "{SHOW_USAGE}\n       {}",
+            crate::pfc_cmd::SHOW_USAGE
+        )),
     }
 }
 
 pub fn clear(ctx: &mut Ctx, a: &Args) -> Result<(), CliError> {
-    if a.words() != ["clear", "counters"] {
-        return usage("usage: clear counters");
-    }
     a.allow(&[]).or_else(usage)?;
-    ctx.clear_counters(None)?;
-    writeln!(ctx.out, "Counters cleared")?;
-    Ok(())
+    match a.words().as_slice() {
+        ["clear", "counters"] => {
+            ctx.clear_counters(None)?;
+            writeln!(ctx.out, "Counters cleared")?;
+            Ok(())
+        }
+        ["clear", "watermarks"] => crate::pfc_cmd::clear_watermarks(ctx, None),
+        ["clear", "watermarks", p] => {
+            let port = naming::normalize_port(p)
+                .ok_or_else(|| CliError::Usage(format!("invalid port {p:?}")))?;
+            crate::pfc_cmd::clear_watermarks(ctx, Some(port))
+        }
+        _ => usage("usage: clear counters | clear watermarks [port]"),
+    }
 }
 
 /// Seconds between the two samples used for rates; 0 disables rates.

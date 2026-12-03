@@ -2,6 +2,7 @@
 //! Validation and the resolved ("effective") configuration with defaults applied.
 
 use crate::naming;
+use crate::qos::{self, BufferPoolConfig, BufferProfileConfig, PfcWdConfig, PgBuffer, QueueBuffer};
 use crate::schema::ConfigDb;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -108,6 +109,8 @@ pub struct QueueConfig {
     pub max_bytes: u64,
     pub wred_profile: Option<String>,
     pub wred: Option<WredConfig>,
+    /// Shared-buffer profile of the queue (P3).
+    pub buffer: QueueBuffer,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,6 +129,17 @@ pub struct PortConfig {
     pub dscp_to_tc: Vec<u8>,
     /// 8 entries, queue 0..7.
     pub queues: Vec<QueueConfig>,
+    /// Lossless priorities (`PORT_QOS_MAP.pfc_enable`), sorted. A queue's priority is its index.
+    pub pfc_enable: Vec<u8>,
+    /// Name of the priority-to-PG map.
+    pub pfc_pg_map: String,
+    /// 8 entries, priority -> PG.
+    pub prio_to_pg: Vec<u8>,
+    /// Quanta sent with a PFC XOFF (`swd_qos::PfcTxConfig::for_speed(pfc_quanta, speed_mbps)`).
+    pub pfc_quanta: u16,
+    /// 8 ingress PGs.
+    pub pgs: Vec<PgBuffer>,
+    pub pfcwd: PfcWdConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +168,15 @@ pub struct EffectiveConfig {
     pub schedulers: Vec<SchedulerConfig>,
     pub wred_profiles: Vec<WredConfig>,
     pub ecmp: EcmpConfig,
+    /// Ingress and egress pools (configured or derived from the scale profile).
+    pub buffer_pools: Vec<BufferPoolConfig>,
+    /// `BUFFER_PROFILE` entries as configured.
+    pub buffer_profiles: Vec<BufferProfileConfig>,
+    /// Priority-to-PG maps (including the built-in identity `DEFAULT`).
+    pub pfc_pg_maps: BTreeMap<String, Vec<u8>>,
+    /// Any BUFFER_* table or `pfc_enable` is present. When `false`, swd keeps the P2 queueing behaviour
+    /// (static `max_bytes`, no MMU).
+    pub buffer_configured: bool,
 }
 
 impl EffectiveConfig {
@@ -423,8 +446,15 @@ impl ConfigDb {
                     max_bytes: DEFAULT_QUEUE_MAX_BYTES,
                     wred_profile: None,
                     wred: None,
+                    buffer: QueueBuffer {
+                        lossless: false,
+                        profile: None,
+                        size: 0,
+                        threshold: qos::BufferThreshold::Dynamic(0),
+                    },
                 })
                 .collect();
+            let (pfc_enable, pfc_pg_map, prio_to_pg, pfc_quanta) = qos::port_defaults();
             ports.insert(
                 index,
                 PortConfig {
@@ -438,6 +468,12 @@ impl ConfigDb {
                     dscp_tc_map: DEFAULT_DSCP_MAP.into(),
                     dscp_to_tc: default_dscp_map(),
                     queues,
+                    pfc_enable,
+                    pfc_pg_map,
+                    prio_to_pg,
+                    pfc_quanta,
+                    pgs: vec![],
+                    pfcwd: PfcWdConfig::default(),
                 },
             );
         }
@@ -542,6 +578,9 @@ impl ConfigDb {
             }
         }
 
+        // Buffers, PFC, watchdog (P3)
+        let q = qos::resolve(self, &mut ports, &scale_profile, scale_real_mbps)?;
+
         // ECMP
         let mut ecmp = EcmpConfig {
             hash_seed: 0,
@@ -593,6 +632,10 @@ impl ConfigDb {
             schedulers: scheds.into_values().collect(),
             wred_profiles: wreds.into_values().collect(),
             ecmp,
+            buffer_pools: q.pools,
+            buffer_profiles: q.profiles,
+            pfc_pg_maps: q.pg_maps,
+            buffer_configured: q.buffer_configured,
         })
     }
 }

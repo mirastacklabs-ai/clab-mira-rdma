@@ -36,6 +36,27 @@ pub struct ConfigDb {
     pub wred_profile: Table<WredProfileEntry>,
     #[serde(rename = "ECMP", default, skip_serializing_if = "is_empty")]
     pub ecmp: Table<EcmpEntry>,
+    /// Key = pool name (`ingress_lossless_pool`, `egress_lossy_pool` when absent).
+    #[serde(rename = "BUFFER_POOL", default, skip_serializing_if = "is_empty")]
+    pub buffer_pool: Table<BufferPoolEntry>,
+    #[serde(rename = "BUFFER_PROFILE", default, skip_serializing_if = "is_empty")]
+    pub buffer_profile: Table<BufferProfileEntry>,
+    /// Key `Ethernet0|3-4` (port list `Ethernet0,Ethernet4` and PG range `3-4` allowed).
+    #[serde(rename = "BUFFER_PG", default, skip_serializing_if = "is_empty")]
+    pub buffer_pg: Table<BufferAssignEntry>,
+    /// Key `Ethernet0|0-2` (same key syntax as `BUFFER_PG`).
+    #[serde(rename = "BUFFER_QUEUE", default, skip_serializing_if = "is_empty")]
+    pub buffer_queue: Table<BufferAssignEntry>,
+    /// Key = map name; fields `"0".."7"` (priority) -> `"0".."7"` (PG).
+    #[serde(
+        rename = "PFC_PRIORITY_TO_PRIORITY_GROUP_MAP",
+        default,
+        skip_serializing_if = "is_empty"
+    )]
+    pub pfc_priority_to_priority_group_map: Table<Table<String>>,
+    /// Key `GLOBAL` or a port name. An entry enables the watchdog (unless `status` is `disabled`).
+    #[serde(rename = "PFC_WD", default, skip_serializing_if = "is_empty")]
+    pub pfc_wd: Table<PfcWdEntry>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +87,73 @@ pub struct PortEntry {
 pub struct PortQosMap {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dscp_to_tc_map: Option<String>,
+    /// Comma-joined lossless priorities, e.g. `3,4`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pfc_enable: Option<String>,
+    /// Name of a `PFC_PRIORITY_TO_PRIORITY_GROUP_MAP` (default: identity).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pfc_to_pg_map: Option<String>,
+    /// Quanta sent with a PFC XOFF (1..=65535, default 65535).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pfc_quanta: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BufferPoolEntry {
+    /// `ingress` or `egress`.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Sim bytes. Default: derived from the scale profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BufferProfileEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<String>,
+    /// Reserved bytes per PG or queue (outside the pool).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+    /// `-7..=3`, `alpha = 2^dynamic_th`. Exclusive with `static_th`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamic_th: Option<String>,
+    /// Fixed shared bytes. Exclusive with `dynamic_th`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_th: Option<String>,
+    /// Headroom bytes (ingress lossless PGs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xoff: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xon_offset: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BufferAssignEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PfcWdEntry {
+    /// `enabled` (default) or `disabled` (a port entry that overrides `GLOBAL`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// Milliseconds (default 200).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detection_time: Option<String>,
+    /// Milliseconds (default 200).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restoration_time: Option<String>,
+    /// `drop` (default) or `forward`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

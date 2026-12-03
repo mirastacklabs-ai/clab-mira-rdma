@@ -42,7 +42,7 @@ impl Client for UnixClient {
 pub mod fake {
     use super::*;
     use swd_config::ConfigDb;
-    use swd_config::control::{Counters, Fib, State};
+    use swd_config::control::{Counters, Fib, QosCounters, State};
 
     /// In-memory swd: applies configs the way the daemon does (validate, then replace).
     pub struct FakeClient {
@@ -53,6 +53,9 @@ pub mod fake {
         pub state: State,
         pub requests: Vec<Request>,
         pub cleared: Vec<Option<String>>,
+        /// Returned by `get_qos_counters`.
+        pub qos: QosCounters,
+        pub cleared_watermarks: Vec<Option<String>>,
     }
 
     impl FakeClient {
@@ -69,6 +72,8 @@ pub mod fake {
                 },
                 requests: vec![],
                 cleared: vec![],
+                qos: QosCounters::default(),
+                cleared_watermarks: vec![],
             }
         }
     }
@@ -107,6 +112,13 @@ pub mod fake {
                 Request::GetState => Response::State {
                     state: self.state.clone(),
                 },
+                Request::GetQosCounters => Response::QosCounters {
+                    qos: self.qos.clone(),
+                },
+                Request::ClearWatermarks { port } => {
+                    self.cleared_watermarks.push(port.clone());
+                    Response::Cleared
+                }
             })
         }
     }

@@ -4,7 +4,7 @@
 use crate::client::Client;
 use std::path::PathBuf;
 use std::time::Duration;
-use swd_config::control::{Counters, Fib, Request, Response, State};
+use swd_config::control::{Counters, Fib, QosCounters, Request, Response, State};
 use swd_config::{ConfigDb, EffectiveConfig};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -85,6 +85,20 @@ impl Ctx<'_> {
         match self.call(Request::ClearCounters { port })? {
             Response::Cleared => Ok(()),
             r => self.unexpected("clear_counters", r),
+        }
+    }
+
+    pub fn get_qos_counters(&mut self) -> Result<QosCounters, CliError> {
+        match self.call(Request::GetQosCounters)? {
+            Response::QosCounters { qos } => Ok(qos),
+            r => self.unexpected("get_qos_counters", r),
+        }
+    }
+
+    pub fn clear_watermarks(&mut self, port: Option<String>) -> Result<(), CliError> {
+        match self.call(Request::ClearWatermarks { port })? {
+            Response::Cleared => Ok(()),
+            r => self.unexpected("clear_watermarks", r),
         }
     }
 

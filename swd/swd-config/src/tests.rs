@@ -210,7 +210,10 @@ proptest! {
         db.port.insert("Ethernet0".into(), PortEntry::default());
         let m = entries.iter().map(|(d, t)| (d.to_string(), t.to_string())).collect();
         db.dscp_to_tc_map.insert("M".into(), m);
-        db.port_qos_map.insert("Ethernet0".into(), PortQosMap { dscp_to_tc_map: Some("M".into()) });
+        db.port_qos_map.insert("Ethernet0".into(), PortQosMap {
+                dscp_to_tc_map: Some("M".into()),
+                ..Default::default()
+            });
         let json = db.to_json_string();
         let e = ConfigDb::from_json_str(&json).unwrap().validate().unwrap();
         let got = &e.port("Ethernet0").unwrap().dscp_to_tc;
@@ -238,6 +241,332 @@ proptest! {
         prop_assert_eq!(idx, ks.iter().copied().collect::<Vec<_>>());
         for p in &e.ports {
             prop_assert_eq!(&p.alias, &naming::alias_name(p.index));
+        }
+    }
+}
+
+// ---- P3: buffers, PFC, watchdog ----
+
+const LOSSLESS: &str = r#"{
+  "DEVICE_METADATA": {"localhost": {"scale_profile": "400G"}},
+  "PORT": {"Ethernet0": {"speed": "1000", "mtu": "1500"}, "Ethernet4": {"speed": "200"}},
+  "PORT_QOS_MAP": {
+    "Ethernet0": {"pfc_enable": "3,4", "pfc_to_pg_map": "M", "pfc_quanta": "1000"},
+    "Ethernet4": {"pfc_enable": "3"}
+  },
+  "PFC_PRIORITY_TO_PRIORITY_GROUP_MAP": {"M": {"3": "3", "4": "3"}},
+  "BUFFER_POOL": {"ingress_lossless_pool": {"type": "ingress", "size": "100000"}},
+  "BUFFER_PROFILE": {
+    "lossless": {"pool": "ingress_lossless_pool", "size": "0", "dynamic_th": "1", "xoff": "20000", "xon_offset": "3000"},
+    "fixed": {"pool": "ingress_lossless_pool", "size": "1500", "static_th": "9000", "xon": "4000", "xoff": "1"},
+    "q": {"pool": "egress_lossy_pool", "size": "3000", "dynamic_th": "-2"}
+  },
+  "BUFFER_PG": {"Ethernet0|3-4": {"profile": "lossless"}, "Ethernet4|0": {"profile": "fixed"}},
+  "BUFFER_QUEUE": {"Ethernet0,Ethernet4|0-2": {"profile": "q"}},
+  "PFC_WD": {"GLOBAL": {"detection_time": "100", "action": "forward"}, "Ethernet4": {"status": "disabled"}}
+}"#;
+
+fn lossless() -> EffectiveConfig {
+    ConfigDb::from_json_str(LOSSLESS)
+        .unwrap()
+        .validate()
+        .unwrap()
+}
+
+#[test]
+fn p2_configs_stay_lossy() {
+    let e = ConfigDb::from_json_str(SAMPLE).unwrap().validate().unwrap();
+    assert!(!e.buffer_configured);
+    for p in &e.ports {
+        assert!(p.pfc_enable.is_empty());
+        assert_eq!(p.pfc_quanta, DEFAULT_PFC_QUANTA);
+        assert_eq!(p.prio_to_pg, (0..8).collect::<Vec<u8>>());
+        assert_eq!(p.pgs.len(), 8);
+        assert!(p.pgs.iter().all(|g| !g.lossless && g.xoff == 0));
+        assert!(p.queues.iter().all(|q| !q.buffer.lossless));
+        assert!(!p.pfcwd.enabled);
+    }
+    // Derived pools exist even so: 1000 Mb/s sim -> 64 MiB * 1000/400000 split 50/50.
+    let ing = e
+        .buffer_pools
+        .iter()
+        .find(|p| p.kind == PoolKind::Ingress)
+        .unwrap();
+    assert_eq!(ing.name, DEFAULT_INGRESS_POOL);
+    assert!(ing.derived);
+    assert_eq!(ing.size, 83_886);
+    let eg = e
+        .buffer_pools
+        .iter()
+        .find(|p| p.kind == PoolKind::Egress)
+        .unwrap();
+    assert_eq!(eg.size, 83_886);
+}
+
+#[test]
+fn lossless_resolves() {
+    let e = lossless();
+    assert!(e.buffer_configured);
+    let p0 = e.port("Ethernet0").unwrap();
+    assert_eq!(p0.pfc_enable, vec![3, 4]);
+    assert_eq!(p0.pfc_quanta, 1000);
+    assert_eq!(p0.prio_to_pg, vec![0, 1, 2, 3, 3, 5, 6, 7]);
+    let pg3 = &p0.pgs[3];
+    assert!(pg3.lossless);
+    assert_eq!(pg3.profile.as_deref(), Some("lossless"));
+    assert_eq!(pg3.threshold, BufferThreshold::Dynamic(1));
+    assert_eq!(
+        (pg3.size, pg3.xoff, pg3.xon, pg3.xon_offset),
+        (0, 20_000, 0, 3000)
+    );
+    // PG 4 has no priority mapped to it any more: lossy, but keeps its profile reservation.
+    assert!(!p0.pgs[4].lossless);
+    assert_eq!(p0.pgs[4].xoff, 0);
+    assert!(!p0.pgs[0].lossless);
+    // Queue 3 and 4 are lossless (priority == queue); queues 0..2 use profile q.
+    assert!(p0.queues[3].buffer.lossless && p0.queues[4].buffer.lossless);
+    assert!(!p0.queues[5].buffer.lossless);
+    assert_eq!(p0.queues[1].buffer.size, 3000);
+    assert_eq!(p0.queues[1].buffer.threshold, BufferThreshold::Dynamic(-2));
+    assert_eq!(p0.queues[3].buffer.profile, None);
+    // Ethernet4: identity map, lossless PG 3 gets derived headroom at 200 Mb/s: 2*1500 + 51us*200/8 = 4275.
+    let p1 = e.port("Ethernet4").unwrap();
+    let g = &p1.pgs[3];
+    assert!(g.lossless && g.profile.is_none());
+    assert_eq!((g.xoff, g.xon, g.xon_offset), (4275, 0, 3000));
+    assert_eq!(g.threshold, BufferThreshold::Dynamic(0));
+    // Static profile on a lossy PG: size and threshold kept, headroom zeroed.
+    let f = &p1.pgs[0];
+    assert_eq!(
+        (f.size, f.threshold, f.xoff, f.xon),
+        (1500, BufferThreshold::Static(9000), 0, 0)
+    );
+    // Pools: the configured ingress pool and the derived egress pool (max port speed 1000).
+    let ing = e
+        .buffer_pools
+        .iter()
+        .find(|p| p.kind == PoolKind::Ingress)
+        .unwrap();
+    assert_eq!((ing.size, ing.derived), (100_000, false));
+    assert!(
+        e.buffer_pools
+            .iter()
+            .any(|p| p.kind == PoolKind::Egress && p.derived)
+    );
+    assert_eq!(e.buffer_profiles.len(), 3);
+}
+
+#[test]
+fn derived_headroom_matches_spec_example() {
+    let e = ConfigDb::from_json_str(
+        r#"{"PORT":{"Ethernet0":{}},"PORT_QOS_MAP":{"Ethernet0":{"pfc_enable":"3"}}}"#,
+    )
+    .unwrap()
+    .validate()
+    .unwrap();
+    assert!(e.buffer_configured);
+    let g = &e.ports[0].pgs[3];
+    assert_eq!((g.xoff, g.xon_offset), (9375, 3000));
+}
+
+#[test]
+fn pfcwd_resolves() {
+    let e = lossless();
+    let p0 = &e.port("Ethernet0").unwrap().pfcwd;
+    assert!(p0.enabled);
+    assert_eq!(
+        (p0.detection_ms, p0.restoration_ms, p0.action),
+        (100, 200, WdActionCfg::Forward)
+    );
+    assert_eq!(p0.queues, vec![3, 4]);
+    assert!(
+        !e.port("Ethernet4").unwrap().pfcwd.enabled,
+        "port entry disables GLOBAL"
+    );
+}
+
+fn bad_err(db: &str) -> ConfigError {
+    ConfigDb::from_json_str(db).unwrap().validate().unwrap_err()
+}
+
+fn bad_with(extra: &str) -> ConfigError {
+    bad_err(&format!(r#"{{"PORT":{{"Ethernet0":{{}}}},{extra}}}"#))
+}
+
+#[test]
+fn p3_validation_errors() {
+    let e = bad_with(r#""PORT_QOS_MAP":{"Ethernet0":{"pfc_enable":"3,9"}}"#);
+    assert_eq!(
+        (e.table.as_str(), e.key.as_str(), e.field.as_str()),
+        ("PORT_QOS_MAP", "Ethernet0", "pfc_enable")
+    );
+    assert!(
+        bad_with(r#""PORT_QOS_MAP":{"Ethernet0":{"pfc_enable":"3,3"}}"#)
+            .message
+            .contains("duplicate")
+    );
+    assert_eq!(
+        bad_with(r#""PORT_QOS_MAP":{"Ethernet0":{"pfc_to_pg_map":"nope"}}"#).field,
+        "pfc_to_pg_map"
+    );
+    assert_eq!(
+        bad_with(r#""PORT_QOS_MAP":{"Ethernet0":{"pfc_quanta":"0"}}"#).field,
+        "pfc_quanta"
+    );
+    let e = bad_with(r#""BUFFER_POOL":{"x":{"size":"1"}}"#);
+    assert_eq!(
+        (e.table.as_str(), e.field.as_str()),
+        ("BUFFER_POOL", "type")
+    );
+    assert!(
+        bad_with(r#""BUFFER_POOL":{"a":{"type":"ingress"},"b":{"type":"ingress"}}"#)
+            .message
+            .contains("only one")
+    );
+    let e = bad_with(r#""BUFFER_PROFILE":{"p":{"pool":"ingress_lossless_pool","dynamic_th":"4"}}"#);
+    assert_eq!(
+        (e.table.as_str(), e.key.as_str(), e.field.as_str()),
+        ("BUFFER_PROFILE", "p", "dynamic_th")
+    );
+    assert!(bad_with(r#""BUFFER_PROFILE":{"p":{"pool":"ingress_lossless_pool","dynamic_th":"1","static_th":"5"}}"#).message.contains("exclusive"));
+    assert_eq!(
+        bad_with(r#""BUFFER_PROFILE":{"p":{"pool":"zzz"}}"#).field,
+        "pool"
+    );
+    assert_eq!(bad_with(r#""BUFFER_PROFILE":{"p":{}}"#).field, "pool");
+    let prof = r#""BUFFER_PROFILE":{"p":{"pool":"ingress_lossless_pool"},"e":{"pool":"egress_lossy_pool"}}"#;
+    let e = bad_with(&format!(
+        r#"{prof},"BUFFER_PG":{{"Ethernet0|3":{{"profile":"e"}}}}"#
+    ));
+    assert_eq!(
+        (e.table.as_str(), e.field.as_str()),
+        ("BUFFER_PG", "profile")
+    );
+    assert!(e.message.contains("egress"));
+    let e = bad_with(&format!(
+        r#"{prof},"BUFFER_QUEUE":{{"Ethernet0|3":{{"profile":"p"}}}}"#
+    ));
+    assert_eq!(e.table, "BUFFER_QUEUE");
+    let e = bad_with(&format!(
+        r#"{prof},"BUFFER_PG":{{"Ethernet0|3":{{"profile":"p"}},"Ethernet0|2-4":{{"profile":"p"}}}}"#
+    ));
+    assert!(e.message.contains("already assigned"), "{e}");
+    for key in [
+        "Ethernet0",
+        "Ethernet0|8",
+        "Ethernet0|4-3",
+        "Ethernet0|a",
+        "Ethernet8|3",
+    ] {
+        let e = bad_with(&format!(
+            r#"{prof},"BUFFER_PG":{{"{key}":{{"profile":"p"}}}}"#
+        ));
+        assert_eq!((e.table.as_str(), e.key.as_str()), ("BUFFER_PG", key));
+    }
+    assert_eq!(
+        bad_with(&format!(r#"{prof},"BUFFER_PG":{{"Ethernet0|3":{{}}}}"#)).field,
+        "profile"
+    );
+    assert_eq!(
+        bad_with(&format!(
+            r#"{prof},"BUFFER_PG":{{"Ethernet0|3":{{"profile":"zz"}}}}"#
+        ))
+        .field,
+        "profile"
+    );
+    let e = bad_with(r#""PFC_PRIORITY_TO_PRIORITY_GROUP_MAP":{"M":{"8":"1"}}"#);
+    assert_eq!(e.table, "PFC_PRIORITY_TO_PRIORITY_GROUP_MAP");
+    assert_eq!(
+        bad_with(r#""PFC_PRIORITY_TO_PRIORITY_GROUP_MAP":{"M":{"1":"8"}}"#).field,
+        "1"
+    );
+    assert_eq!(
+        bad_with(r#""PFC_WD":{"GLOBAL":{"action":"stop"}}"#).field,
+        "action"
+    );
+    assert_eq!(
+        bad_with(r#""PFC_WD":{"GLOBAL":{"detection_time":"0"}}"#).field,
+        "detection_time"
+    );
+    assert_eq!(
+        bad_with(r#""PFC_WD":{"GLOBAL":{"restoration_time":"x"}}"#).field,
+        "restoration_time"
+    );
+    assert_eq!(
+        bad_with(r#""PFC_WD":{"Ethernet0":{"status":"maybe"}}"#).field,
+        "status"
+    );
+    assert_eq!(bad_with(r#""PFC_WD":{"Ethernet8":{}}"#).table, "PFC_WD");
+}
+
+#[test]
+fn p3_roundtrip_and_unknown_fields() {
+    let db = ConfigDb::from_json_str(LOSSLESS).unwrap();
+    assert_eq!(ConfigDb::from_json_str(&db.to_json_string()).unwrap(), db);
+    assert!(ConfigDb::from_json_str(r#"{"BUFFER_PG":{"Ethernet0|3":{"profil":"x"}}}"#).is_err());
+}
+
+#[test]
+fn scale_model_mirrors_swd_qos() {
+    let q = &swd_qos::PROFILE_400G;
+    let m = &MODEL_400G;
+    assert_eq!(
+        (
+            q.real_speed_mbps,
+            q.real_shared_buffer_bytes,
+            q.cable_delay_ns,
+            q.response_time_ns,
+            q.default_dynamic_th,
+            q.ingress_pool_pct
+        ),
+        (
+            m.real_speed_mbps,
+            m.real_shared_buffer_bytes,
+            m.cable_delay_ns,
+            m.response_time_ns,
+            m.default_dynamic_th,
+            m.ingress_pool_pct
+        )
+    );
+    for speed in [100, 200, 500, 1000, 10_000] {
+        assert_eq!(q.pools(speed), m.pools(speed));
+        for mtu in [576, 1500, 3000] {
+            assert_eq!(q.headroom(mtu, speed), m.headroom(mtu, speed));
+        }
+    }
+}
+
+#[test]
+fn qos_types_convert_to_swd_qos() {
+    // The numbers feed swd-qos directly.
+    let e = lossless();
+    let g = &e.port("Ethernet0").unwrap().pgs[3];
+    let cfg = swd_qos::PgConfig {
+        lossless: g.lossless,
+        size: g.size,
+        th: match g.threshold {
+            BufferThreshold::Dynamic(d) => swd_qos::Threshold::Dynamic(d),
+            BufferThreshold::Static(b) => swd_qos::Threshold::Static(b),
+        },
+        xoff: g.xoff,
+        xon: g.xon,
+        xon_offset: g.xon_offset,
+    };
+    assert!(cfg.lossless && cfg.xoff == 20_000);
+}
+
+proptest! {
+    #[test]
+    fn derived_pools_and_headroom_follow_speed(speed in 1u64..=100_000, mtu in 576u32..=3498) {
+        let db = format!(
+            r#"{{"PORT":{{"Ethernet0":{{"speed":"{speed}","mtu":"{mtu}"}}}},"PORT_QOS_MAP":{{"Ethernet0":{{"pfc_enable":"3"}}}}}}"#
+        );
+        let e = ConfigDb::from_json_str(&db).unwrap().validate().unwrap();
+        let g = &e.ports[0].pgs[3];
+        prop_assert_eq!(g.xoff, swd_qos::PROFILE_400G.headroom(mtu, speed));
+        let (i, x) = swd_qos::PROFILE_400G.pools(speed);
+        for p in &e.buffer_pools {
+            prop_assert_eq!(p.size, if p.kind == PoolKind::Ingress { i } else { x });
         }
     }
 }

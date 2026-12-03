@@ -460,6 +460,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "swd-qos",
 ]
 
 [[package]]

@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 /// Default control socket path.
 pub const SOCKET_PATH: &str = "/run/mira/swd.sock";
 
+// ConfigDb grew with P3 tables; the variants are short-lived messages, so keep the wire types unboxed.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Request {
@@ -24,8 +26,17 @@ pub enum Request {
     },
     GetFib,
     GetState,
+    /// Shared-buffer, PFC and watchdog counters (P3). Separate from `get_counters`, whose shape is unchanged.
+    GetQosCounters,
+    /// Reset the resettable watermarks (`watermark_bytes`, `headroom_watermark_bytes`); the persistent `peak_*`
+    /// fields are never reset. All ports, or only `port`. Answered with `cleared`.
+    ClearWatermarks {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<String>,
+    },
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
@@ -35,6 +46,7 @@ pub enum Response {
     Cleared,
     Fib { fib: Fib },
     State { state: State },
+    QosCounters { qos: QosCounters },
     Error { message: String },
 }
 
@@ -146,6 +158,131 @@ pub struct QueueCounters {
     pub depth_bytes: u64,
 }
 
+/// Shared-buffer, PFC and watchdog state of the switch. Field names are stable (lab checks use them via `--json`).
+///
+/// Watermarks: `watermark_bytes` is the maximum since the last `clear_watermarks` (SONiC "watermark");
+/// `peak_bytes` is the maximum since swd started (SONiC "persistent watermark").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QosCounters {
+    pub ports: Vec<PortQos>,
+    pub pools: Vec<PoolCounters>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortQos {
+    /// `EthernetN`.
+    pub port: String,
+    /// Ingress PGs 0..7.
+    #[serde(default)]
+    pub pgs: Vec<PgCounters>,
+    /// Egress queues 0..7.
+    #[serde(default)]
+    pub queues: Vec<QueueQosCounters>,
+    /// PFC priorities 0..7.
+    #[serde(default)]
+    pub priorities: Vec<PrioCounters>,
+    /// One entry per watchdog-watched queue (empty when the watchdog is off).
+    #[serde(default)]
+    pub pfcwd: Vec<PfcwdCounters>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PgCounters {
+    pub pg: u8,
+    /// Reserved (profile `size`) bytes in use.
+    pub reserved_bytes: u64,
+    /// Shared-pool bytes in use.
+    pub shared_bytes: u64,
+    /// Headroom bytes in use (after XOFF).
+    pub headroom_bytes: u64,
+    /// Max of reserved + shared + headroom since the last clear.
+    pub watermark_bytes: u64,
+    /// Max headroom since the last clear.
+    pub headroom_watermark_bytes: u64,
+    /// Persistent max of reserved + shared + headroom.
+    pub peak_bytes: u64,
+    /// Persistent max headroom.
+    pub headroom_peak_bytes: u64,
+    /// PG is in XOFF now.
+    pub xoff: bool,
+    /// Lossless drops: shared threshold reached and headroom exhausted.
+    pub headroom_overflow: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueQosCounters {
+    pub queue: u8,
+    pub reserved_bytes: u64,
+    pub shared_bytes: u64,
+    /// Max queue bytes since the last clear.
+    pub watermark_bytes: u64,
+    /// Persistent max queue bytes.
+    pub peak_bytes: u64,
+    /// Queue is held by a received PFC pause now.
+    pub pfc_paused: bool,
+    /// Lifetime MMU drops at the dynamic/static threshold.
+    #[serde(default)]
+    pub drops_threshold: u64,
+    /// Lifetime MMU drops at the `max_bytes` cap.
+    #[serde(default)]
+    pub drops_cap: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrioCounters {
+    pub priority: u8,
+    /// PFC frames sent that pause this priority.
+    pub pfc_tx_xoff: u64,
+    /// PFC frames sent that resume this priority (quanta 0).
+    pub pfc_tx_xon: u64,
+    /// PFC frames received that pause this priority.
+    pub pfc_rx: u64,
+    /// Accumulated time the egress queue of this priority was paused, microseconds of sim time.
+    pub pause_duration_us: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WdState {
+    #[default]
+    Operational,
+    Stormed,
+}
+
+impl WdState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Operational => "operational",
+            Self::Stormed => "stormed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PfcwdCounters {
+    pub queue: u8,
+    pub state: WdState,
+    /// Storms detected.
+    pub storms: u64,
+    /// Storms restored.
+    pub restorations: u64,
+    /// Frames dropped by the `drop` action.
+    pub drop_pkts: u64,
+    pub drop_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PoolCounters {
+    pub name: String,
+    pub kind: crate::PoolKind,
+    pub size_bytes: u64,
+    pub used_bytes: u64,
+    /// Max used since the last clear.
+    pub watermark_bytes: u64,
+    /// Persistent max used.
+    pub peak_bytes: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fib {
     pub routes: Vec<Route>,
@@ -221,6 +358,58 @@ mod tests {
                 .unwrap();
         assert!(matches!(r, Request::ApplyConfig { .. }));
         assert!(decode::<Request>(r#"{"cmd":"nope"}"#).is_err());
+        assert_eq!(
+            encode(&Request::GetQosCounters),
+            r#"{"cmd":"get_qos_counters"}"#
+        );
+        assert_eq!(
+            encode(&Request::ClearWatermarks { port: None }),
+            r#"{"cmd":"clear_watermarks"}"#
+        );
+        let r: Request = decode(r#"{"cmd":"clear_watermarks","port":"Ethernet0"}"#).unwrap();
+        assert_eq!(
+            r,
+            Request::ClearWatermarks {
+                port: Some("Ethernet0".into())
+            }
+        );
+    }
+
+    #[test]
+    fn qos_counters_wire_format() {
+        let q = QosCounters {
+            ports: vec![PortQos {
+                port: "Ethernet0".into(),
+                pgs: vec![PgCounters {
+                    pg: 3,
+                    headroom_overflow: 2,
+                    ..Default::default()
+                }],
+                pfcwd: vec![PfcwdCounters {
+                    queue: 3,
+                    state: WdState::Stormed,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            pools: vec![PoolCounters {
+                name: "ingress_lossless_pool".into(),
+                kind: crate::PoolKind::Ingress,
+                size_bytes: 1,
+                used_bytes: 0,
+                watermark_bytes: 0,
+                peak_bytes: 0,
+            }],
+        };
+        let r = Response::QosCounters { qos: q };
+        let s = encode(&r);
+        assert!(s.starts_with(
+            r#"{"type":"qos_counters","qos":{"ports":[{"port":"Ethernet0","pgs":[{"pg":3,"#
+        ));
+        assert!(s.contains(r#""headroom_overflow":2"#));
+        assert!(s.contains(r#""state":"stormed""#));
+        assert!(s.contains(r#""kind":"ingress""#));
+        assert_eq!(decode::<Response>(&s).unwrap(), r);
     }
 
     #[test]
