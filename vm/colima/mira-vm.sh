@@ -24,7 +24,7 @@ case "$MIRA_ARCH" in
     KIMG_SHA="94a6a705a8afd88e8f0a97efb7eede89021229d92fdc4de24a60b7babcb2d02e"
     KMOD="linux-modules-7.3.6-070306-generic_7.3.6-070306.202611231154_amd64.deb"
     KMOD_SHA="ad0064c0331c6ed82ab5ad65320ef1309bc9a2cac0fdeee7dc913579986d1d63"
-    D_PROFILE=mira-amd64 D_CPU=4 D_MEM=8 D_DISK=40
+    D_PROFILE=mira-amd64 D_CPU=6 D_MEM=10 D_DISK=40
     VMOPTS=(--vm-type qemu --arch x86_64)
     ;;
   *) echo "mira-vm: MIRA_ARCH must be aarch64 or x86_64, got '$MIRA_ARCH'" >&2; exit 2 ;;
@@ -226,8 +226,20 @@ summary() {
 cmd_up() {
   check_host
   save_ctx
-  if running; then :
-  elif exists; then colima start -p "$P"
+  if exists; then
+    # Apply a changed CPU/memory to an existing VM: stop it, start with the new size (same disk).
+    read -r cur_cpu cur_mem < <(colima list --json 2>/dev/null | python3 -c '
+import json,sys
+for l in sys.stdin:
+    d=json.loads(l)
+    if d.get("name")==sys.argv[1]: print(d.get("cpus"), round(d.get("memory",0)/2**30))
+' "$P") || true
+    if [ -n "${cur_cpu:-}" ] && { [ "$cur_cpu" != "$CPU" ] || [ "$cur_mem" != "$MEM" ]; }; then
+      echo "Resizing $P: ${cur_cpu} vCPU / ${cur_mem} GiB -> ${CPU} vCPU / ${MEM} GiB (same disk)..."
+      running && colima stop -p "$P"
+      colima start -p "$P" --cpu "$CPU" --memory "$MEM"
+    elif ! running; then colima start -p "$P"
+    fi
   else colima start -p "$P" "${VMOPTS[@]}" --runtime docker --cpu "$CPU" --memory "$MEM" --disk "$DISK"
   fi
   if [ "$(vm uname -r)" != "$KVER" ]; then install_kernel; else echo "Kernel $KVER already installed."; fi

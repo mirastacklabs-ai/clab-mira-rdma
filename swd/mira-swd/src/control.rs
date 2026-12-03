@@ -320,6 +320,9 @@ impl Control {
             Request::GetState => Response::State {
                 state: self.state(),
             },
+            Request::GetQosCounters | Request::ClearWatermarks { .. } => {
+                err("not implemented yet (P3 milestone 2)".into())
+            }
         }
     }
 }

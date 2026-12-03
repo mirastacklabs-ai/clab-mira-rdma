@@ -25,6 +25,9 @@ const XDP_PGOFF_TX_RING: i64 = 0x8000_0000;
 const XDP_UMEM_PGOFF_FILL_RING: i64 = 0x1_0000_0000;
 const XDP_UMEM_PGOFF_COMPLETION_RING: i64 = 0x1_8000_0000;
 const XDP_COPY: u16 = 1 << 1;
+const XDP_USE_NEED_WAKEUP: u16 = 1 << 3;
+/// Set by the kernel in a ring's `flags` word when it needs a syscall to make progress on that ring.
+const XDP_RING_NEED_WAKEUP: u32 = 1;
 
 /// RX/TX descriptor (kernel ABI).
 #[repr(C)]
@@ -195,6 +198,8 @@ pub struct Xsk {
     pub comp: Ring<u64>,
     pub rx: Ring<XdpDesc>,
     pub tx: Ring<XdpDesc>,
+    fill_flags: *const AtomicU32,
+    tx_flags: *const AtomicU32,
     _maps: Vec<Mapping>,
 }
 
@@ -309,7 +314,15 @@ impl Xsk {
                       o: &RingOffsets,
                       n: u32,
                       elem: usize|
-         -> Result<(*const AtomicU32, *const AtomicU32, *mut u8), String> {
+         -> Result<
+            (
+                *const AtomicU32,
+                *const AtomicU32,
+                *mut u8,
+                *const AtomicU32,
+            ),
+            String,
+        > {
             let (m, base) = map_ring(fd, pgoff, o, n, elem)?;
             maps.push(m);
             // SAFETY: offsets come from the kernel for this mapping.
@@ -318,6 +331,7 @@ impl Xsk {
                     base.add(o.producer as usize).cast(),
                     base.add(o.consumer as usize).cast(),
                     base.add(o.desc as usize),
+                    base.add(o.flags as usize).cast(),
                 ))
             }
         };
@@ -329,10 +343,11 @@ impl Xsk {
             Ok::<_, String>((f, c, rx, tx))
         })();
         let (f, c, rx, tx) = r.map_err(close_on_err)?;
+        let tx_f = tx.3;
 
         let sa = SockaddrXdp {
             family: libc::AF_XDP as u16,
-            flags: XDP_COPY,
+            flags: XDP_COPY | XDP_USE_NEED_WAKEUP,
             ifindex,
             queue_id: queue,
             shared_umem_fd: 0,
@@ -346,7 +361,7 @@ impl Xsk {
             )
         };
         if rc != 0 {
-            return Err(close_on_err(os_err("bind(AF_XDP, copy mode)")));
+            return Err(close_on_err(os_err("bind(AF_XDP, copy mode, need_wakeup)")));
         }
         // SAFETY: pointers come from the mappings kept alive in `maps`.
         let (fill, comp, rx, tx) = unsafe {
@@ -363,12 +378,41 @@ impl Xsk {
             comp,
             rx,
             tx,
+            fill_flags: f.3,
+            tx_flags: tx_f,
             _maps: maps,
         })
     }
 
     pub fn fd(&self) -> libc::c_int {
         self.fd
+    }
+
+    /// The kernel asks for a syscall to process the fill ring (RX needs a wakeup).
+    pub fn fill_needs_wakeup(&self) -> bool {
+        // SAFETY: the flags word lives in the fill-ring mapping kept alive by `_maps`.
+        unsafe { (*self.fill_flags).load(Acquire) & XDP_RING_NEED_WAKEUP != 0 }
+    }
+
+    /// The kernel asks for a syscall to process the TX ring.
+    pub fn tx_needs_wakeup(&self) -> bool {
+        // SAFETY: the flags word lives in the TX-ring mapping kept alive by `_maps`.
+        unsafe { (*self.tx_flags).load(Acquire) & XDP_RING_NEED_WAKEUP != 0 }
+    }
+
+    /// Wake the kernel's RX path (`recvfrom`, the need-wakeup protocol for the fill ring).
+    pub fn wake_rx(&self) {
+        // SAFETY: zero-length recvfrom on our socket.
+        unsafe {
+            libc::recvfrom(
+                self.fd,
+                std::ptr::null_mut(),
+                0,
+                libc::MSG_DONTWAIT,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
     }
 
     /// Kick the kernel to transmit pending TX descriptors (copy mode sends one budget per call).

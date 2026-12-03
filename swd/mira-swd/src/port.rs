@@ -132,6 +132,9 @@ impl Port {
         }
         let n = self.xsk.fill.push(&self.pending_fill);
         self.pending_fill.drain(..n);
+        if n > 0 && self.xsk.fill_needs_wakeup() {
+            self.xsk.wake_rx();
+        }
     }
 
     /// Pointer to the frame at UMEM offset `addr` (valid for `FRAME` bytes while the port lives).
@@ -145,7 +148,7 @@ impl Port {
         // Copy-mode TX sends at most one budget (32 frames) per syscall: keep kicking while descriptors are pending.
         let backlog = self.xsk.tx.pending();
         if backlog > 0 {
-            self.xsk.kick_tx();
+            self.xsk.kick_tx(); // copy mode sends one budget per syscall, so a backlog always needs a kick
         }
         if eg.is_empty() {
             return backlog.min(1);
@@ -169,7 +172,9 @@ impl Port {
         if k > 0 {
             let sent = self.xsk.tx.push(&batch[..k]);
             debug_assert_eq!(sent, k);
-            self.xsk.kick_tx();
+            if self.xsk.tx_needs_wakeup() || backlog > 0 {
+                self.xsk.kick_tx();
+            }
             self.ctr.tx_packets.fetch_add(k as u64, Relaxed);
             self.ctr.tx_bytes.fetch_add(by, Relaxed);
         }

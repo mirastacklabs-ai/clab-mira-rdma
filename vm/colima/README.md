@@ -28,12 +28,12 @@ Settings via env vars. `MIRA_ARCH` selects the VM: `aarch64` (default) or `x86_6
 | `MIRA_ARCH` | Profile | VM type | CPU | Memory | Disk |
 |---|---|---|---|---|---|
 | `aarch64` | `mira` | `vz` (native) | 8 | 16 GiB | 60 GiB |
-| `x86_64` | `mira-amd64` | `qemu` (emulated) | 4 | 8 GiB | 40 GiB |
+| `x86_64` | `mira-amd64` | `qemu` (emulated) | 6 | 10 GiB | 40 GiB |
 
 `MIRA_PROFILE`, `MIRA_CPU`, `MIRA_MEMORY` and `MIRA_DISK` override these. The x86_64 VM is emulated
 (QEMU on Apple Silicon), so it is much slower, including first boot and the kernel install. It exists to
 validate labs on amd64: `MIRA_ARCH=x86_64 vm/colima/mira-vm.sh up`, then use `docker --context colima-mira-amd64`.
-`make smoke-all` runs the smoke lab on both VMs.
+`make smoke-all` runs the smoke lab on both VMs. `up` on an existing VM applies a changed CPU or memory size (stop, then start with the new size; same disk).
 The first `up` downloads about 330 MB and takes several minutes. Run labs with `docker --context colima-mira`.
 
 ## What it changes in the VM

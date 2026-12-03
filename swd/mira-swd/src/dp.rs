@@ -25,8 +25,10 @@ use crate::{
 const BATCH: usize = 64;
 /// TX frames kept back for strict queues once the pool runs low, so exhaustion by DWRR queues cannot starve them.
 const POOL_RESERVE: usize = 1024;
-/// Spin this many empty iterations before backing off to short sleeps.
-const SPIN_LIMIT: u32 = 20_000;
+/// Busy-poll while there is work, or a timer is due within this window; otherwise block in `ppoll`.
+const SPIN_WINDOW_NS: u64 = 50_000;
+/// Longest block: bounds the latency of the control threads' config, snapshot, FIB and stop requests.
+const MAX_SLEEP_NS: u64 = 2_000_000;
 
 /// A frame in an egress port's UMEM, as queued by `swd-qos`.
 #[derive(Debug)]
@@ -226,7 +228,15 @@ pub fn run(
     let mut cfg_ver = 0u64;
     let mut snap_seen = 0u64;
     let mut rng = XorShift64Star::new(0x5eed_1234_abcd);
-    let mut idle = 0u32;
+    let mut last_work_ns = 0u64;
+    let mut pfds: Vec<libc::pollfd> = ports
+        .iter()
+        .map(|p| libc::pollfd {
+            fd: p.socket_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        })
+        .collect();
     let (mut busy_loops, mut idle_loops) = (0u64, 0u64);
     let mut descs = [XdpDesc::default(); BATCH];
     let mut frames = [0u64; BATCH];
@@ -287,24 +297,49 @@ pub fn run(
             ports[i].refill(&frames[..n]);
         }
         let mut pending = false;
+        let mut next_ns = u64::MAX; // earliest timer due (shaper release; P3: PFC refresh, watchdog)
         for (p, e) in ports.iter_mut().zip(eg.iter_mut()) {
             work += p.release(e, now_ns);
             pending |= !e.is_empty();
-        }
-        if work > 0 {
-            busy_loops += 1;
-            idle = 0;
-        } else if pending {
-            busy_loops += 1;
-            std::hint::spin_loop(); // waiting for shaper tokens
-        } else {
-            idle_loops += 1;
-            idle = idle.saturating_add(1);
-            if idle > SPIN_LIMIT {
-                std::thread::sleep(std::time::Duration::from_micros(50));
-            } else {
-                std::hint::spin_loop();
+            if let Some(t) = e.next_eligible(now_ns) {
+                next_ns = next_ns.min(t);
             }
         }
+        // Hook for P3 timers: `next_ns = next_ns.min(<pfc refresh | watchdog deadline>)`.
+        if work > 0 {
+            busy_loops += 1;
+            last_work_ns = now_ns;
+        } else if pending && next_ns <= now_ns + SPIN_WINDOW_NS {
+            busy_loops += 1;
+            std::hint::spin_loop(); // shaper tokens due within the spin window
+        } else if now_ns.saturating_sub(last_work_ns) < SPIN_WINDOW_NS {
+            idle_loops += 1;
+            std::hint::spin_loop(); // just had work: more is likely, stay hot
+        } else {
+            // Idle: block until a frame arrives on any port or the next timer is due.
+            idle_loops += 1;
+            let wait = next_ns.saturating_sub(now_ns).min(MAX_SLEEP_NS);
+            shared.loops_busy.fetch_add(busy_loops, Relaxed);
+            shared.loops_idle.fetch_add(idle_loops, Relaxed);
+            (busy_loops, idle_loops) = (0, 0);
+            wait_rx(&mut pfds, wait);
+        }
+    }
+}
+
+/// Block until any XSK fd has RX data or `timeout_ns` elapsed (microsecond-scale precision via `ppoll`).
+fn wait_rx(pfds: &mut [libc::pollfd], timeout_ns: u64) {
+    let ts = libc::timespec {
+        tv_sec: (timeout_ns / 1_000_000_000) as libc::time_t,
+        tv_nsec: (timeout_ns % 1_000_000_000) as libc::c_long,
+    };
+    // SAFETY: `pfds` is a valid array of pollfd and `ts` outlives the call; no signal mask.
+    unsafe {
+        libc::ppoll(
+            pfds.as_mut_ptr(),
+            pfds.len() as libc::nfds_t,
+            &ts,
+            std::ptr::null(),
+        );
     }
 }
