@@ -82,8 +82,10 @@ not go away: it moved from the switch queue into the senders' queues, which wait
 
 After XOFF leaves the switch, packets are still in flight, and the sender needs time to react. Headroom must absorb
 that: `xoff = 2 x MTU + (cable delay + response time) x port rate + userspace slack`. Here the first terms are
-`3000 B + 51 us x rate` (6375 B at 1000 Mb/s, 1275 B at 200 Mb/s). The userspace data plane adds a fixed slack of
-160000 B for its ring and batch depth (a real ASIC has none). Too little headroom and the "lossless" priority drops
+`3000 B + 51 us x rate` (6375 B at 1000 Mb/s, 1275 B at 200 Mb/s). The userspace data plane adds an in-flight term:
+frames the upstream sender already handed to its NIC or ring (up to 128 per port, 2112 B each = 270336 B) cannot be
+recalled when XOFF goes out, so they all arrive in headroom, plus a 60000 B margin (a real ASIC has no such ring). The
+total is 339711 B at 1000 Mb/s and 334611 B at 200 Mb/s. Too little headroom and the "lossless" priority drops
 again, counted as `headroom_overflow`. Read the derived value for an unassigned port in `mira-cli show buffer
 information` (for example `Ethernet8`, PG 3) and check it against the formula.
 
@@ -136,8 +138,8 @@ limits it.
 - **Modelled:** the switch. The shared buffer, ingress priority-group accounting, dynamic thresholds, headroom, the
   pause timing and the egress scheduler run in a userspace data plane (AF_XDP) at a scaled rate (1 Gb/s sim stands
   for 400G real), with buffers and headroom scaled to keep the buffer time. The response time that headroom must
-  cover belongs to this data plane, not to an ASIC, and the headroom includes a fixed 160 KB userspace slack for its
-  ring and batch depth. Host PFC is an eBPF agent holding packets in a qdisc, not NIC hardware: a real NIC pauses
+  cover belongs to this data plane, not to an ASIC, and the headroom includes an in-flight term (128 TX frames per port + 60 KB margin)
+  for its ring and batch depth. Host PFC is an eBPF agent holding packets in a qdisc, not NIC hardware: a real NIC pauses
   in hardware and counts differently. The host qdisc paces at the simulated port speed with an 8000 B burst
   while PFC is on.
 - **Not modelled:** per-NIC buffers, VLAN-tag (PCP) based PFC, link-level pause, and the sender's reaction to ECN

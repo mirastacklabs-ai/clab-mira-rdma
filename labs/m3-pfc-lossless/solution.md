@@ -52,9 +52,10 @@ mira-cli config buffer pg 'Ethernet0,Ethernet4|3' --profile lossless_hr
 mira-cli clear counters
 # incast again (files t3_*), then
 mira-cli show priority-group watermark --json > /root/results/t3_small_pg.json
-# formula: 2 x 1500 + 51 us x rate + 160000 B userspace slack = 163000 + 6.375 x MIRA_PORT_SPEED
-#          (169375 at 1000 Mb/s, 164275 at 200 Mb/s); mira-cli show buffer information shows the same value
-mira-cli config buffer profile set lossless_hr --xoff 164275
+# formula: 2 x 1500 + 51 us x rate + 128 x 2112 B in-flight frames + 60000 B margin
+#          = 333336 + 6.375 x MIRA_PORT_SPEED (339711 at 1000 Mb/s, 334611 at 200 Mb/s);
+#          mira-cli show buffer information shows the same value
+mira-cli config buffer profile set lossless_hr --xoff 339711   # 334611 on the amd64 VM
 mira-cli clear counters
 # incast again (files t3_*b), then
 mira-cli show priority-group watermark --json > /root/results/t3_fixed_pg.json

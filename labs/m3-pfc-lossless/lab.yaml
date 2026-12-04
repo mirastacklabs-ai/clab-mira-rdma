@@ -102,15 +102,15 @@ checks:
       - "leaf1: mira-cli config buffer profile add lossless_hr --pool ingress_lossless_pool --size 0 --dynamic-th 0 --xoff 1600 --xon-offset 3000 then mira-cli config buffer pg 'Ethernet0,Ethernet4|3' --profile lossless_hr"
   - id: t3-formula
     task: t3
-    desc: the PG 3 xoff on Ethernet0 is back at the formula value 2 x MTU + 51 us x port rate + 160 KB userspace slack (percent of the formula)
+    desc: the PG 3 xoff on Ethernet0 is back at the formula value 2 x MTU + 51 us x port rate + 128 x 2112 B in-flight frames + 60 KB margin (percent of the formula)
     node: leaf1
     cmd: |
       x=$(mira-cli show buffer information --json | jq -r '[.ports[] | select(.port == "Ethernet0") | .priority_groups[] | select(.pg == 3) | .xoff][0] // 0')
-      awk -v x="${x:-0}" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ f = 3000 + 51 * s / 8 + 160000; printf "%.1f", 100 * x / f }'
+      awk -v x="${x:-0}" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ f = 3000 + 51 * s / 8 + 128 * 2112 + 60000; printf "%.1f", 100 * x / f }'
     expect:
       number: {regex: '^([0-9.]+)', op: ">=", value: 99}
     hints:
-      - "xoff = 2 x MTU + (cable + response time) x rate + userspace slack. The response time of the userspace data plane is 50 us and the cable 1 us, and this data plane adds a fixed 160000 B slack for its ring and batch depth: 3000 B + 51 us x the simulated port rate + 160000 B (6375 B rate term at 1000 Mb/s, 1275 B at 200 Mb/s)."
+      - "xoff = 2 x MTU + (cable + response time) x rate + in-flight term. The response time of the userspace data plane is 50 us and the cable 1 us. The in-flight term is the frames the upstream sender already handed to its NIC or ring (up to 128 per port, each up to max(MTU + 18, 2112) B = 2112 B); they cannot be recalled when XOFF is sent, so they all land in headroom, plus a 60000 B margin: 3000 B + 51 us x the simulated port rate + 270336 B + 60000 B (6375 B rate term at 1000 Mb/s = 339711 B, 1275 B at 200 Mb/s = 334611 B)."
       - "leaf1: mira-cli show buffer information shows the derived value of an unassigned PG (Ethernet8 PG 3). mira-cli config buffer profile set lossless_hr --xoff <bytes> (or remove the assignment: mira-cli config buffer pg 'Ethernet0,Ethernet4|3' --profile none)."
   - id: t3-clean
     task: t3
@@ -190,7 +190,7 @@ solution:
   - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t3_h2.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t3_h2.txt && break; sleep 2; done; test -s /root/results/t3_h2.txt", timeout: 200s}
   - {node: h1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/t3_h1.txt 2>/dev/null || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 60 ]", timeout: 90s}
   - {node: leaf1, cmd: "mira-cli show priority-group watermark --json > /root/results/t3_small_pg.json"}
-  - {node: leaf1, cmd: "hr=$(awk -v s=\"${MIRA_PORT_SPEED:-1000}\" 'BEGIN{x = 3000 + 51 * s / 8 + 160000; print (int(x) == x) ? x : int(x) + 1}'); mira-cli config buffer profile set lossless_hr --xoff $hr; mira-cli clear counters"}
+  - {node: leaf1, cmd: "hr=$(awk -v s=\"${MIRA_PORT_SPEED:-1000}\" 'BEGIN{x = 3000 + 51 * s / 8 + 128 * 2112 + 60000; print (int(x) == x) ? x : int(x) + 1}'); mira-cli config buffer profile set lossless_hr --xoff $hr; mira-cli clear counters"}
   - {node: h3, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/s1.log 2>&1 &); (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/s2.log 2>&1 &); sleep 1"}
   - {node: h1, cmd: "(for i in 1 2 3; do timeout 60 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t3_h1b.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t3_h1b.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)"}
   - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t3_h2b.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t3_h2b.txt && break; sleep 2; done; test -s /root/results/t3_h2b.txt", timeout: 200s}
