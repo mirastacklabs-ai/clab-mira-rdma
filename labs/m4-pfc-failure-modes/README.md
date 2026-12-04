@@ -24,7 +24,9 @@ two hops away:
 | h3 | 10.0.3.1 | h1 (10.0.1.1), via sw4 |
 | h4 | 10.0.4.1 | h2 (10.0.2.1), via sw1 |
 
-Every ring link therefore carries two flows (one local, one in transit) and is oversubscribed 2:1. With PFC, the
+Every ring link therefore carries two flows (one local, one in transit). The ring ports (`Ethernet4`, `Ethernet8`)
+are set to a quarter of the host port speed when the lab starts, so the two flows overload every ring link (at least
+2:1 on any VM, because the RoCE senders cannot all reach line rate on the slower VMs). With PFC, the
 buffer of each switch waits for the next one around the ring: a cyclic buffer dependency.
 
 ```sh
@@ -35,19 +37,24 @@ Run `mira lab check` at any time and `mira lab hint` when stuck. Checks compare 
 simulated speed. This lab needs about ten containers; stop other labs first. Results go under `/root/results/`;
 all samples and checks in this lab are on `sw1` (or on the host named in the task).
 
-The same four commands run on every host. Set `ME` to the host's own address and `PEER` to its peer from the table:
+The same two commands run on every host. Set `ME` to the host's own address, `PEER` to its peer from the table, `CPORT`
+to the port of the flow the host sends (h1 18511, h2 18512, h3 18513, h4 18514) and `SPORT` to the port of the flow it
+receives (h1 18513, h2 18514, h3 18511, h4 18512). Every flow has its own port:
 
 ```sh
 # server (all hosts first)
-ib_write_bw -R -F -D 60 -d $(mira-dev) --bind_source_ip=$ME
+ib_write_bw -R -F -D 100 -p $SPORT -d $(mira-dev) --bind_source_ip=$ME
 # client (then all hosts), priority 3
-ib_write_bw -R -F -D 60 -T 104 -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
+ib_write_bw -R -F -D 100 -T 104 -p $CPORT -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
 ```
 
 Start the clients **one at a time**, and wait until each flow's connection is up (`rdma res show qp` on that host
 lists one more `RC ... RTS` queue pair) before starting the next. Once the first flows saturate the ring, the RDMA CM
-handshake of a late client can be delayed behind full buffers, retried, and then rejected by the server; that flow
-never starts and the deadlock may not form.
+handshake of a late client can be delayed behind full buffers, retried, and then rejected by the server
+(`RDMA_CM_EVENT_REJECTED` in the client output, and the client exits). A flow that never starts breaks the cycle and
+the deadlock does not form: check that all four clients are still running. If one exited, restart its server and then
+the client. The ring ports run at a quarter of the host speed and every port keeps a 20 KB reserve for queue 0
+(ARP, ICMP and RDMA CM), both set when the lab starts.
 
 ## Task 1: Build the deadlock
 
@@ -91,7 +98,7 @@ place:
 
 ```sh
 mira-cli show pfcwd config
-mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 400
+mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 200
 sleep 8
 mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_a.json
 sleep 10
@@ -101,7 +108,7 @@ mira-cli show pfcwd stats Ethernet4 --json > /root/results/t2_wd.json
 ```
 
 Checks: `StormDetected` is above 0 on queue 3 of `Ethernet4`, packets were dropped, and traffic flows again (the
-queue sent more than 2% of the port capacity, averaged over the 10 s between the samples; a deadlock sends 0). Dropping is the price: the watchdog trades the
+queue sent more than 2% of the ring port capacity, averaged over the 10 s between the samples; a deadlock sends 0). Dropping is the price: the watchdog trades the
 lossless guarantee for liveness. Note that the deadlock may re-form and be cleared again and again while the
 routing is unchanged.
 
@@ -148,7 +155,7 @@ mira-cli config pfcwd stop
 mira-cli clear counters
 ```
 
-Stop the old flows, restart all four with `-D 25` (client output to `/root/results/t4_<host>.txt`), and sample queue 3
+Stop the old flows, restart all four with `-D 70` (client output to `/root/results/t4_<host>.txt`), and sample queue 3
 of `Ethernet4` on `sw1` twice, five seconds apart (`t4_q_a.json`, `t4_q_b.json`). Checks: the route on `sw4`, the
 watchdog is off, traffic keeps flowing on `sw1`, and the flows of h3 and h4 (whose paths changed) finished with a
 bandwidth result. No deadlock, and no watchdog needed.

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # M4: four switches in a ring, one host on each. Every switch forwards everything clockwise
 # (sw1 -> sw2 -> sw3 -> sw4 -> sw1) with one aggregate route, so each flow takes the clockwise path to its peer.
+# D35: ring ports (Ethernet4/8) run at a quarter of the port speed so two flows overload every ring link on any VM, and
+# queue 0 keeps a 20 KB reserve on every port so ARP, ICMP and RDMA CM still pass when a deadlock fills the egress pool.
 # Switch ports: eth1 = Ethernet0 (host), eth2 = Ethernet4 (clockwise neighbour), eth3 = Ethernet8 (counter-clockwise).
 # Ring links: swN:eth2 - sw(N+1):eth3 on 10.1.<N><N+1>.0/24, swN is .1 and sw(N+1) is .2 (sw4:eth2 - sw1:eth3 is 10.1.41.0/24).
 name: m4-pfc-failure-modes
@@ -61,6 +63,7 @@ topology:
         - ip addr add 10.1.41.2/24 dev eth3
         - ip route replace 10.0.0.0/16 via 10.1.12.2
         - mkdir -p /root/results
+        - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; jq --argjson d ${MIRA_PORT_SPEED:-1000} '.PORT.Ethernet4.speed = ($d / 4 | floor | tostring) | .PORT.Ethernet8.speed = ($d / 4 | floor | tostring)' /run/mira/config_db.default.json > /tmp/ring.json && mira-cli config reload /tmp/ring.json && mira-cli config buffer profile add ctrl_q --pool egress_lossy_pool --size 20000 --dynamic-th 0 && mira-cli config buffer queue 'Ethernet0,Ethernet4,Ethernet8|0' --profile ctrl_q"
     sw2:
       image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
       env:
@@ -73,6 +76,7 @@ topology:
         - ip addr add 10.1.12.2/24 dev eth3
         - ip route replace 10.0.0.0/16 via 10.1.23.2
         - mkdir -p /root/results
+        - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; jq --argjson d ${MIRA_PORT_SPEED:-1000} '.PORT.Ethernet4.speed = ($d / 4 | floor | tostring) | .PORT.Ethernet8.speed = ($d / 4 | floor | tostring)' /run/mira/config_db.default.json > /tmp/ring.json && mira-cli config reload /tmp/ring.json && mira-cli config buffer profile add ctrl_q --pool egress_lossy_pool --size 20000 --dynamic-th 0 && mira-cli config buffer queue 'Ethernet0,Ethernet4,Ethernet8|0' --profile ctrl_q"
     sw3:
       image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
       env:
@@ -85,6 +89,7 @@ topology:
         - ip addr add 10.1.23.2/24 dev eth3
         - ip route replace 10.0.0.0/16 via 10.1.34.2
         - mkdir -p /root/results
+        - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; jq --argjson d ${MIRA_PORT_SPEED:-1000} '.PORT.Ethernet4.speed = ($d / 4 | floor | tostring) | .PORT.Ethernet8.speed = ($d / 4 | floor | tostring)' /run/mira/config_db.default.json > /tmp/ring.json && mira-cli config reload /tmp/ring.json && mira-cli config buffer profile add ctrl_q --pool egress_lossy_pool --size 20000 --dynamic-th 0 && mira-cli config buffer queue 'Ethernet0,Ethernet4,Ethernet8|0' --profile ctrl_q"
     sw4:
       image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
       env:
@@ -97,6 +102,7 @@ topology:
         - ip addr add 10.1.34.2/24 dev eth3
         - ip route replace 10.0.0.0/16 via 10.1.41.2
         - mkdir -p /root/results
+        - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; jq --argjson d ${MIRA_PORT_SPEED:-1000} '.PORT.Ethernet4.speed = ($d / 4 | floor | tostring) | .PORT.Ethernet8.speed = ($d / 4 | floor | tostring)' /run/mira/config_db.default.json > /tmp/ring.json && mira-cli config reload /tmp/ring.json && mira-cli config buffer profile add ctrl_q --pool egress_lossy_pool --size 20000 --dynamic-th 0 && mira-cli config buffer queue 'Ethernet0,Ethernet4,Ethernet8|0' --profile ctrl_q"
   links:
     - endpoints: ["h1:eth1", "sw1:eth1"]
       mtu: 1500

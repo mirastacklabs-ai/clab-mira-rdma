@@ -5,6 +5,8 @@
 #   A. PFC only: the ring deadlocks (every ring egress queue stalls, pauses persist).
 #   B. Watchdog (action drop) on sw1: a storm is detected, packets are dropped, traffic resumes.
 #   C. Routing without the sw4-sw1 link, watchdog off: no deadlock, all four flows complete.
+# The lab runs its ring ports (Ethernet4/8) at a quarter of the port speed (D35), so two flows overload every ring link
+# on both arches; "capacity" below is that ring rate.
 # Needs a lab VM (kernel >= 7.1). Env: MIRA_ARCH (aarch64|x86_64), DOCKER, MIRA_PORT_SPEED, SETTLE (seconds before the
 #      deadlock samples, default 12), MIRA_HOST_IMAGE, MIRA_SWITCH_IMAGE (default :dev), CLAB_IMAGE.
 # Prints the measured values and PASS/FAIL against relative criteria. Exit 0 = PASS. Tears the lab down on exit.
@@ -32,7 +34,8 @@ OUT="$(mktemp -d)"
 TMP="$(mktemp -d "$HOME/.g4-XXXXXX")" # topology copy with a unique name (containerlab 0.83 ignores destroy --name)
 sed "s/^name:.*/name: $LAB/" "$TOPO_DIR/$TOPO" >"$TMP/$TOPO"
 FAILS=0
-CAP=$(awk -v s="$SPEED" -v w="$WIN" 'BEGIN{printf "%.0f", s * 1e6 / 8 * w}') # bytes a port can send in one window
+RING_SPEED=$((SPEED / 4)) # Mb/s of the ring ports, set by the lab topology
+CAP=$(awk -v s="$RING_SPEED" -v w="$WIN" 'BEGIN{printf "%.0f", s * 1e6 / 8 * w}') # bytes a ring port can send in one window
 
 # shellcheck disable=SC2086 # DOCKER is intentionally word-split ("docker --context x")
 dk() { $DOCKER "$@"; }
@@ -95,29 +98,52 @@ ME_h1=10.0.1.1 ME_h2=10.0.2.1 ME_h3=10.0.3.1 ME_h4=10.0.4.1
 PEER_h1=10.0.3.1 PEER_h2=10.0.4.1 PEER_h3=10.0.1.1 PEER_h4=10.0.2.1
 me() { local v=ME_$1; echo "${!v}"; }
 peer() { local v=PEER_$1; echo "${!v}"; }
+# One RDMA CM port per flow (the client's number: h1 18511 ... h4 18514), so a host's own client never uses the port its
+# server listens on: with one shared port, a connection that arrives while the host's own client is connected can be
+# rejected ("RDMA CM REJECTED", client exits) and the missing flow breaks the cycle.
+PORT_h1=18511 PORT_h2=18512 PORT_h3=18513 PORT_h4=18514
+# shellcheck disable=SC2034 # read through indirect expansion in peerh()
+PEERH_h1=h3 PEERH_h2=h4 PEERH_h3=h1 PEERH_h4=h2
+peerh() { local v=PEERH_$1; echo "${!v}"; }
+cport() { local v=PORT_$1; echo "${!v}"; }         # port of the flow h sends
+sport() { cport "$(peerh "$1")"; }                  # port h's server listens on (its peer's flow)
 start_servers() { # <seconds>
   for h in h1 h2 h3 h4; do
     nd "$h" sh -c "pkill -x ib_write_bw; true"
-    dk exec -d "$(n "$h")" sh -c "ib_write_bw -R -F -D $1 -d \$(mira-dev) --bind_source_ip=$(me $h) </dev/null >/tmp/srv.log 2>&1"
+    dk exec -d "$(n "$h")" sh -c "ib_write_bw -R -F -D $1 -p $(sport $h) -d \$(mira-dev) --bind_source_ip=$(me $h) </dev/null >/tmp/srv.log 2>&1"
   done
   sleep 2
 }
 # rcqp <host>: number of connected (RTS) RC queue pairs on the host's RDMA device (server and client side)
 # shellcheck disable=SC2016 # the single-quoted script is expanded inside the container (mira-dev runs there)
 rcqp() { nd "$1" sh -c 'rdma res show qp 2>/dev/null | grep -c "^link $(mira-dev)/.* type RC state RTS"; true' 2>/dev/null; }
-# start_clients <seconds> <tag>: one at a time, each waits until its connection is up (a new RC QP in RTS). The RDMA CM
-# handshake of a client started while the others already saturate the ring can be delayed or dropped (queue 0 behind
-# full buffers); the retried request is then rejected by the server and the flow never starts.
+# start_clients <seconds> <tag>: one at a time. A client counts as started when a new RC QP is up and the process is
+# still running 3 s later: a CM request delayed behind the saturated ring can be rejected by the server ("RDMA CM
+# REJECTED"), the client exits, and that flow would be missing from the cycle (the ring then flows instead of
+# deadlocking). A client that exits is started again (up to 3 tries).
 start_clients() {
-  local h q0 k
+  local h q0 k try ok
   for h in h1 h2 h3 h4; do
-    q0=$(rcqp "$h")
-    dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) ib_write_bw -R -F -D $1 -T 104 -d \$(mira-dev) --bind_source_ip=$(me $h) $(peer $h) </dev/null >/root/results/$2_$h.txt 2>&1"
-    for ((k = 0; k < 30; k++)); do
-      (($(rcqp "$h") > q0)) && break
-      sleep 1
+    q0=$(rcqp "$h"); ok=1
+    for try in 1 2 3; do
+      dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) ib_write_bw -R -F -D $1 -T 104 -p $(cport $h) -d \$(mira-dev) --bind_source_ip=$(me $h) $(peer $h) </dev/null >/root/results/$2_$h.txt 2>&1"
+      for ((k = 0; k < 25; k++)); do
+        nd "$h" pgrep -f 'ib_write_b[w] .* -T 104' >/dev/null 2>&1 || break
+        if (($(rcqp "$h") > q0)); then
+          sleep 3
+          nd "$h" pgrep -f 'ib_write_b[w] .* -T 104' >/dev/null 2>&1 && ok=0
+          break
+        fi
+        sleep 1
+      done
+      ((ok == 0)) && break
+      echo "WARN: client on $h did not connect (try $try), restarting its server and the client"
+      nd "$(peerh "$h")" sh -c "pkill -f 'ib_write_b[w] -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+\$'; true"
+      dk exec -d "$(n "$(peerh "$h")")" sh -c "ib_write_bw -R -F -D $1 -p $(sport "$(peerh "$h")") -d \$(mira-dev) --bind_source_ip=$(me "$(peerh "$h")") </dev/null >/tmp/srv.log 2>&1"
+      sleep 2
+      nd "$h" sh -c "pkill -f 'ib_write_b[w] .* -T 104'; true"
     done
-    ((k < 30)) || echo "WARN: client on $h did not connect"
+    ((ok == 0)) || echo "WARN: client on $h never connected"
   done
 }
 stop_flows() { for h in h1 h2 h3 h4; do nd "$h" sh -c "pkill -x ib_write_bw; true"; done; }
@@ -160,7 +186,7 @@ check "A: deadlock: all four ring egress queues stalled (tx < 2%), paused >= 80%
 
 # --- B. Watchdog on sw1 -----------------------------------------------------------------------------------------------
 echo "--- B. PFC watchdog (drop) on sw1"
-nd sw1 mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 400 >/dev/null
+nd sw1 mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 200 >/dev/null
 sleep 8
 B0=$(snap sw1)
 sleep $((2 * WIN)) # RC retransmits after the drops make the rate bursty (2-19% per 5 s), so average over 10 s
@@ -182,7 +208,7 @@ nd sw2 ip route replace 10.0.1.0/24 via 10.1.12.1
 nd sw3 sh -c "ip route replace 10.0.1.0/24 via 10.1.23.1; ip route replace 10.0.2.0/24 via 10.1.23.1"
 nd sw4 sh -c "for k in 1 2 3; do ip route replace 10.0.\$k.0/24 via 10.1.34.1; done"
 for sw in sw1 sw2 sw3 sw4; do nd "$sw" mira-cli clear counters >/dev/null; done
-RUN=$((SETTLE + WIN + 10))
+RUN=$((SETTLE + WIN + 40)) # the clients start one after the other (and may restart), so the first one must outlast them
 start_servers "$RUN"
 start_clients "$RUN" c
 sleep "$SETTLE"
@@ -191,7 +217,12 @@ dtx=$(( $(f "$C1" 1) - $(f "$C0" 1) ))
 echo "sw1 Ethernet4 q3: tx ${dtx} B in ${WIN}s = $(pct "$dtx" "$CAP")% of capacity"
 check "C: no deadlock: traffic flows (tx > 10% of capacity) with the watchdog off" \
   "$(awk -v t="$(pct "$dtx" "$CAP")" 'BEGIN{exit !(t > 10)}'; echo $?)" "$(pct "$dtx" "$CAP")%"
-sleep 15 # let the -D runs end and write their results
+for ((i = 0; i < RUN + 30; i++)); do # wait for the -D runs to end and write their results
+  busy=0
+  for h in h1 h2 h3 h4; do nd "$h" pgrep -f 'ib_write_b[w] .* -T 104' >/dev/null 2>&1 && busy=1; done
+  ((busy == 0)) && break
+  sleep 1
+done
 done_all=0
 for h in h1 h2 h3 h4; do
   nd "$h" cat "/root/results/c_$h.txt" >"$OUT/c_$h" 2>/dev/null

@@ -27,12 +27,12 @@ tasks:
 checks:
   - id: t1-stall
     task: t1
-    desc: "queue 3 of Ethernet4 on sw1 sent under 2% of the port capacity during the 5 s sample (traffic stalled)"
+    desc: "queue 3 of Ethernet4 on sw1 sent under 2% of the ring port capacity during the 5 s sample (traffic stalled)"
     node: sw1
     cmd: |
       qb() { jq -r --argjson q 3 '[.ports[0].queues[] | select(.queue == $q)][0].tx_bytes // 0' "$1" 2>/dev/null || echo 0; }
       a=/root/results/t1_q_a.json; b=/root/results/t1_q_b.json; [ -s $a ] && [ -s $b ] || { echo 100; exit 0; }
-      awk -v x="$(qb $a)" -v y="$(qb $b)" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ cap = s * 1e6 / 8 * 5; printf "%.2f", 100 * (y - x) / cap }'
+      awk -v x="$(qb $a)" -v y="$(qb $b)" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ cap = s / 4 * 1e6 / 8 * 5; printf "%.2f", 100 * (y - x) / cap }'
     expect:
       number: {regex: '^(-?[0-9.]+)', op: "<", value: 2}
     hints:
@@ -86,7 +86,7 @@ checks:
     expect:
       number: {regex: '^(\d+)', op: ">", value: 0}
     hints:
-      - "Enable the watchdog on sw1 while the deadlock is in place: mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 400, then save mira-cli show pfcwd stats Ethernet4 --json to /root/results/t2_wd.json."
+      - "Enable the watchdog on sw1 while the deadlock is in place: mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 200, then save mira-cli show pfcwd stats Ethernet4 --json to /root/results/t2_wd.json."
       - "One watchdog is enough to break a cycle. The deadlock must exist when you start it, so run it after the stall check."
   - id: t2-drop
     task: t2
@@ -102,17 +102,17 @@ checks:
       - "See DroppedPkts in mira-cli show pfcwd stats."
   - id: t2-resume
     task: t2
-    desc: "queue 3 of Ethernet4 on sw1 sent more than 2% of the port capacity (averaged over a 10 s sample) after the watchdog fired: traffic resumed, where a deadlock sends 0"
+    desc: "queue 3 of Ethernet4 on sw1 sent more than 2% of the ring port capacity (averaged over a 10 s sample) after the watchdog fired: traffic resumed, where a deadlock sends 0"
     node: sw1
     cmd: |
       qb() { jq -r --argjson q 3 '[.ports[0].queues[] | select(.queue == $q)][0].tx_bytes // 0' "$1" 2>/dev/null || echo 0; }
       a=/root/results/t2_q_a.json; b=/root/results/t2_q_b.json; [ -s $a ] && [ -s $b ] || { echo 0; exit 0; }
-      awk -v x="$(qb $a)" -v y="$(qb $b)" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ cap = s * 1e6 / 8 * 10; printf "%.2f", 100 * (y - x) / cap }'
+      awk -v x="$(qb $a)" -v y="$(qb $b)" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ cap = s / 4 * 1e6 / 8 * 10; printf "%.2f", 100 * (y - x) / cap }'
     expect:
       number: {regex: '^(-?[0-9.]+)', op: ">", value: 2}
     hints:
       - "Take the two samples 10 seconds apart after the watchdog fired, while the flows are still sending: t2_q_a.json and t2_q_b.json (and t2_pfc_a/b.json if you like)."
-      - "If the flows ended earlier, start them with a longer -D (60) in task 1."
+      - "If the flows ended earlier, start them with a longer -D (100) in task 1."
   - id: t3-storm
     task: t3
     desc: "the watchdog on Ethernet0 (the port toward h1) detected a storm caused by the host's pause frames"
@@ -173,16 +173,16 @@ checks:
       - "Check with mira-cli show pfcwd config."
   - id: t4-flow
     task: t4
-    desc: "with the fixed routing and no watchdog, queue 3 of Ethernet4 on sw1 sent more than 10% of the port capacity in a 5 s sample"
+    desc: "with the fixed routing and no watchdog, queue 3 of Ethernet4 on sw1 sent more than 10% of the ring port capacity in a 5 s sample"
     node: sw1
     cmd: |
       qb() { jq -r --argjson q 3 '[.ports[0].queues[] | select(.queue == $q)][0].tx_bytes // 0' "$1" 2>/dev/null || echo 0; }
       a=/root/results/t4_q_a.json; b=/root/results/t4_q_b.json; [ -s $a ] && [ -s $b ] || { echo 0; exit 0; }
-      awk -v x="$(qb $a)" -v y="$(qb $b)" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ cap = s * 1e6 / 8 * 5; printf "%.2f", 100 * (y - x) / cap }'
+      awk -v x="$(qb $a)" -v y="$(qb $b)" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ cap = s / 4 * 1e6 / 8 * 5; printf "%.2f", 100 * (y - x) / cap }'
     expect:
       number: {regex: '^(-?[0-9.]+)', op: ">", value: 10}
     hints:
-      - "Run the four flows again (-D 25) with the new routes and no watchdog, and take the 5-second samples t4_q_a.json and t4_q_b.json on sw1 while they send."
+      - "Run the four flows again (-D 70) with the new routes and no watchdog, and take the 5-second samples t4_q_a.json and t4_q_b.json on sw1 while they send."
       - "Clear the old state first: stop the old flows and mira-cli clear counters."
   - id: t4-bw-h3
     task: t4
@@ -216,23 +216,43 @@ solution:
   - {node: h3, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3"}
   - {node: h4, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3"}
   - {node: sw1, cmd: "mira-cli config pfcwd stop; mira-cli clear counters"}
-  - {node: h1, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 60 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h2, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 60 -d $(mira-dev) --bind_source_ip=10.0.2.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h3, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 60 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h4, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 60 -d $(mira-dev) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h1, cmd: "q=$(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true); (timeout 120 ib_write_bw -R -F -D 60 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t1_h1.txt 2>&1 </dev/null &); n=0; until [ $(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true) -gt $q ] || [ $n -ge 30 ]; do n=$((n+1)); sleep 1; done"}
-  - {node: h2, cmd: "q=$(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true); (timeout 120 ib_write_bw -R -F -D 60 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/t1_h2.txt 2>&1 </dev/null &); n=0; until [ $(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true) -gt $q ] || [ $n -ge 30 ]; do n=$((n+1)); sleep 1; done"}
-  - {node: h3, cmd: "q=$(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true); (timeout 120 ib_write_bw -R -F -D 60 -T 104 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t1_h3.txt 2>&1 </dev/null &); n=0; until [ $(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true) -gt $q ] || [ $n -ge 30 ]; do n=$((n+1)); sleep 1; done"}
-  - {node: h4, cmd: "q=$(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true); (timeout 120 ib_write_bw -R -F -D 60 -T 104 -d $(mira-dev) --bind_source_ip=10.0.4.1 10.0.2.1 > /root/results/t1_h4.txt 2>&1 </dev/null &); n=0; until [ $(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true) -gt $q ] || [ $n -ge 30 ]; do n=$((n+1)); sleep 1; done"}
+  - {node: h1, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 100 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h2, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 100 -p 18514 -d $(mira-dev) --bind_source_ip=10.0.2.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h3, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 100 -p 18511 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h4, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 100 -p 18512 -d $(mira-dev) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h3, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; echo $(rq) > /tmp/base"}
+  - {node: h1, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 160 ib_write_bw -R -F -D 100 -T 104 -p 18511 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t1_h1.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h3, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 100 -p 18511 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h1, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 160 ib_write_bw -R -F -D 100 -T 104 -p 18511 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t1_h1.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h3, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 100 -p 18511 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h1, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 160 ib_write_bw -R -F -D 100 -T 104 -p 18511 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t1_h1.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h4, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; echo $(rq) > /tmp/base"}
+  - {node: h2, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 160 ib_write_bw -R -F -D 100 -T 104 -p 18512 -d $(mira-dev) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/t1_h2.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h4, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 100 -p 18512 -d $(mira-dev) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h2, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 160 ib_write_bw -R -F -D 100 -T 104 -p 18512 -d $(mira-dev) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/t1_h2.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h4, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 100 -p 18512 -d $(mira-dev) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h2, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 160 ib_write_bw -R -F -D 100 -T 104 -p 18512 -d $(mira-dev) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/t1_h2.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h1, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; echo $(rq) > /tmp/base"}
+  - {node: h3, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 160 ib_write_bw -R -F -D 100 -T 104 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t1_h3.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h1, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 100 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h3, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 160 ib_write_bw -R -F -D 100 -T 104 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t1_h3.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h1, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 100 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h3, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 160 ib_write_bw -R -F -D 100 -T 104 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t1_h3.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h2, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; echo $(rq) > /tmp/base"}
+  - {node: h4, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 160 ib_write_bw -R -F -D 100 -T 104 -p 18514 -d $(mira-dev) --bind_source_ip=10.0.4.1 10.0.2.1 > /root/results/t1_h4.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h2, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 100 -p 18514 -d $(mira-dev) --bind_source_ip=10.0.2.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h4, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 160 ib_write_bw -R -F -D 100 -T 104 -p 18514 -d $(mira-dev) --bind_source_ip=10.0.4.1 10.0.2.1 > /root/results/t1_h4.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h2, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 100 -p 18514 -d $(mira-dev) --bind_source_ip=10.0.2.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h4, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 160 ib_write_bw -R -F -D 100 -T 104 -p 18514 -d $(mira-dev) --bind_source_ip=10.0.4.1 10.0.2.1 > /root/results/t1_h4.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
   - {node: sw1, cmd: "sleep 12; mira-cli show queue counters Ethernet4 --json > /root/results/t1_q_a.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t1_pfc_a.json; sleep 5; mira-cli show queue counters Ethernet4 --json > /root/results/t1_q_b.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t1_pfc_b.json", timeout: 60s}
-  - {node: sw1, cmd: "mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 400; sleep 8; mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_a.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t2_pfc_a.json; sleep 10; mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_b.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t2_pfc_b.json; mira-cli show pfcwd stats Ethernet4 --json > /root/results/t2_wd.json", timeout: 90s}
+  - {node: sw1, cmd: "mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 200; sleep 8; mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_a.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t2_pfc_a.json; sleep 10; mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_b.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t2_pfc_b.json; mira-cli show pfcwd stats Ethernet4 --json > /root/results/t2_wd.json", timeout: 90s}
   - {node: h1, cmd: "pkill -x ib_write_bw; true"}
   - {node: h2, cmd: "pkill -x ib_write_bw; true"}
   - {node: h3, cmd: "pkill -x ib_write_bw; true"}
   - {node: h4, cmd: "pkill -x ib_write_bw; true"}
   - {node: sw1, cmd: "sleep 5; mira-cli clear counters"}
-  - {node: h1, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 16 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h3, cmd: "(timeout 76 ib_write_bw -R -F -D 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t3_h3.txt 2>&1 </dev/null &)"}
+  - {node: h1, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 16 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h3, cmd: "(timeout 76 ib_write_bw -R -F -D 16 -T 104 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t3_h3.txt 2>&1 </dev/null &)"}
   - {node: h1, cmd: "sleep 3; mira-dcb pfc storm dev eth1 prio 3 --duration 6", timeout: 60s}
   - {node: sw1, cmd: "sleep 3; mira-cli show pfcwd stats --json > /root/results/t3_wd.json; mira-cli show pfc counters --json > /root/results/t3_pfc.json", timeout: 30s}
   - {node: h1, cmd: "pkill -x ib_write_bw; true"}
@@ -243,13 +263,33 @@ solution:
   - {node: sw2, cmd: "ip route replace 10.0.1.0/24 via 10.1.12.1"}
   - {node: sw3, cmd: "ip route replace 10.0.1.0/24 via 10.1.23.1; ip route replace 10.0.2.0/24 via 10.1.23.1"}
   - {node: sw4, cmd: "for n in 1 2 3; do ip route replace 10.0.$n.0/24 via 10.1.34.1; done"}
-  - {node: h1, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 25 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h2, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 25 -d $(mira-dev) --bind_source_ip=10.0.2.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h3, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 25 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h4, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 25 -d $(mira-dev) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h1, cmd: "q=$(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true); (timeout 85 ib_write_bw -R -F -D 25 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t4_h1.txt 2>&1 </dev/null &); n=0; until [ $(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true) -gt $q ] || [ $n -ge 30 ]; do n=$((n+1)); sleep 1; done"}
-  - {node: h2, cmd: "q=$(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true); (timeout 85 ib_write_bw -R -F -D 25 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/t4_h2.txt 2>&1 </dev/null &); n=0; until [ $(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true) -gt $q ] || [ $n -ge 30 ]; do n=$((n+1)); sleep 1; done"}
-  - {node: h3, cmd: "q=$(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true); (timeout 85 ib_write_bw -R -F -D 25 -T 104 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t4_h3.txt 2>&1 </dev/null &); n=0; until [ $(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true) -gt $q ] || [ $n -ge 30 ]; do n=$((n+1)); sleep 1; done"}
-  - {node: h4, cmd: "q=$(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true); (timeout 85 ib_write_bw -R -F -D 25 -T 104 -d $(mira-dev) --bind_source_ip=10.0.4.1 10.0.2.1 > /root/results/t4_h4.txt 2>&1 </dev/null &); n=0; until [ $(rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true) -gt $q ] || [ $n -ge 30 ]; do n=$((n+1)); sleep 1; done"}
+  - {node: h1, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 70 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h2, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 70 -p 18514 -d $(mira-dev) --bind_source_ip=10.0.2.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h3, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 70 -p 18511 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h4, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 70 -p 18512 -d $(mira-dev) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: h3, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; echo $(rq) > /tmp/base"}
+  - {node: h1, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 130 ib_write_bw -R -F -D 70 -T 104 -p 18511 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t4_h1.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h3, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 70 -p 18511 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h1, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 130 ib_write_bw -R -F -D 70 -T 104 -p 18511 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t4_h1.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h3, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 70 -p 18511 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h1, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 130 ib_write_bw -R -F -D 70 -T 104 -p 18511 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t4_h1.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h4, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; echo $(rq) > /tmp/base"}
+  - {node: h2, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 130 ib_write_bw -R -F -D 70 -T 104 -p 18512 -d $(mira-dev) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/t4_h2.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h4, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 70 -p 18512 -d $(mira-dev) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h2, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 130 ib_write_bw -R -F -D 70 -T 104 -p 18512 -d $(mira-dev) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/t4_h2.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h4, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 70 -p 18512 -d $(mira-dev) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h2, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 130 ib_write_bw -R -F -D 70 -T 104 -p 18512 -d $(mira-dev) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/t4_h2.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h1, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; echo $(rq) > /tmp/base"}
+  - {node: h3, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 130 ib_write_bw -R -F -D 70 -T 104 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t4_h3.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h1, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 70 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h3, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 130 ib_write_bw -R -F -D 70 -T 104 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t4_h3.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h1, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 70 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.1.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h3, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 130 ib_write_bw -R -F -D 70 -T 104 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t4_h3.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h2, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; echo $(rq) > /tmp/base"}
+  - {node: h4, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 130 ib_write_bw -R -F -D 70 -T 104 -p 18514 -d $(mira-dev) --bind_source_ip=10.0.4.1 10.0.2.1 > /root/results/t4_h4.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h2, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 70 -p 18514 -d $(mira-dev) --bind_source_ip=10.0.2.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h4, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 130 ib_write_bw -R -F -D 70 -T 104 -p 18514 -d $(mira-dev) --bind_source_ip=10.0.4.1 10.0.2.1 > /root/results/t4_h4.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
+  - {node: h2, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; [ $(rq) -gt $(cat /tmp/base) ] || { pkill -f '^ib_write_bw -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+$'; (ib_write_bw -R -F -D 70 -p 18514 -d $(mira-dev) --bind_source_ip=10.0.2.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 2; }"}
+  - {node: h4, cmd: "rq() { rdma res show qp | grep -c \"^link $(mira-dev)/.* type RC state RTS\"; true; }; pgrep -f '^ib_write_bw .* -T 104' >/dev/null || { q=$(rq); (timeout 130 ib_write_bw -R -F -D 70 -T 104 -p 18514 -d $(mira-dev) --bind_source_ip=10.0.4.1 10.0.2.1 > /root/results/t4_h4.txt 2>&1 </dev/null &); n=0; until [ $(rq) -gt $q ] || [ $n -ge 25 ]; do n=$((n+1)); sleep 1; done; sleep 3; }", timeout: 60s}
   - {node: sw1, cmd: "sleep 8; mira-cli show queue counters Ethernet4 --json > /root/results/t4_q_a.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t4_pfc_a.json; sleep 5; mira-cli show queue counters Ethernet4 --json > /root/results/t4_q_b.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t4_pfc_b.json", timeout: 60s}
-  - {node: h4, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/t4_h4.txt 2>/dev/null || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 60 ]", timeout: 90s}
+  - {node: h4, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/t4_h4.txt 2>/dev/null || [ $n -ge 90 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 90 ]", timeout: 120s}

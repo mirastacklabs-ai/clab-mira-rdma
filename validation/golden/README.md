@@ -48,10 +48,12 @@ Expected, in three phases:
 
 Setup (D35, same on both arches): the lab runs its ring ports at a quarter of the port speed, so two flows overload
 every ring link even where a QEMU sender tops out near 11 MB/s, and every port keeps a 20 KB reserve for queue 0 so
-ARP, ICMP and RDMA CM still pass once the deadlock has filled the egress pool (without it a late client's CM
-handshake is dropped, the client exits with `REJECTED` and the missing flow breaks the cycle). "Capacity" in the
-criteria is the ring port rate. Clients start one at a time; a client that exits before its connection is up is
-started again. The deadlock must form in every start, not on average: the phase-1 check has no retry or tolerance.
+ARP, ICMP and RDMA CM still pass once the deadlock has filled the egress pool. "Capacity" in the criteria is the ring
+port rate. Every flow has its own RDMA CM port. Clients start one at a time. Root cause of the old 65%: in roughly
+one start in five an RDMA CM request is rejected (`RDMA_CM_EVENT_REJECTED`, the client exits), a flow that never
+starts breaks the cycle, and the ring settles into a flowing state (14-28% of capacity). A client that exits before
+its connection is up is started again together with its server (up to 3 tries). With that, phase 1 deadlocked in 20 of 20
+starts on arm64. The check itself has no retry or tolerance.
 
 ## reference/
 
