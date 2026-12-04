@@ -180,7 +180,7 @@ check "tail drops counted when max_bytes is small and traffic is non-ECT" \
 # =====================================================================================================================
 # P3: lossless (shared-buffer MMU, PFC, watchdog). Hosts run the eBPF PFC agent (mira-pfcd) + the mira-dcb shim.
 # Egress Ethernet8 is slowed to SPEED/4 so that two senders overload it (the QEMU amd64 hosts push ~100 Mb/s each).
-# Headroom uses the derived default (D33: 2*MTU + (cable+response)*rate + 160 KB userspace slack); only the
+# Headroom uses the derived default (D34: 2*MTU + (cable+response)*rate + TX-cap-derived userspace slack); only the
 # deliberately tiny case below overrides xoff.
 # =====================================================================================================================
 S3=$((SPEED / 4))
@@ -224,7 +224,7 @@ incast
 ov=$(pgsum); pk=$(pgpeak); xo=$(pfcsum pfc_tx_xoff); d3=$(qf 3 '.drops.tail + .drops.wred'); t3=$(qf 3 .tx_packets)
 check "PFC: 2:1 incast at priority 3 with PFC is lossless (headroom_overflow 0, queue 3 drops 0, XOFF sent)" \
   "$(rc "${ov:-1}" -eq 0 -a "${d3:-1}" -eq 0 -a "${xo:-0}" -gt 0 -a "${t3:-0}" -gt 0)" \
-  "headroom_overflow=$ov queue3_drops=$d3 pfc_tx_xoff=$xo q3_tx_pkts=$t3 port=${S3}Mb/s (derived xoff 2*MTU+bw+160000) peak_headroom=${pk}B"
+  "headroom_overflow=$ov queue3_drops=$d3 pfc_tx_xoff=$xo q3_tx_pkts=$t3 port=${S3}Mb/s (derived xoff 2*MTU+bw+slack(D34)) peak_headroom=${pk}B"
 
 # (b) the same incast without PFC: drops
 reset; host_pfc off; cli clear counters
