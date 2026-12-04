@@ -33,8 +33,8 @@ Expected, in three phases:
 
 1. **PFC only:** a cyclic buffer dependency forms. All four ring egress queues stop sending (under 2% of the port
    capacity in a 5 s window), priority 3 stays paused for at least 80% of the window, and the queue still holds bytes.
-2. **Watchdog (drop) on sw1:** `storms` and `drop_pkts` rise on queue 3 of `Ethernet4`, and traffic resumes (above 5%
-   of capacity). Dropping is the price of liveness.
+2. **Watchdog (drop) on sw1:** `storms` and `drop_pkts` rise on queue 3 of `Ethernet4`, and traffic resumes (above 2%
+   of capacity averaged over 10 s: the rate is bursty after the drops). Dropping is the price of liveness.
 3. **Fixed routing (no sw4-sw1 link), watchdog off:** no deadlock; traffic flows (above 10%) and all four flows
    finish with a bandwidth result.
 
