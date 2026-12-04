@@ -154,14 +154,8 @@ check "all three flows made progress (each above 5% of the sum)" \
 check "lossless: no drops in queue 3 at the bottleneck and no headroom overflow" \
   "$(rc "${drops:-1}" -eq 0 -a "${ovf:-1}" -eq 0)" "drops=${drops} overflow=${ovf}"
 check "PFC was active (sw3 sent XOFF)" "$(rc "${xoff:-0}" -gt 0)" "pfc_tx_xoff=${xoff}"
-# D36: on the QEMU amd64 VM the senders are CPU-capped (about 11 MB/s each, below the port rate), so only the arm64
-# (native, 1000 Mb/s) run asserts the full parking-lot ordering; amd64 asserts lossless, XOFF and Jain < 0.95 and reports the ratio.
-if [[ "$ARCH" == aarch64 ]]; then
-  check "unfair: the flow entering closest to the bottleneck gets >= 1.4 x the larger of the other two" \
-    "$(awk -v r="$ratio" 'BEGIN{exit !(r >= 1.4)}'; echo $?)" "ratio=${ratio}"
-else
-  echo "INFO  $ARCH (D36): ratio check not asserted (h3 / max(h1,h2) = ${ratio})"
-fi
+check "unfair: the flow entering closest to the bottleneck gets >= 1.4 x the larger of the other two" \
+  "$(awk -v r="$ratio" 'BEGIN{exit !(r >= 1.4)}'; echo $?)" "ratio=${ratio}"
 check "unfair: Jain index below 0.95" "$(awk -v j="$jfi" 'BEGIN{exit !(j > 0 && j < 0.95)}'; echo $?)" "jfi=${jfi}"
 
 echo

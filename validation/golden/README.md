@@ -24,10 +24,8 @@ each for h1 and h2, against a fair share of 1/3. The shares are the bytes each f
 (`sw1`, `sw2`, `sw3` `Ethernet0`) over one common window (`WIN`, default 8 s) after all three flows are up; the clients
 are started one at a time because a client that starts while the others saturate the chain can wait tens of seconds
 in its RDMA CM handshake (comparing the clients' own ib_write_bw averages, which cover different intervals, gave a
-false "farthest flow wins"). Criteria (D36): all flows start and progress; zero drops and overflow at the bottleneck;
-`sw3` sent XOFF; Jain index below 0.95 (0.89 for a 1/2, 1/4, 1/4 split). On **arm64** the run also asserts that h3 gets
-at least 1.4 times the larger of h1 and h2. On **amd64** (QEMU, senders capped near 11 MB/s) the ratio is printed but
-not asserted; measured there: h3 about 56-59%, h2 25-27%, h1 16-17%, Jain 0.76-0.80. This is the result DCQCN
+false "farthest flow wins"). Criteria (both arches): all flows start and progress; zero drops and overflow at the bottleneck;
+`sw3` sent XOFF; Jain index below 0.95 (0.89 for a 1/2, 1/4, 1/4 split). The run also asserts that h3 gets at least 1.4 times the larger of h1 and h2. Measured on amd64 with the fair measurement: h3 50-59%, ratio 1.68-2.35. This is the result DCQCN
 (scenario 2) must repair.
 
 ## g4: PFC deadlock and watchdog recovery
