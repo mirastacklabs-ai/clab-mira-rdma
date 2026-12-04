@@ -11,7 +11,7 @@ Last updated 2026-12-04 08:10. Start here when resuming. **P2 is complete**: mer
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (2026-12-04): logic, host agent, config/CLI, switch integration done. D32 pacing (burst 8000 B), D33 headroom slack, pfcd re-attach fix done; swd-it 14/14 (1× arm64, 3× amd64). M3 verify 3× amd64 PASS; M4 + g4 PASS arm64 (clients start one at a time; 12/12 deadlocks). QA review: 3 P1 (MMU XON, storm refresh, TX in-flight cap) + P2/P3 being fixed (see notes); g1 inverted on amd64 (far flow wins) and a one-off egress leak likely explained by them. Then rebuild + re-run all on both arches, (4) gate, review, PR, tag (see "P3 resume notes") | `p3-lossless` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (2026-12-04 12:55): pacing (D32), QA review fixes (3 P1 + P2/P3) done; M3 PASS both arches. Now: D34 headroom slack from TX cap (arm64), post-fix validation (amd64); next D35 deadlock tuning (g4/M4 ≥ 20/20), D36 g1 per-arch criteria, then gate, PR, tag (see "P3 resume notes") | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
