@@ -63,6 +63,8 @@ check() { # check <name> <0 = ok, else fail> <detail>
 # queue 3 drops (tail + WRED) of an egress port; PFC XOFF frames sent; PG 3 headroom overflow drops
 qdrops() { nd "$1" sh -c "mira-cli show queue counters $2 --json | jq -r '[.ports[0].queues[] | select(.queue == 3)][0] | (.drops.tail + .drops.wred)'"; }
 xoff_sum() { nd "$1" sh -c "mira-cli show pfc counters --json | jq -r '[.ports[].priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0'"; }
+# per ingress port: pg 3 headroom peak bytes and overflow, as "Ethernet0=peakB/ovfN ..."
+headroom_ports() { nd "$1" sh -c "mira-cli show priority-group watermark --json | jq -r '[.ports[] | .port as \$p | .priority_groups[]? | select(.pg == 3) | \"\(\$p)=\(.headroom_peak_bytes)B/ovf\(.headroom_overflow)\"] | join(\" \")'"; }
 overflow_sum() { nd "$1" sh -c "mira-cli show priority-group watermark --json | jq -r '[.ports[].priority_groups[]? | select(.pg == 3) | .headroom_overflow] | add // 0'"; }
 
 echo "=== g1 parking lot: $ARCH via '$DOCKER', port speed ${SPEED} Mb/s, ${SECS}s runs, lab $LAB ==="
@@ -88,6 +90,14 @@ done
 for h in h1 h2 h3 h4; do
   nd "$h" mira-dcb pfc set dev eth1 prio-pfc 3:on && nd "$h" mira-dcb app add dev eth1 dscp-prio 26:3 \
     || echo "WARN: mira-dcb setup failed on $h"
+done
+# Reserve egress buffer for the control queue 0 (RDMA CM MADs and perftest's control QP use DSCP 0). Without it the
+# lossless queue 3 backlog overruns the small egress_lossy_pool and every queue 0 packet is dropped (20-50% per hop),
+# which stalls an RDMA CM handshake for 30 s or more (same fix as the M4 ring).
+for sw in sw1 sw2 sw3; do
+  ports="Ethernet0,Ethernet4"; [[ "$sw" == sw1 ]] || ports="Ethernet0,Ethernet4,Ethernet8"
+  nd "$sw" mira-cli config buffer profile add ctrl_q --pool egress_lossy_pool --size 20000 --dynamic-th 0 >/dev/null \
+    && nd "$sw" mira-cli config buffer queue "$ports|0" --profile ctrl_q >/dev/null || echo "WARN: ctrl_q setup failed on $sw"
 done
 for sw in sw1 sw2 sw3; do nd "$sw" mira-cli clear counters >/dev/null; done
 
@@ -148,6 +158,10 @@ echo "shares: winner=${win} h1=${sh1}% h2=${sh2}% h3=${sh3}% (fair 33.3%), Jain 
 
 drops=$(qdrops sw3 Ethernet4); xoff=$(xoff_sum sw3); ovf=$(( $(overflow_sum sw1) + $(overflow_sum sw2) + $(overflow_sum sw3) ))
 echo "switch: sw3 Ethernet4 queue 3 drops=${drops} pfc_tx_xoff(sw3)=${xoff} headroom_overflow(all)=${ovf}"
+
+q0d() { nd "$1" sh -c "for p in Ethernet0 Ethernet4 Ethernet8; do mira-cli show queue counters \$p --json 2>/dev/null | jq -r '[.ports[0].queues[] | select(.queue == 0)][0] | (.drops.tail + .drops.wred)'; done | awk '{s += \$1} END {print s + 0}'"; }
+echo "queue 0 drops (control traffic): sw1=$(q0d sw1) sw2=$(q0d sw2) sw3=$(q0d sw3)"
+for s in sw1 sw2 sw3; do echo "headroom $s (pg 3 peak/overflow per port): $(headroom_ports $s)"; done
 
 check "all three flows made progress (each above 5% of the sum)" \
   "$(awk -v a="$sh1" -v b="$sh2" -v c="$sh3" 'BEGIN{exit !(a > 5 && b > 5 && c > 5)}'; echo $?)" "shares ${sh1}/${sh2}/${sh3}%"

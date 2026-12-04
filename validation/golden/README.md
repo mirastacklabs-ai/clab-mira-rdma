@@ -25,7 +25,11 @@ each for h1 and h2, against a fair share of 1/3. The shares are the bytes each f
 are started one at a time because a client that starts while the others saturate the chain can wait tens of seconds
 in its RDMA CM handshake (comparing the clients' own ib_write_bw averages, which cover different intervals, gave a
 false "farthest flow wins"). Criteria (both arches): all flows start and progress; zero drops and overflow at the bottleneck;
-`sw3` sent XOFF; Jain index below 0.95 (0.89 for a 1/2, 1/4, 1/4 split). The run also asserts that h3 gets at least 1.4 times the larger of h1 and h2. Measured on amd64 with the fair measurement: h3 50-59%, ratio 1.68-2.35. This is the result DCQCN
+`sw3` sent XOFF; Jain index below 0.95 (0.89 for a 1/2, 1/4, 1/4 split). The run also asserts that h3 gets at least 1.4 times the larger of h1 and h2. Measured on amd64 (6 runs): h3 46-54%, h2 27-31%, h1 19-23%, ratio 1.47-1.96, Jain 0.84-0.93. The script reserves 20000 B of egress buffer for queue 0 (`ctrl_q` profile, as in the M4 ring): RDMA CM MADs and perftest's
+control QP travel at DSCP 0, and without a reservation the queue 3 backlog exhausts the small egress pool and drops 20-50%
+of queue 0 packets per hop (findings: CM handshakes stalled 30 s or more, sometimes never finished). The run prints the
+queue 0 drops (expected 0) and the per-port PG 3 headroom peak (D34 derived headroom is about 334,611 B at 200 Mb/s).
+This is the result DCQCN
 (scenario 2) must repair.
 
 ## g4: PFC deadlock and watchdog recovery
@@ -42,9 +46,12 @@ Expected, in three phases:
 3. **Fixed routing (no sw4-sw1 link), watchdog off:** no deadlock; traffic flows (above 10%) and all four flows
    finish with a bandwidth result.
 
-Whether the ring deadlocks depends on buffer sizes and timing in the userspace data plane, so a run that does not
-stall in phase 1 is a finding about the model, not necessarily a bug in the script: raise `SETTLE`, or check
-`mira-cli show pfc counters` on each switch.
+Setup (D35, same on both arches): the lab runs its ring ports at a quarter of the port speed, so two flows overload
+every ring link even where a QEMU sender tops out near 11 MB/s, and every port keeps a 20 KB reserve for queue 0 so
+ARP, ICMP and RDMA CM still pass once the deadlock has filled the egress pool (without it a late client's CM
+handshake is dropped, the client exits with `REJECTED` and the missing flow breaks the cycle). "Capacity" in the
+criteria is the ring port rate. Clients start one at a time; a client that exits before its connection is up is
+started again. The deadlock must form in every start, not on average: the phase-1 check has no retry or tolerance.
 
 ## reference/
 
