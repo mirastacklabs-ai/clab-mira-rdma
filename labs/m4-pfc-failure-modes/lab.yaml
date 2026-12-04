@@ -102,16 +102,16 @@ checks:
       - "See DroppedPkts in mira-cli show pfcwd stats."
   - id: t2-resume
     task: t2
-    desc: "queue 3 of Ethernet4 on sw1 sent more than 5% of the port capacity in a 5 s sample after the watchdog fired (traffic resumed)"
+    desc: "queue 3 of Ethernet4 on sw1 sent more than 2% of the port capacity (averaged over a 10 s sample) after the watchdog fired: traffic resumed, where a deadlock sends 0"
     node: sw1
     cmd: |
       qb() { jq -r --argjson q 3 '[.ports[0].queues[] | select(.queue == $q)][0].tx_bytes // 0' "$1" 2>/dev/null || echo 0; }
       a=/root/results/t2_q_a.json; b=/root/results/t2_q_b.json; [ -s $a ] && [ -s $b ] || { echo 0; exit 0; }
-      awk -v x="$(qb $a)" -v y="$(qb $b)" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ cap = s * 1e6 / 8 * 5; printf "%.2f", 100 * (y - x) / cap }'
+      awk -v x="$(qb $a)" -v y="$(qb $b)" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ cap = s * 1e6 / 8 * 10; printf "%.2f", 100 * (y - x) / cap }'
     expect:
-      number: {regex: '^(-?[0-9.]+)', op: ">", value: 5}
+      number: {regex: '^(-?[0-9.]+)', op: ">", value: 2}
     hints:
-      - "Take the two 5-second samples after the watchdog fired, while the flows are still sending: t2_q_a.json and t2_q_b.json (and t2_pfc_a/b.json if you like)."
+      - "Take the two samples 10 seconds apart after the watchdog fired, while the flows are still sending: t2_q_a.json and t2_q_b.json (and t2_pfc_a/b.json if you like)."
       - "If the flows ended earlier, start them with a longer -D (60) in task 1."
   - id: t3-storm
     task: t3
@@ -225,7 +225,7 @@ solution:
   - {node: h3, cmd: "(timeout 120 ib_write_bw -R -F -D 60 -T 104 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1 > /root/results/t1_h3.txt 2>&1 </dev/null &)"}
   - {node: h4, cmd: "(timeout 120 ib_write_bw -R -F -D 60 -T 104 -d $(mira-dev) --bind_source_ip=10.0.4.1 10.0.2.1 > /root/results/t1_h4.txt 2>&1 </dev/null &)"}
   - {node: sw1, cmd: "sleep 12; mira-cli show queue counters Ethernet4 --json > /root/results/t1_q_a.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t1_pfc_a.json; sleep 5; mira-cli show queue counters Ethernet4 --json > /root/results/t1_q_b.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t1_pfc_b.json", timeout: 60s}
-  - {node: sw1, cmd: "mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 400; sleep 8; mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_a.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t2_pfc_a.json; sleep 5; mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_b.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t2_pfc_b.json; mira-cli show pfcwd stats Ethernet4 --json > /root/results/t2_wd.json", timeout: 90s}
+  - {node: sw1, cmd: "mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 400; sleep 8; mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_a.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t2_pfc_a.json; sleep 10; mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_b.json; mira-cli show pfc counters Ethernet4 --json > /root/results/t2_pfc_b.json; mira-cli show pfcwd stats Ethernet4 --json > /root/results/t2_wd.json", timeout: 90s}
   - {node: h1, cmd: "pkill -x ib_write_bw; true"}
   - {node: h2, cmd: "pkill -x ib_write_bw; true"}
   - {node: h3, cmd: "pkill -x ib_write_bw; true"}

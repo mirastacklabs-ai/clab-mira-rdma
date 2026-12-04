@@ -73,6 +73,7 @@ snap() {
 }
 # wd <sw> <field>: PFC watchdog counter of queue 3 on Ethernet4
 wd() { nd "$1" sh -c "mira-cli show pfcwd stats Ethernet4 --json | jq -r '[.ports[0].pfcwd[] | select(.queue == 3)][0].$2 // 0'"; }
+ind() { echo "${!1}"; }
 # f <line> <1-based field>
 f() { awk -v k="$2" '{print $k}' <<<"$1"; }
 # pct <numerator> <denominator>
@@ -87,18 +88,21 @@ prep() { # PFC on every switch port, hosts honour priority 3 and map DSCP 26 to 
       || echo "WARN: mira-dcb setup failed on $h"
   done
 }
-declare -A ME=([h1]=10.0.1.1 [h2]=10.0.2.1 [h3]=10.0.3.1 [h4]=10.0.4.1)
-declare -A PEER=([h1]=10.0.3.1 [h2]=10.0.4.1 [h3]=10.0.1.1 [h4]=10.0.2.1)
+# bash 3.2 (macOS) has no associative arrays: ME_h1 etc. plus indirect expansion
+ME_h1=10.0.1.1 ME_h2=10.0.2.1 ME_h3=10.0.3.1 ME_h4=10.0.4.1
+PEER_h1=10.0.3.1 PEER_h2=10.0.4.1 PEER_h3=10.0.1.1 PEER_h4=10.0.2.1
+me() { local v=ME_$1; echo "${!v}"; }
+peer() { local v=PEER_$1; echo "${!v}"; }
 start_servers() { # <seconds>
   for h in h1 h2 h3 h4; do
     nd "$h" sh -c "pkill -x ib_write_bw; true"
-    dk exec -d "$(n "$h")" sh -c "ib_write_bw -R -F -D $1 -d \$(mira-dev) --bind_source_ip=${ME[$h]} </dev/null >/tmp/srv.log 2>&1"
+    dk exec -d "$(n "$h")" sh -c "ib_write_bw -R -F -D $1 -d \$(mira-dev) --bind_source_ip=$(me $h) </dev/null >/tmp/srv.log 2>&1"
   done
   sleep 2
 }
 start_clients() { # <seconds> <tag>: detached, output in /root/results/<tag>_<host>.txt inside each host
   for h in h1 h2 h3 h4; do
-    dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) ib_write_bw -R -F -D $1 -T 104 -d \$(mira-dev) --bind_source_ip=${ME[$h]} ${PEER[$h]} </dev/null >/root/results/$2_$h.txt 2>&1"
+    dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) ib_write_bw -R -F -D $1 -T 104 -d \$(mira-dev) --bind_source_ip=$(me $h) $(peer $h) </dev/null >/root/results/$2_$h.txt 2>&1"
   done
 }
 stop_flows() { for h in h1 h2 h3 h4; do nd "$h" sh -c "pkill -x ib_write_bw; true"; done; }
@@ -112,7 +116,7 @@ ready=1
 for ((i = 0; i < 150; i++)); do
   ok=0
   for sw in sw1 sw2 sw3 sw4; do nd "$sw" mira-cli show version >/dev/null 2>&1 || ok=1; done
-  for h in h1 h2 h3 h4; do nd "$h" ping -c1 -W1 "${PEER[$h]}" >/dev/null 2>&1 || ok=1; done
+  for h in h1 h2 h3 h4; do nd "$h" ping -c1 -W1 "$(peer $h)" >/dev/null 2>&1 || ok=1; done
   if ((ok == 0)); then ready=0; break; fi
   sleep 1
 done
@@ -126,14 +130,13 @@ echo "--- A. clockwise routing, PFC on, no watchdog"
 start_servers 150
 start_clients 150 a
 sleep "$SETTLE"
-declare -A A0 A1
-for sw in sw1 sw2 sw3 sw4; do A0[$sw]=$(snap $sw); done
+for sw in sw1 sw2 sw3 sw4; do eval "A0_$sw=\"\$(snap $sw)\""; done
 sleep "$WIN"
-for sw in sw1 sw2 sw3 sw4; do A1[$sw]=$(snap $sw); done
+for sw in sw1 sw2 sw3 sw4; do eval "A1_$sw=\"\$(snap $sw)\""; done
 stalled=0
 for sw in sw1 sw2 sw3 sw4; do
-  dtx=$(( $(f "${A1[$sw]}" 1) - $(f "${A0[$sw]}" 1) )); dpause=$(( $(f "${A1[$sw]}" 2) - $(f "${A0[$sw]}" 2) ))
-  drx=$(( $(f "${A1[$sw]}" 3) - $(f "${A0[$sw]}" 3) )); depth=$(f "${A1[$sw]}" 4)
+  dtx=$(( $(f "$(ind A1_$sw)" 1) - $(f "$(ind A0_$sw)" 1) )); dpause=$(( $(f "$(ind A1_$sw)" 2) - $(f "$(ind A0_$sw)" 2) ))
+  drx=$(( $(f "$(ind A1_$sw)" 3) - $(f "$(ind A0_$sw)" 3) )); depth=$(f "$(ind A1_$sw)" 4)
   echo "$sw Ethernet4 q3: tx ${dtx} B in ${WIN}s = $(pct "$dtx" "$CAP")% of capacity, paused $(pct "$dpause" "$((WIN * 1000000))")% of the window, pfc_rx +${drx}, depth ${depth} B"
   ok=$(awk -v t="$(pct "$dtx" "$CAP")" -v p="$(pct "$dpause" "$((WIN * 1000000))")" -v d="$depth" 'BEGIN{exit !(t < 2 && p >= 80 && d > 0)}'; echo $?)
   stalled=$((stalled + ok))
@@ -145,14 +148,15 @@ echo "--- B. PFC watchdog (drop) on sw1"
 nd sw1 mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 400 >/dev/null
 sleep 8
 B0=$(snap sw1)
-sleep "$WIN"
+sleep $((2 * WIN)) # RC retransmits after the drops make the rate bursty (2-19% per 5 s), so average over 10 s
 B1=$(snap sw1)
 dtx=$(( $(f "$B1" 1) - $(f "$B0" 1) ))
+CAPB=$((2 * CAP))
 storms=$(wd sw1 storms); dpk=$(wd sw1 drop_pkts)
-echo "sw1 Ethernet4 q3: tx ${dtx} B in ${WIN}s = $(pct "$dtx" "$CAP")% of capacity, storms=${storms} restorations=$(wd sw1 restorations) dropped_pkts=${dpk}"
+echo "sw1 Ethernet4 q3: tx ${dtx} B in $((2 * WIN))s = $(pct "$dtx" "$CAPB")% of capacity, storms=${storms} restorations=$(wd sw1 restorations) dropped_pkts=${dpk}"
 check "B: watchdog detected a storm and dropped packets" "$(rc "${storms:-0}" -gt 0 -a "${dpk:-0}" -gt 0)" "storms=${storms} drop_pkts=${dpk}"
-check "B: traffic resumed (tx > 5% of capacity in the window)" \
-  "$(awk -v t="$(pct "$dtx" "$CAP")" 'BEGIN{exit !(t > 5)}'; echo $?)" "$(pct "$dtx" "$CAP")%"
+check "B: traffic resumed (tx > 2% of capacity over 10 s; a deadlock sends 0)" \
+  "$(awk -v t="$(pct "$dtx" "$CAPB")" 'BEGIN{exit !(t > 2)}'; echo $?)" "$(pct "$dtx" "$CAPB")%"
 
 # --- C. Fixed routing, watchdog off -----------------------------------------------------------------------------------
 echo "--- C. routing without the sw4-sw1 link, watchdog off"
@@ -176,7 +180,7 @@ sleep 15 # let the -D runs end and write their results
 done_all=0
 for h in h1 h2 h3 h4; do
   nd "$h" cat "/root/results/c_$h.txt" >"$OUT/c_$h" 2>/dev/null
-  v=$(bw "$OUT/c_$h"); echo "flow $h -> ${PEER[$h]}: ${v} MB/s"
+  v=$(bw "$OUT/c_$h"); echo "flow $h -> $(peer $h): ${v} MB/s"
   awk -v v="$v" 'BEGIN{exit !(v > 0)}' || done_all=$((done_all + 1))
 done
 check "C: all four flows completed with a bandwidth result" "$done_all" "flows without result: ${done_all}"

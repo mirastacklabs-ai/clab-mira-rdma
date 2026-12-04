@@ -89,14 +89,14 @@ mira-cli show pfcwd config
 mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 400
 sleep 8
 mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_a.json
-sleep 5
+sleep 10
 mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_b.json
 mira-cli show pfcwd stats Ethernet4
 mira-cli show pfcwd stats Ethernet4 --json > /root/results/t2_wd.json
 ```
 
 Checks: `StormDetected` is above 0 on queue 3 of `Ethernet4`, packets were dropped, and traffic flows again (the
-queue sent more than 5% of the port capacity in the second sample). Dropping is the price: the watchdog trades the
+queue sent more than 2% of the port capacity, averaged over the 10 s between the samples; a deadlock sends 0). Dropping is the price: the watchdog trades the
 lossless guarantee for liveness. Note that the deadlock may re-form and be cleared again and again while the
 routing is unchanged.
 
@@ -154,7 +154,10 @@ bandwidth result. No deadlock, and no watchdog needed.
   on the wire (class-enable vector, quanta, XOFF/XON, refresh); kernel routing state on the switches.
 - **Modelled:** the switches. Shared buffer, priority-group accounting, thresholds, pause timing, and the watchdog
   run in a userspace data plane at a scaled rate (1 Gb/s sim stands for 400G real; buffers keep the buffer time).
-  Whether and how fast a ring deadlocks depends on this model's buffer sizes and timing, not on an ASIC's. Host PFC
+  Whether and how fast a ring deadlocks depends on this model's buffer sizes and timing, not on an ASIC's: the
+  userspace data plane's buffering, the hosts' pacing at the port rate, and the fixed headroom slack added for it
+  (decision D33) all shift when the cycle closes and how much is queued when it does. After the watchdog fires, the
+  rate is bursty (RC retransmits of the dropped frames), which is why the check averages over 10 s. Host PFC
   is an eBPF agent holding packets in a qdisc, and the pause storm is a debug generator, not a failing NIC.
 - **Not modelled:** per-NIC buffers, VLAN/PCP based PFC, link-level pause, ECN/DCQCN (they would reduce the load
   that makes the deadlock likely; see M5).

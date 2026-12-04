@@ -32,7 +32,7 @@ queue 3 keeps its bytes.
 mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 400
 sleep 8
 mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_a.json
-sleep 5
+sleep 10
 mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_b.json
 mira-cli show pfcwd stats Ethernet4 --json > /root/results/t2_wd.json
 ```
