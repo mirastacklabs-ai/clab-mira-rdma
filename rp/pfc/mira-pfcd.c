@@ -2,7 +2,8 @@
 /*
  * mira-pfcd: load the host PFC datapath (pfc.bpf.c) on a port and exit; the programs stay attached.
  *   MIRA_RDMA_NETDEV  port (default eth1)      MIRA_PORT_SPEED  simulated port speed in Mb/s (default 1000)
- *   MIRA_PACING_BURST  pacing bucket in bytes (default 3076, about 2 MTU on the wire)
+ *   MIRA_PACING_BURST  pacing bucket in bytes (default 8000, D32: the smallest
+ *   value that paces QEMU amd64 at >=97% of 200 Mb/s; arm64 is 99% from 3076)
  * Maps are pinned under /sys/fs/bpf/mira/<dev>/ for mira-dcb. Usage: mira-pfcd [attach|detach] [dev]
  */
 #include <errno.h>
@@ -139,8 +140,8 @@ int main(int argc, char **argv)
 		__u32 k = MIRA_CFG_NSQ_MILLI;
 		__u64 v = 512ULL * 1000000ULL / speed; /* ns per quantum x 1000 */
 		__u32 ks = MIRA_CFG_SPEED_MBPS, kb = MIRA_CFG_BURST_BYTES;
-		const char *bs = getenv("MIRA_PACING_BURST"); /* bytes; default about 2 x a 1500-byte MTU on the wire */
-		__u64 vs = speed, vb = bs && *bs ? strtoull(bs, NULL, 10) : 2 * (1500 + MIRA_WIRE_OVERHEAD + 18);
+		const char *bs = getenv("MIRA_PACING_BURST"); /* bytes; default 8000 (D32 sweep) */
+		__u64 vs = speed, vb = bs && *bs ? strtoull(bs, NULL, 10) : 8000;
 		int cfd = bpf_map__fd(skel->maps.cfg);
 		if (bpf_map_update_elem(cfd, &k, &v, BPF_ANY) || bpf_map_update_elem(cfd, &ks, &vs, BPF_ANY) ||
 		    bpf_map_update_elem(cfd, &kb, &vb, BPF_ANY))
