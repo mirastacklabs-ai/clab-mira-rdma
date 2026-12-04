@@ -11,7 +11,7 @@ Last updated 2026-12-04 08:10. Start here when resuming. **P2 is complete**: mer
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (2026-12-04): logic, host agent, config/CLI, switch integration done. D32 pacing done (burst 8000 B). Now: (2) headroom slack (D33) + pfcd re-attach fix, then (3) M3/M4/g1/g4 prototypes, (4) gate, review, PR, tag (see "P3 resume notes") | `p3-lossless` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (2026-12-04): logic, host agent, config/CLI, switch integration done. D32 pacing (burst 8000 B), D33 headroom slack, pfcd re-attach fix done; swd-it 14/14 (1× arm64, 3× amd64). M3 verify 3× amd64 PASS; M4 + g4 PASS arm64 (clients start one at a time; 12/12 deadlocks). QA review: 3 P1 (MMU XON, storm refresh, TX in-flight cap) + P2/P3 being fixed (see notes); g1 inverted on amd64 (far flow wins) and a one-off egress leak likely explained by them. Then rebuild + re-run all on both arches, (4) gate, review, PR, tag (see "P3 resume notes") | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
@@ -90,6 +90,15 @@ the 400G profile's response time is calibrated from measurement).
    results in `validation/golden/reference/`; README/docs status lines.
 5. Full `caffeinate -i make smoke-all`, review (qa-reviewer on `rp/` and `lossless.rs`), PR, CI, merge, tag
    `v0.3.0-alpha.1`, update this handoff, start P4.
+
+**QA review (2026-12-04, qa-reviewer on `lossless.rs`, `swd-qos` MMU/PFC, `rp/pfc`):** P1, fixing now: Q01 MMU XON only
+after the PG fully drains (headroom charged per ticket, XON needs headroom 0; `mmu.rs`), Q02 storm refresh gaps (host
+assumes its own speed, 200 µs floor; `mira-dcb.c`), Q03 up to 1024 TX descriptors in flight (pause onset leaks, PFC
+frames queue behind data; `port.rs`). Also fixing Q05 host XON latency, Q06 watchdog action visibility, Q07
+`prio-pfc off` frees held packets uncounted, Q09 g1 per-client windows, Q10/Q11 input validation, Q12 one device per
+netns, Q14 checked counters, Q15 pause start time. **Deferred:** Q08 export XSK ring drops (P5 telemetry), Q13
+byte-based host queue limit. After the fixes: rebuild images, re-run swd-it, M3/M4 verify, g1/g4 on both arches
+(D33 slack may shrink once Q03 bounds TX bursts: re-measure, don't change it blind).
 
 **Gotchas:** `mira-host-init` skips `mira-pfcd attach` on `MIRA_RDMA=none` nodes (tests attach it explicitly);
 `sch_bpf` qdisc ids are global (named per netns inode); host XDP is `xdp.frags` (lab MTU 9500); default PFC quanta
