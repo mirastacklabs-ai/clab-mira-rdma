@@ -29,6 +29,8 @@ labs M3 and M4 pass `verify` on arm64 and amd64. Release: tag `v0.3.0-alpha.1`.
   priorities on that ingress port and keeps accepting into the PG's headroom (`xoff` bytes). A drop on a lossless
   PG happens only when headroom is exhausted, and is counted as `headroom_overflow` (the "lossless violation" metric).
   XON is sent when usage falls below `threshold − xon_offset` (or below `xon` for static profiles).
+  On release, bytes come off the PG pooled (headroom first, then shared, then reserved), not per frame's original
+  charge: headroom frames are the newest in the FIFO, so XON would otherwise wait for the whole backlog to drain.
 - **Lossy queues:** tail drop at the queue's dynamic threshold (replaces P2's static `max_bytes` default; `max_bytes`
   stays as an absolute cap). WRED/ECN from P2 still applies on top.
 - **Watermarks:** per PG and per queue, current and peak (`clear` resets peak); pool watermarks.

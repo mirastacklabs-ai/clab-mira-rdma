@@ -245,6 +245,7 @@ pub struct Mmu {
     egress: Pool,
     pgs: Vec<Pg>,
     queues: Vec<Q>,
+    accounting_errors: u64,
 }
 
 impl Mmu {
@@ -263,6 +264,7 @@ impl Mmu {
             },
             pgs: vec![Pg::default(); ports * NUM_PGS],
             queues: vec![Q::default(); ports * NQ],
+            accounting_errors: 0,
         }
     }
 
@@ -376,19 +378,66 @@ impl Mmu {
     }
 
     /// Releases a charge (dequeue or drop after admission). Returns the XON edge it may cause.
+    ///
+    /// Ingress side: the frame's bytes come off the PG's counters pooled per PG, in the order
+    /// headroom, shared, reserved (not per the ticket's split). While a PG is XOFF every arrival is charged
+    /// to headroom, so headroom frames are the newest in the FIFO; releasing per ticket would only reach
+    /// XON after the whole backlog drained. Real MMUs drain headroom first for the same reason. The
+    /// ingress pool's `used` follows exactly what comes off `shared`. Underflow saturates at 0 and is
+    /// counted in [`Mmu::accounting_errors`] (debug builds assert).
     pub fn release(&mut self, t: Ticket) -> Option<PgTransition> {
         let pgi = usize::from(t.ing_port) * NUM_PGS + usize::from(t.pg);
         let qi = usize::from(t.eg_port) * NQ + usize::from(t.queue);
+        let mut err = false;
         let g = &mut self.pgs[pgi];
-        g.s.reserved -= u64::from(t.ing_reserved);
-        g.s.shared -= u64::from(t.ing_shared);
-        g.s.headroom -= u64::from(t.ing_headroom);
-        self.ingress.used -= u64::from(t.ing_shared);
+        let mut left = u64::from(t.len());
+        let h = left.min(g.s.headroom);
+        g.s.headroom -= h;
+        left -= h;
+        let sh = left.min(g.s.shared);
+        g.s.shared -= sh;
+        left -= sh;
+        let r = left.min(g.s.reserved);
+        g.s.reserved -= r;
+        left -= r;
+        err |= left > 0;
+        self.ingress.used = match self.ingress.used.checked_sub(sh) {
+            Some(v) => v,
+            None => {
+                err = true;
+                0
+            }
+        };
         let e = &mut self.queues[qi];
-        e.s.reserved -= u64::from(t.eg_reserved);
-        e.s.shared -= u64::from(t.eg_shared);
-        self.egress.used -= u64::from(t.eg_shared);
+        for (cur, d) in [
+            (&mut e.s.reserved, u64::from(t.eg_reserved)),
+            (&mut e.s.shared, u64::from(t.eg_shared)),
+        ] {
+            *cur = match cur.checked_sub(d) {
+                Some(v) => v,
+                None => {
+                    err = true;
+                    0
+                }
+            };
+        }
+        self.egress.used = match self.egress.used.checked_sub(u64::from(t.eg_shared)) {
+            Some(v) => v,
+            None => {
+                err = true;
+                0
+            }
+        };
+        if err {
+            self.accounting_errors += 1;
+            debug_assert!(false, "MMU accounting underflow on release");
+        }
         self.eval_pg(pgi)
+    }
+
+    /// Lifetime count of release underflows (should stay 0; non-zero means an accounting bug).
+    pub fn accounting_errors(&self) -> u64 {
+        self.accounting_errors
     }
 
     /// Re-evaluates a PG's XOFF/XON state (thresholds move with pool free bytes).
@@ -590,6 +639,39 @@ mod tests {
         assert!(m.release(ts[2].ticket).is_some_and(|t| !t.xoff)); // 2000 < 3000
     }
 
+    #[test]
+    fn xon_fires_mid_drain_not_when_empty() {
+        // Static 4000 shared, xon 2500, headroom 6000: fill to XOFF with headroom frames at the tail.
+        let mut m = Mmu::new(2, 100_000, 100_000);
+        let mut cfg = lossless_pg(0, Threshold::Static(4000), 6000);
+        cfg.xon = 2500;
+        m.set_pg(0, 3, cfg);
+        m.set_queue(1, 3, QueueMmuConfig { lossless: true, ..Default::default() });
+        let mut fifo = std::collections::VecDeque::new();
+        let mut xoff = false;
+        for _ in 0..10 {
+            let a = m.admit(0, 3, 1, 3, 1000).unwrap();
+            xoff |= a.transition.is_some_and(|t| t.xoff);
+            fifo.push_back(a.ticket);
+        }
+        assert!(xoff);
+        assert_eq!(m.pg_stats(0, 3).headroom, 6000);
+        let mut resident_at_xon = None;
+        while let Some(t) = fifo.pop_front() {
+            if m.release(t).is_some_and(|t| !t.xoff) {
+                resident_at_xon = Some(m.pg_stats(0, 3).bytes());
+                break;
+            }
+        }
+        let r = resident_at_xon.expect("XON must fire");
+        // Headroom (6000) drains first, then shared falls below 2500: 2 more frames; 4000+6000-... => 2000 left.
+        assert_eq!(r, 2000);
+        assert!(!m.pg_stats(0, 3).xoff);
+        assert_eq!(m.pg_stats(0, 3).headroom, 0);
+        assert_eq!(m.ingress_pool().0, m.pg_stats(0, 3).shared);
+        assert_eq!(m.accounting_errors(), 0);
+    }
+
     fn th_strategy() -> impl Strategy<Value = Threshold> {
         prop_oneof![
             (-7i8..=3).prop_map(Threshold::Dynamic),
@@ -650,8 +732,10 @@ mod tests {
                 prop_assert_eq!(qsum, resident);
                 prop_assert_eq!(m.ingress_pool().0, sh);
                 prop_assert_eq!(m.egress_pool().0, esh);
+                prop_assert_eq!(m.accounting_errors(), 0);
             }
             for t in held { m.release(t); }
+            prop_assert_eq!(m.accounting_errors(), 0);
             prop_assert_eq!(m.ingress_pool().0 + m.egress_pool().0, 0);
         }
 
