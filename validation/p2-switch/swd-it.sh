@@ -180,14 +180,11 @@ check "tail drops counted when max_bytes is small and traffic is non-ECT" \
 # =====================================================================================================================
 # P3: lossless (shared-buffer MMU, PFC, watchdog). Hosts run the eBPF PFC agent (mira-pfcd) + the mira-dcb shim.
 # Egress Ethernet8 is slowed to SPEED/4 so that two senders overload it (the QEMU amd64 hosts push ~100 Mb/s each).
-# Headroom is sized for this userspace data plane: the host qdisc is not paced, so an XON releases the held backlog
-# as a burst (bounded by the veth ring); measured peak headroom use is about 150 KB at 1 Gb/s on arm64.
+# Headroom uses the derived default (D33: 2*MTU + (cable+response)*rate + 160 KB userspace slack); only the
+# deliberately tiny case below overrides xoff.
 # =====================================================================================================================
 S3=$((SPEED / 4))
-XOFF=$((150 * SPEED)) TH=$((20 * SPEED)) XON=$((5 * SPEED)) XOFFSET=$((3 * SPEED))
-# On the slow QEMU amd64 VM the burst released by an XON is not smaller (it is bounded by the veth ring, about
-# 256 frames, not by the rate): measured peaks 160-400 KB at 200 Mb/s, so give it 1 MB.
-((SPEED < 500)) && XOFF=1000000
+TH=$((20 * SPEED)) XON=$((5 * SPEED)) XOFFSET=$((3 * SPEED))
 
 for h in h1 h2 h3; do hx "$h" sh -c 'mira-pfcd attach eth1' >/dev/null 2>&1; done
 
@@ -201,14 +198,15 @@ slow_egress() {
   sw sh -c "jq '.PORT.Ethernet8.speed=\"$S3\"' /run/mira/config_db.default.json >/tmp/slow3.json && mira-cli config reload /tmp/slow3.json" >/dev/null
 }
 
-switch_pfc() { # switch_pfc <xoff bytes>: lossless priority 3 on every port with a given headroom
+switch_pfc() { # switch_pfc [xoff bytes]: lossless priority 3 on every port; no argument = derived default headroom
   slow_egress
   for p in Ethernet0 Ethernet4 Ethernet8; do cli config interface pfc priority "$p" 3 on; done
-  cli config buffer profile add pg_lossless --pool ingress_lossless_pool --size 0 --static-th "$TH" --xoff "$1" \
+  cli config buffer profile add pg_lossless --pool ingress_lossless_pool --size 0 --static-th "$TH" ${1:+--xoff "$1"} \
     --xon "$XON" --xon-offset "$XOFFSET"
   cli config buffer pg 'Ethernet0,Ethernet4,Ethernet8|3' --profile pg_lossless
 }
 
+pgpeak() { sw sh -c "mira-cli show priority-group persistent-watermark --json | jq '[.ports[].priority_groups[] | select(.pg==3) | .headroom_peak_bytes] | max'"; }
 pgsum() { sw sh -c "mira-cli show priority-group watermark --json | jq '[.ports[].priority_groups[] | select(.pg==3) | .headroom_overflow] | add'"; }
 pfcsum() { sw sh -c "mira-cli show pfc counters --json | jq '[.ports[].priorities[3].$1] | add'"; }
 wdsum() { sw sh -c "mira-cli show pfcwd stats --json | jq '[.ports[].pfcwd[] | .$1] | add'"; }
@@ -221,12 +219,12 @@ incast() { # 2:1 incast of DSCP 26 (priority 3) to h3
 }
 
 # (a) incast with PFC: lossless
-reset; host_pfc on; switch_pfc "$XOFF"; cli clear counters
+reset; host_pfc on; switch_pfc; cli clear counters
 incast
-ov=$(pgsum); xo=$(pfcsum pfc_tx_xoff); d3=$(qf 3 '.drops.tail + .drops.wred'); t3=$(qf 3 .tx_packets)
+ov=$(pgsum); pk=$(pgpeak); xo=$(pfcsum pfc_tx_xoff); d3=$(qf 3 '.drops.tail + .drops.wred'); t3=$(qf 3 .tx_packets)
 check "PFC: 2:1 incast at priority 3 with PFC is lossless (headroom_overflow 0, queue 3 drops 0, XOFF sent)" \
   "$(rc "${ov:-1}" -eq 0 -a "${d3:-1}" -eq 0 -a "${xo:-0}" -gt 0 -a "${t3:-0}" -gt 0)" \
-  "headroom_overflow=$ov queue3_drops=$d3 pfc_tx_xoff=$xo q3_tx_pkts=$t3 port=${S3}Mb/s xoff=${XOFF}B"
+  "headroom_overflow=$ov queue3_drops=$d3 pfc_tx_xoff=$xo q3_tx_pkts=$t3 port=${S3}Mb/s (derived xoff 2*MTU+bw+160000) peak_headroom=${pk}B"
 
 # (b) the same incast without PFC: drops
 reset; host_pfc off; cli clear counters
@@ -242,7 +240,7 @@ ov=$(pgsum)
 check "PFC: tiny xoff (3000 B headroom) gives headroom_overflow > 0" "$(rc "${ov:-0}" -gt 0)" "headroom_overflow=$ov"
 
 # (d) watchdog: a host storm on the egress port, then restoration
-reset; host_pfc on; switch_pfc "$XOFF"
+reset; host_pfc on; switch_pfc
 cli config pfcwd start --action drop --detection-time 100 --restoration-time 100
 cli clear counters
 servers 5201

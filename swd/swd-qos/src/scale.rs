@@ -9,13 +9,20 @@ pub fn scale_bytes(real_bytes: u64, sim_speed_mbps: u64, real_speed_mbps: u64) -
     ((n + d / 2) / d) as u64
 }
 
-/// PFC headroom per lossless PG: `2 * MTU + (cable_delay + response_time) * rate`, in bytes.
-/// Times are in ns and `cable_delay_ns` is the round-trip propagation; `rate_mbps` is the sim rate.
-pub fn headroom_bytes(mtu: u32, cable_delay_ns: u64, response_time_ns: u64, rate_mbps: u64) -> u64 {
+/// PFC headroom per lossless PG: `2 * MTU + (cable_delay + response_time) * rate + userspace_slack`, in bytes.
+/// Times are in ns and `cable_delay_ns` is the round-trip propagation; `rate_mbps` is the sim rate. The slack is a
+/// fixed byte count (it does not scale with the rate): see [`ScaleProfile::userspace_slack_bytes`].
+pub fn headroom_bytes(
+    mtu: u32,
+    cable_delay_ns: u64,
+    response_time_ns: u64,
+    rate_mbps: u64,
+    userspace_slack_bytes: u64,
+) -> u64 {
     // bytes = ns * (Mb/s) / 8000
     let t = u128::from(cable_delay_ns) + u128::from(response_time_ns);
     let bw = (t * u128::from(rate_mbps)).div_ceil(8000) as u64;
-    2 * u64::from(mtu) + bw
+    2 * u64::from(mtu) + bw + userspace_slack_bytes
 }
 
 /// A named model of a real switch class.
@@ -32,6 +39,11 @@ pub struct ScaleProfile {
     /// Peer response time for headroom, ns. For the userspace data plane this is much larger than ASIC
     /// hardware (documented in the labs), because swd reacts per batch.
     pub response_time_ns: u64,
+    /// Extra headroom for the userspace data plane (D33), a fixed byte count (not scaled with the rate). Frames keep
+    /// arriving after XOFF because the veth rings and the host qdisc batch, not because of cable delay. Measured
+    /// paced peaks (burst 8000 B, 2:1 and 3:1 incast): 72 KB on arm64 at 1000 Mb/s and 105 KB on QEMU amd64 at
+    /// 200 Mb/s. The slack is about 1.5x the worst, and tracks veth ring/batch depth. Modelled, not ASIC behaviour.
+    pub userspace_slack_bytes: u64,
     /// Default `dynamic_th` for lossless PGs.
     pub default_dynamic_th: i8,
     /// Share of the shared buffer given to the ingress lossless pool, percent (rest is the egress lossy pool).
@@ -45,6 +57,7 @@ pub const PROFILE_400G: ScaleProfile = ScaleProfile {
     real_shared_buffer_bytes: 64 << 20,
     cable_delay_ns: 1_000,
     response_time_ns: 50_000,
+    userspace_slack_bytes: 160_000,
     default_dynamic_th: 0,
     ingress_pool_pct: 50,
 };
@@ -82,6 +95,7 @@ impl ScaleProfile {
             self.cable_delay_ns,
             self.response_time_ns,
             sim_speed_mbps,
+            self.userspace_slack_bytes,
         )
     }
 }
@@ -98,8 +112,9 @@ mod tests {
         assert_eq!(p.shared_buffer_bytes(200) / 1000, 33); // ~34 KB
         let (i, e) = p.pools(1000);
         assert_eq!(i + e, p.shared_buffer_bytes(1000));
-        // 2*1500 + 51 us * 1 Gb/s / 8 = 3000 + 6375
-        assert_eq!(p.headroom(1500, 1000), 9375);
+        // 2*1500 + 51 us * 1 Gb/s / 8 + 160 KB slack = 3000 + 6375 + 160000
+        assert_eq!(p.headroom(1500, 1000), 169_375);
+        assert_eq!(p.headroom(1500, 200), 3000 + 1275 + 160_000);
         assert_eq!(ScaleProfile::by_name("400G"), Some(&PROFILE_400G));
         assert_eq!(ScaleProfile::by_name("x"), None);
     }
@@ -117,8 +132,8 @@ mod tests {
         #[test]
         fn headroom_monotone(mtu in 64u32..9300, t in 0u64..1_000_000, r1 in 1u64..100_000, r2 in 1u64..100_000) {
             let (lo, hi) = (r1.min(r2), r1.max(r2));
-            prop_assert!(headroom_bytes(mtu, t, 0, lo) <= headroom_bytes(mtu, t, 0, hi));
-            prop_assert!(headroom_bytes(mtu, t, 0, lo) >= 2 * u64::from(mtu));
+            prop_assert!(headroom_bytes(mtu, t, 0, lo, 777) <= headroom_bytes(mtu, t, 0, hi, 777));
+            prop_assert!(headroom_bytes(mtu, t, 0, lo, 777) >= 2 * u64::from(mtu) + 777);
         }
     }
 }

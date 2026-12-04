@@ -36,6 +36,8 @@ pub struct ScaleModel {
     pub real_shared_buffer_bytes: u64,
     pub cable_delay_ns: u64,
     pub response_time_ns: u64,
+    /// Fixed extra headroom for the userspace data plane (D33); see `swd_qos::ScaleProfile`.
+    pub userspace_slack_bytes: u64,
     pub default_dynamic_th: i8,
     pub ingress_pool_pct: u8,
 }
@@ -46,6 +48,7 @@ pub const MODEL_400G: ScaleModel = ScaleModel {
     real_shared_buffer_bytes: 64 << 20,
     cable_delay_ns: 1_000,
     response_time_ns: 50_000,
+    userspace_slack_bytes: 160_000,
     default_dynamic_th: 0,
     ingress_pool_pct: 50,
 };
@@ -78,11 +81,11 @@ impl ScaleModel {
         (ing, total - ing)
     }
 
-    /// Headroom per lossless PG: `2*MTU + (cable + response) * rate`.
+    /// Headroom per lossless PG: `2*MTU + (cable + response) * rate + userspace_slack_bytes`.
     pub fn headroom(&self, mtu: u32, sim_mbps: u64) -> u64 {
         let t = u128::from(self.cable_delay_ns) + u128::from(self.response_time_ns);
         let bw = (t * u128::from(sim_mbps)).div_ceil(8000) as u64;
-        2 * u64::from(mtu) + bw
+        2 * u64::from(mtu) + bw + self.userspace_slack_bytes
     }
 }
 
