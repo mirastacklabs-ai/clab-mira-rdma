@@ -15,6 +15,8 @@
 #include <sys/mount.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/vfs.h>
+#include <linux/magic.h>
 #include <unistd.h>
 #include <linux/if_link.h>
 #include <bpf/bpf.h>
@@ -31,8 +33,12 @@ static int die(const char *what, int err)
 
 static void ensure_bpffs(void)
 {
+	struct statfs sfs;
 	mkdir("/sys/fs/bpf", 0755);
-	/* EBUSY: already mounted. */
+	/* Mount only once: mount(2) happily stacks a second, empty bpffs over the first, which hides the pins of a
+	 * previous attach. `rm -f` then cannot release the old struct_ops link and re-registering fails with EEXIST. */
+	if (!statfs("/sys/fs/bpf", &sfs) && sfs.f_type == BPF_FS_MAGIC)
+		return;
 	if (mount("bpf", "/sys/fs/bpf", "bpf", 0, NULL) && errno != EBUSY)
 		fprintf(stderr, "mira-pfcd: warning: mounting bpffs: %s\n", strerror(errno));
 }
