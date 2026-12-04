@@ -85,7 +85,7 @@ All `show` commands take `--json`. Metrics add `mira_pg_*`, `mira_pfc_{tx,rx}_to
 
 Buffer time is preserved: `sim_bytes = real_bytes × sim_speed / real_speed`. Default profile `400G` models a generic
 400G-class switch: 64 MiB shared buffer per switch (≈ 168 KB at 1000 Mb/s, ≈ 34 KB at 200 Mb/s on amd64), headroom
-per lossless PG = `2 × MTU + (cable + response time) × rate + userspace slack`, computed from sim rates (D33: the slack is a fixed 160 KB for the 400G profile, ~1.5× the measured paced peaks of 72 KB arm64 / 105 KB amd64; it tracks veth ring/batch depth, modelled, not ASIC); the response time is
+per lossless PG = `2 × MTU + (cable + response time) × rate + userspace slack`, computed from sim rates (D34: `slack = TX_INFLIGHT_CAP (128) × max(MTU + 18, 2112) + 60 KB margin`, ≈ 330 KB at MTU 1500, so headroom ≈ 340 KB at 1000 Mb/s; ≈ 1.3× the measured 242–258 KB switch-fed peak, host-fed ≤ 135 KB; it tracks the upstream switch's unrecallable TX ring, modelled, not ASIC); the response time is
 **calibrated by measurement** of the userspace data plane + host agent (D32) and documented in the profile. Profiles are data (a table), so labs can switch them.
 
 ## 7. Performance (D30)

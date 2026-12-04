@@ -329,11 +329,11 @@ fn lossless_resolves() {
     assert_eq!(p0.queues[1].buffer.size, 3000);
     assert_eq!(p0.queues[1].buffer.threshold, BufferThreshold::Dynamic(-2));
     assert_eq!(p0.queues[3].buffer.profile, None);
-    // Ethernet4: identity map, lossless PG 3 gets derived headroom at 200 Mb/s: 2*1500 + 51us*200/8 + 160000 slack = 164275.
+    // Ethernet4: identity map, lossless PG 3 gets derived headroom at 200 Mb/s: 2*1500 + 51us*200/8 + (128*2112 + 60000) slack = 334611.
     let p1 = e.port("Ethernet4").unwrap();
     let g = &p1.pgs[3];
     assert!(g.lossless && g.profile.is_none());
-    assert_eq!((g.xoff, g.xon, g.xon_offset), (164_275, 0, 3000));
+    assert_eq!((g.xoff, g.xon, g.xon_offset), (334_611, 0, 3000));
     assert_eq!(g.threshold, BufferThreshold::Dynamic(0));
     // Static profile on a lossy PG: size and threshold kept, headroom zeroed.
     let f = &p1.pgs[0];
@@ -366,7 +366,7 @@ fn derived_headroom_matches_spec_example() {
     .unwrap();
     assert!(e.buffer_configured);
     let g = &e.ports[0].pgs[3];
-    assert_eq!((g.xoff, g.xon_offset), (169_375, 3000));
+    assert_eq!((g.xoff, g.xon_offset), (339_711, 3000));
 }
 
 #[test]
@@ -516,7 +516,7 @@ fn scale_model_mirrors_swd_qos() {
             q.real_shared_buffer_bytes,
             q.cable_delay_ns,
             q.response_time_ns,
-            q.userspace_slack_bytes,
+            q.userspace_margin_bytes,
             q.default_dynamic_th,
             q.ingress_pool_pct
         ),
@@ -525,7 +525,7 @@ fn scale_model_mirrors_swd_qos() {
             m.real_shared_buffer_bytes,
             m.cable_delay_ns,
             m.response_time_ns,
-            m.userspace_slack_bytes,
+            m.userspace_margin_bytes,
             m.default_dynamic_th,
             m.ingress_pool_pct
         )

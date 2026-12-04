@@ -29,6 +29,24 @@ pub const DEFAULT_WD_RESTORATION_MS: u64 = 200;
 /// `PFC_WD` key that applies to all ports.
 pub const PFC_WD_GLOBAL: &str = "GLOBAL";
 
+/// Max descriptors submitted to a port's TX ring but not yet consumed by the kernel (`mira-swd` `port.rs`). A PFC
+/// pause cannot recall them, so they are the dominant overshoot at a switch-fed ingress. One definition: the TX path
+/// and the headroom slack both use it (D34), so they cannot drift.
+pub const TX_INFLIGHT_CAP: u32 = 128;
+/// Frame size charged per in-flight TX frame, bytes. Measured: the upstream switch's in-flight frames occupied about
+/// 242-258 KB at a switch-fed ingress, i.e. about 2 KB each, even at port MTU 1500 (RoCE bursts and ring/batch
+/// effects), so the floor is 2 KB payload + 64 B headers. Larger port MTUs use `mtu + L2` instead.
+pub const MIN_INFLIGHT_FRAME_BYTES: u64 = 2112;
+/// L2 overhead added to the MTU (Ethernet header 14 + VLAN 4).
+pub const L2_OVERHEAD_BYTES: u64 = 18;
+
+/// Userspace data plane slack (D34): `TX_INFLIGHT_CAP * max(mtu + 18, 2112) + margin_bytes`. Modelled, not ASIC
+/// behaviour: it covers frames that keep arriving after XOFF because the upstream TX ring cannot be recalled.
+pub fn userspace_slack_bytes(mtu: u32, margin_bytes: u64) -> u64 {
+    let frame = (u64::from(mtu) + L2_OVERHEAD_BYTES).max(MIN_INFLIGHT_FRAME_BYTES);
+    u64::from(TX_INFLIGHT_CAP) * frame + margin_bytes
+}
+
 /// Mirror of `swd_qos::ScaleProfile` (spec section 6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScaleModel {
@@ -36,8 +54,8 @@ pub struct ScaleModel {
     pub real_shared_buffer_bytes: u64,
     pub cable_delay_ns: u64,
     pub response_time_ns: u64,
-    /// Fixed extra headroom for the userspace data plane (D33); see `swd_qos::ScaleProfile`.
-    pub userspace_slack_bytes: u64,
+    /// Margin on top of the TX-in-flight-derived slack (D34); see `swd_qos::ScaleProfile`.
+    pub userspace_margin_bytes: u64,
     pub default_dynamic_th: i8,
     pub ingress_pool_pct: u8,
 }
@@ -48,7 +66,7 @@ pub const MODEL_400G: ScaleModel = ScaleModel {
     real_shared_buffer_bytes: 64 << 20,
     cable_delay_ns: 1_000,
     response_time_ns: 50_000,
-    userspace_slack_bytes: 160_000,
+    userspace_margin_bytes: 60_000,
     default_dynamic_th: 0,
     ingress_pool_pct: 50,
 };
@@ -81,11 +99,11 @@ impl ScaleModel {
         (ing, total - ing)
     }
 
-    /// Headroom per lossless PG: `2*MTU + (cable + response) * rate + userspace_slack_bytes`.
+    /// Headroom per lossless PG: `2*MTU + (cable + response) * rate + userspace_slack_bytes(mtu, margin)`.
     pub fn headroom(&self, mtu: u32, sim_mbps: u64) -> u64 {
         let t = u128::from(self.cable_delay_ns) + u128::from(self.response_time_ns);
         let bw = (t * u128::from(sim_mbps)).div_ceil(8000) as u64;
-        2 * u64::from(mtu) + bw + self.userspace_slack_bytes
+        2 * u64::from(mtu) + bw + userspace_slack_bytes(mtu, self.userspace_margin_bytes)
     }
 }
 
