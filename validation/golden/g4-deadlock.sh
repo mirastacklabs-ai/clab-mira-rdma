@@ -89,7 +89,9 @@ prep() { # PFC on every switch port, hosts honour priority 3 and map DSCP 26 to 
   done
 }
 # bash 3.2 (macOS) has no associative arrays: ME_h1 etc. plus indirect expansion
+# shellcheck disable=SC2034 # read through indirect expansion in me() and peer()
 ME_h1=10.0.1.1 ME_h2=10.0.2.1 ME_h3=10.0.3.1 ME_h4=10.0.4.1
+# shellcheck disable=SC2034 # read through indirect expansion in peer()
 PEER_h1=10.0.3.1 PEER_h2=10.0.4.1 PEER_h3=10.0.1.1 PEER_h4=10.0.2.1
 me() { local v=ME_$1; echo "${!v}"; }
 peer() { local v=PEER_$1; echo "${!v}"; }
@@ -101,6 +103,7 @@ start_servers() { # <seconds>
   sleep 2
 }
 # rcqp <host>: number of connected (RTS) RC queue pairs on the host's RDMA device (server and client side)
+# shellcheck disable=SC2016 # the single-quoted script is expanded inside the container (mira-dev runs there)
 rcqp() { nd "$1" sh -c 'rdma res show qp 2>/dev/null | grep -c "^link $(mira-dev)/.* type RC state RTS"; true' 2>/dev/null; }
 # start_clients <seconds> <tag>: one at a time, each waits until its connection is up (a new RC QP in RTS). The RDMA CM
 # handshake of a client started while the others already saturate the ring can be delayed or dropped (queue 0 behind
