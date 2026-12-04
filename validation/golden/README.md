@@ -11,7 +11,7 @@ MIRA_ARCH=x86_64  validation/golden/g4-deadlock.sh       # docker context colima
 ```
 
 Environment: `MIRA_ARCH`, `DOCKER`, `MIRA_PORT_SPEED`, `MIRA_HOST_IMAGE`, `MIRA_SWITCH_IMAGE` (default `:dev`),
-`CLAB_IMAGE`, and per script `SECS` (g1 run length, default 10) or `SETTLE` (g4 seconds before sampling, default 12).
+`CLAB_IMAGE`, and per script `WIN` (g1 measurement window, default 8 s) and `SECS` (g1 upper bound of a client run, default 45) or `SETTLE` (g4 seconds before sampling, default 12).
 
 ## g1: PFC-only parking lot unfairness
 
@@ -20,9 +20,15 @@ h3 send RoCE (priority 3) to h4 at line rate; the bottleneck is `sw3` toward h4.
 
 Expected: the fabric is lossless (no drops, no headroom overflow, PFC XOFF sent) but not fair. Every switch pauses
 its inputs per port, so the flow that joins closest to the bottleneck gets the most: about 1/2 for h3 and about 1/4
-each for h1 and h2, against a fair share of 1/3. Criteria: all flows progress; zero drops and overflow at the
-bottleneck; `sw3` sent XOFF; h3 gets at least 1.4 times the larger of h1 and h2; Jain index below 0.95
-(0.89 for a 1/2, 1/4, 1/4 split). This is the result DCQCN (scenario 2) must repair.
+each for h1 and h2, against a fair share of 1/3. The shares are the bytes each flow moved through its entry port
+(`sw1`, `sw2`, `sw3` `Ethernet0`) over one common window (`WIN`, default 8 s) after all three flows are up; the clients
+are started one at a time because a client that starts while the others saturate the chain can wait tens of seconds
+in its RDMA CM handshake (comparing the clients' own ib_write_bw averages, which cover different intervals, gave a
+false "farthest flow wins"). Criteria (D36): all flows start and progress; zero drops and overflow at the bottleneck;
+`sw3` sent XOFF; Jain index below 0.95 (0.89 for a 1/2, 1/4, 1/4 split). On **arm64** the run also asserts that h3 gets
+at least 1.4 times the larger of h1 and h2. On **amd64** (QEMU, senders capped near 11 MB/s) the ratio is printed but
+not asserted; measured there: h3 about 56-59%, h2 25-27%, h1 16-17%, Jain 0.76-0.80. This is the result DCQCN
+(scenario 2) must repair.
 
 ## g4: PFC deadlock and watchdog recovery
 
