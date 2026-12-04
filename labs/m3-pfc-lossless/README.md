@@ -81,9 +81,11 @@ not go away: it moved from the switch queue into the senders' queues, which wait
 ## Task 3: Size the headroom
 
 After XOFF leaves the switch, packets are still in flight, and the sender needs time to react. Headroom must absorb
-that: `xoff = 2 x MTU + (cable delay + response time) x port rate`. Here that is `3000 B + 51 us x rate`
-(6375 B extra at 1000 Mb/s, 1275 B at 200 Mb/s). Too little headroom and the "lossless" priority drops again,
-counted as `headroom_overflow`.
+that: `xoff = 2 x MTU + (cable delay + response time) x port rate + userspace slack`. Here the first terms are
+`3000 B + 51 us x rate` (6375 B at 1000 Mb/s, 1275 B at 200 Mb/s). The userspace data plane adds a fixed slack of
+160000 B for its ring and batch depth (a real ASIC has none). Too little headroom and the "lossless" priority drops
+again, counted as `headroom_overflow`. Read the derived value for an unassigned port in `mira-cli show buffer
+information` (for example `Ethernet8`, PG 3) and check it against the formula.
 
 ```sh
 # leaf1: a profile with a too-small xoff on the two sender ports
@@ -99,28 +101,33 @@ mira-cli show priority-group watermark --json > /root/results/t3_fixed_pg.json
 ```
 
 Checks: PG 3 of `Ethernet0` or `Ethernet4` counted headroom overflow with `xoff 1600`; `xoff` is back at the
-formula value; the second run added no overflow. `mira-cli show priority-group watermark headroom` shows how much
-of the headroom the burst used.
+formula value (with the slack); the second run added no overflow. `mira-cli show priority-group watermark headroom`
+shows how much of the headroom the burst used.
 
 ## Task 4: Head-of-line blocking
 
-PFC pauses a whole priority on a port, not a flow. Let h1, h2 and h4 send an incast to h3 (3 to 1, so each gets a
-third of the port). At the same time h1 runs a **victim** flow to h4, also priority 3. The victim's path is not
-congested at all, yet it shares h1's pauses with the incast flow.
+PFC pauses a whole priority on a port, not a flow. Make h3 a receiver that cannot drain: the debug command
+`mira-dcb pfc storm` on h3 sends continuous PFC frames to the switch, like a NIC with a stuck receive queue. The
+switch holds priority 3 toward h3, its buffer fills, and it pauses the senders of that priority. h1 sends an incast
+flow to h3, so h1 is paused. At the same time h1 runs a **victim** flow to h4, also priority 3. The victim's path is
+healthy, yet it shares h1's pause with the flow that caused it.
 
 ```sh
-# 1. solo baseline (h4 server, h1 client, priority 3)
-ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.4.1 -p 18520                                    # h4
-ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18520 10.0.4.1 | tee /root/results/t4_solo.txt   # h1
-# 2. h3: servers -p 18515, 18516, 18517 (-D 12). h4: victim server -p 18520 (-D 8) and incast client -p 18517.
-#    h1 and h2 start incast clients (-D 12, -T 104), then 3 seconds later on h1:
-ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18520 10.0.4.1 | tee /root/results/t4_victim.txt
+# 1. solo baseline: h4 server (-D 12, -p 18520), h1 client (-T 104), and while it runs on leaf1, 3 seconds apart:
+mira-cli show queue counters Ethernet12 --json > /root/results/t4_s0.json
+sleep 3; mira-cli show queue counters Ethernet12 --json > /root/results/t4_s1.json
+# 2. h3: server -p 18515 (-D 30). h1: incast client to it (-D 30, -T 104). h4: victim server -p 18520 again (-D 12).
+#    h3: stuck receiver
+mira-dcb pfc storm dev eth1 prio 3 --duration 20
+#    leaf1: wait until the XOFF counter of Ethernet0 priority 3 climbs (mira-cli show pfc counters), then on h1:
+ib_write_bw -R -F -D 12 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18520 10.0.4.1 | tee /root/results/t4_victim.txt
+#    leaf1, while the victim is blocked: the same pair of snapshots 3 seconds apart as t4_h0.json and t4_h1.json
 ```
 
-Check: the victim reaches under 50% of its solo bandwidth. Without head-of-line blocking it could use what the
-incast leaves free on h1's uplink: about two thirds of the solo rate. PFC takes it down to about a third. Think about
-what this means when one slow receiver stalls unrelated flows. Compare `mira-cli show pfc counters` and
-`mira-cli show priority-group watermark` on leaf1 during the run.
+Checks: the solo victim moved more than 1000 packets through `Ethernet12` queue 3 in 3 s; during the pause it moved
+less than 10% of that, although `Ethernet12` was idle; the victim finished once the pause ended (PFC delays, it does
+not drop). Think about what this means when one stuck receiver stalls unrelated flows, and how the PFC watchdog in M4
+limits it.
 
 ## What's real vs modelled
 
@@ -129,7 +136,9 @@ what this means when one slow receiver stalls unrelated flows. Compare `mira-cli
 - **Modelled:** the switch. The shared buffer, ingress priority-group accounting, dynamic thresholds, headroom, the
   pause timing and the egress scheduler run in a userspace data plane (AF_XDP) at a scaled rate (1 Gb/s sim stands
   for 400G real), with buffers and headroom scaled to keep the buffer time. The response time that headroom must
-  cover belongs to this data plane, not to an ASIC. Host PFC is an eBPF agent holding packets in a qdisc, not NIC
-  hardware: a real NIC pauses in hardware and counts differently.
+  cover belongs to this data plane, not to an ASIC, and the headroom includes a fixed 160 KB userspace slack for its
+  ring and batch depth. Host PFC is an eBPF agent holding packets in a qdisc, not NIC hardware: a real NIC pauses
+  in hardware and counts differently. The host qdisc paces at the simulated port speed with an 8000 B burst
+  while PFC is on.
 - **Not modelled:** per-NIC buffers, VLAN-tag (PCP) based PFC, link-level pause, and the sender's reaction to ECN
   (DCQCN comes in M5).

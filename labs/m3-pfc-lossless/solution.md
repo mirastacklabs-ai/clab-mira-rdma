@@ -52,8 +52,9 @@ mira-cli config buffer pg 'Ethernet0,Ethernet4|3' --profile lossless_hr
 mira-cli clear counters
 # incast again (files t3_*), then
 mira-cli show priority-group watermark --json > /root/results/t3_small_pg.json
-# formula: 2 x 1500 + 51 us x rate = 3000 + 6.375 x MIRA_PORT_SPEED (9375 at 1000 Mb/s, 4275 at 200 Mb/s)
-mira-cli config buffer profile set lossless_hr --xoff 9375
+# formula: 2 x 1500 + 51 us x rate + 160000 B userspace slack = 163000 + 6.375 x MIRA_PORT_SPEED
+#          (169375 at 1000 Mb/s, 164275 at 200 Mb/s); mira-cli show buffer information shows the same value
+mira-cli config buffer profile set lossless_hr --xoff 164275
 mira-cli clear counters
 # incast again (files t3_*b), then
 mira-cli show priority-group watermark --json > /root/results/t3_fixed_pg.json
@@ -65,11 +66,15 @@ formula value they do. Removing the assignment (`--profile none`) returns to the
 ## Task 4
 
 ```sh
-# solo: h4 server -p 18520, h1 client -T 104 -p 18520 10.0.4.1 -> t4_solo.txt
-# incast, all -D 12 -T 104: h1 -p 18515, h2 -p 18516, h4 -p 18517 (to 10.0.3.1, servers on h3)
-# 3 s later, h1 -> h4 victim (-D 8, -p 18520, h4 server -D 8) -> t4_victim.txt
+# solo: h4 server -p 18520 -D 12, h1 client -T 104 -D 12 -> t4_solo.txt; on leaf1, 4 s in:
+mira-cli show queue counters Ethernet12 --json > /root/results/t4_s0.json; sleep 3
+mira-cli show queue counters Ethernet12 --json > /root/results/t4_s1.json
+# h3: server -p 18515 -D 30; h1: incast client -T 104 -p 18515 -D 30; h4: victim server -p 18520 -D 12
+mira-dcb pfc storm dev eth1 prio 3 --duration 20      # h3, the stuck receiver
+# leaf1: wait for Ethernet0 XOFF to climb, then h1 starts the victim (-D 12 -T 104 -p 18520 10.0.4.1) -> t4_victim.txt
+# leaf1, 2 s later: t4_h0.json, then 3 s later t4_h1.json (same command as the solo pair)
 ```
 
-h1's priority 3 is paused until the incast drains. The victim sits in the same priority queue on h1 and in the same
-priority group on `Ethernet0`, so it is paused with the incast flow although its own path is free. Expect about a
-third of the solo bandwidth (a fair share would be about two thirds).
+h3's pauses stop `Ethernet8` queue 3; the buffer fills and `leaf1` sends XOFF out of `Ethernet0`. h1's host agent
+holds all of priority 3, so the victim (same priority, same host queue and same priority group) stops, although
+`Ethernet12` is idle. When the storm ends the victim resumes and finishes: PFC delays, it does not drop.
