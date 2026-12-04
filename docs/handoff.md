@@ -100,6 +100,14 @@ netns, Q14 checked counters, Q15 pause start time. **Deferred:** Q08 export XSK 
 byte-based host queue limit. After the fixes: rebuild images, re-run swd-it, M3/M4 verify, g1/g4 on both arches
 (D33 slack may shrink once Q03 bounds TX bursts: re-measure, don't change it blind).
 
+**Pre-fix lab findings (2026-12-04):** M3 verify PASS 3× amd64, 2× arm64; M4 + g4 PASS arm64 (RoCE clients now start
+one at a time: a late client's CM handshake was rejected behind the saturated ring). The suspected egress leak under a
+PFC storm was a sampling artifact (0 tx in 6/6 runs, pfc_rx continuous). g1: arm64 shows the near flow winning (h3 ≈
+60%, Jain 0.75) but **headroom_overflow 766–1141 at switch-fed ingress** (D33 slack was calibrated with host senders
+only; upstream switch TX ring overshoot, see Q03); amd64 is bimodal (h1 wins 7/9) because each amd64 sender caps at
+~10–11 MB/s, below the 200 Mb/s port, so the parking-lot precondition (backlogged line-rate senders) doesn't hold there.
+Open decision after post-fix data: size the slack and/or TX in-flight cap for switch-fed links; g1 criteria per arch.
+
 **Gotchas:** `mira-host-init` skips `mira-pfcd attach` on `MIRA_RDMA=none` nodes (tests attach it explicitly);
 `sch_bpf` qdisc ids are global (named per netns inode); host XDP is `xdp.frags` (lab MTU 9500); default PFC quanta
 0xFFFF ≈ 33 ms at 1 Gb/s; the 256 KiB default lossy queue tail-drops rxe bursts when shaped (4 MB restores 114.8
