@@ -174,6 +174,7 @@ struct Qdisc_ops {
 #define NET_XMIT_SUCCESS 0
 #define NET_XMIT_DROP 1
 #define PRIO_LIMIT 1000000 /* packets per priority queue: effectively unbounded for a lab */
+#define CREDIT_BURSTS 4    /* pacing credit while backlogged: at most this many bursts of lateness are caught up */
 #define POLL_NS 100000     /* while a paused priority has packets: re-check at least every 100 us (early XON) */
 
 extern void bpf_qdisc_skb_drop(struct sk_buff *skb, struct bpf_sk_buff_ptr *to_free) __ksym;
@@ -271,8 +272,14 @@ int BPF_PROG(mira_enqueue, struct sk_buff *skb, struct Qdisc *sch, struct bpf_sk
 {
 	__u32 p = skb->priority & (MIRA_NPRIO - 1);
 	struct skb_node *n;
-	__u64 until;
+	__u64 until, now = bpf_ktime_get_ns();
+	__u32 k1 = MIRA_CFG_SPEED_MBPS, k2 = MIRA_CFG_BURST_BYTES;
+	__u64 *speed = bpf_map_lookup_elem(&cfg, &k1), *burst = bpf_map_lookup_elem(&cfg, &k2);
 
+	/* Token bucket: an idle qdisc earns at most one burst of credit; while backlogged, time lost to a late
+	 * timer wake-up is caught up, bounded in dequeue (lateness is not lost), so the average rate holds on slow, jittery VMs. */
+	if (!sch->q.qlen && speed && *speed && burst && busy_until + *burst * 8000 / *speed < now)
+		busy_until = now - *burst * 8000 / *speed;
 	if (qcount[p] >= PRIO_LIMIT)
 		goto drop;
 	n = new_node(struct skb_node);
@@ -285,7 +292,7 @@ int BPF_PROG(mira_enqueue, struct sk_buff *skb, struct Qdisc *sch, struct bpf_sk
 		goto drop_counted; /* the node (and its skb) was released by the failed push */
 	qcount[p]++;
 	sch->q.qlen++;
-	if (paused(p, bpf_ktime_get_ns(), &until))
+	if (paused(p, now, &until))
 		count(&requests, p);
 	return NET_XMIT_SUCCESS;
 drop:
@@ -307,11 +314,13 @@ struct sk_buff *BPF_PROG(mira_dequeue, struct Qdisc *sch)
 	/* Pace at the port speed like a NIC at line rate (D32): a released pause must not burst faster than the link. */
 	if (speed && *speed && burst) {
 		burst_ns = *burst * 8000 / *speed;
-		if (busy_until > now + burst_ns) {
+		if (busy_until + CREDIT_BURSTS * burst_ns < now)
+			busy_until = now - CREDIT_BURSTS * burst_ns; /* a late timer is caught up, but bounded */
+		if (busy_until > now) {
 			for (__u32 i = 0; i < MIRA_NPRIO; i++)
 				total += qcount[i & (MIRA_NPRIO - 1)];
 			if (total)
-				bpf_qdisc_watchdog_schedule(sch, busy_until - burst_ns, 0);
+				bpf_qdisc_watchdog_schedule(sch, busy_until, 0);
 			return NULL;
 		}
 	}
@@ -335,14 +344,15 @@ struct sk_buff *BPF_PROG(mira_dequeue, struct Qdisc *sch)
 		qcount[p]--;
 		sch->q.qlen--;
 		if (speed && *speed) {
-			if (busy_until < now)
-				busy_until = now;
 			busy_until += (__u64)(skb->len + MIRA_WIRE_OVERHEAD) * 8000 / *speed;
 		}
 		bpf_qdisc_bstats_update(sch, skb);
 		return skb;
 	}
 	if (wake) {
+		/* Everything queued is paused: the pause time earns no pacing credit beyond one burst. */
+		if (burst_ns && busy_until + burst_ns < now)
+			busy_until = now - burst_ns;
 		/* Packets are held: wake up when the pause expires, or sooner to notice a quanta-0 (XON) frame. */
 		if (wake > now + POLL_NS)
 			wake = now + POLL_NS;
