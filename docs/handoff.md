@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-04 04:56. Start here when resuming. **P2 is complete**: merged to `main`, tagged
+Last updated 2026-12-04 08:10. Start here when resuming. **P2 is complete**: merged to `main`, tagged
 `v0.2.0-alpha.1` (images `mira-host` and `mira-switch` published and signed). **P3 (lossless) is in progress** on branch
 `p3-lossless` (rebased onto `main`; spec [specs/p3-lossless.md](specs/p3-lossless.md)).
 
@@ -11,7 +11,7 @@ Last updated 2026-12-04 04:56. Start here when resuming. **P2 is complete**: mer
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress**: logic, host agent, config/CLI, switch integration done; next pacing check, calibration, labs (see "P3 resume notes") | `p3-lossless` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (2026-12-04): logic, host agent, config/CLI, switch integration done. Next: (1) finish D32 pacing (arm64 OK, amd64 62%: open decision), (2) headroom calibration (not started), then (3) M3/M4/g1/g4 prototypes, (4) gate, review, PR, tag (see "P3 resume notes") | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
@@ -76,8 +76,17 @@ the 400G profile's response time is calibrated from measurement).
 
 **Next, in order:**
 
-1. **Verify D32 pacing** (commit `769f220`, compiles, unmeasured): host with prio 3 on, iperf3 UDP 3 Gb/s DSCP 26 →
-   capped at ~port speed (±3%); storm/XON behaviour and 0 host drops still hold; both arches.
+1. **Finish D32 pacing** (WIP `53df1ba`, 2026-12-04). Measured as the sender's `eth1` tx over 4 s inside one
+   `docker exec`, wire rate. The switch caps h3's rx, so only sender tx shows the paced rate.
+   - Original `769f220` capped amd64 at ~35% of port: `busy_until = now` on each dequeue lost QEMU timer lateness.
+   - `53df1ba` gives idle credit ≤ 1 burst and backlogged catch-up bounded by `CREDIT_BURSTS 4`. Unbounded catch-up
+     would release > line-rate bursts after a late wake-up, which inflates headroom.
+   - Results with prio 3 on: arm64 99.0% of 1000 Mb/s; amd64 only **62%** of 200 Mb/s (default burst 3076 B). Unbounded
+     catch-up reached 99% on amd64. Prio off: the qdisc is `noqueue` (unpaced: arm64 186%, amd64 392% offered).
+   - **Open decision:** scale burst/credit with port speed or time (QEMU lateness ≈ ms), or accept a lower amd64
+     rate. Try bursts without rebuilding: `MIRA_PACING_BURST=<bytes> mira-pfcd attach eth1` (8000/16000 B runs lost).
+   - Unverified with the new pacing: storm/XON, 0 host drops. Globals are per host: each netns loads its own skeleton.
+   - Baseline before the change: `swd-it` 15/15 on both arches (explicit large `xoff`).
 2. **Calibrate headroom:** with paced hosts, measure peak headroom use (unpaced it was ~150 KB at 1 Gb/s, 160–400 KB at
    200 Mb/s), set `response_time_ns` in `swd-qos/src/scale.rs` and the `swd-config/src/qos.rs` mirror, so the derived
    default gives 0 overflow in 2:1 and 3:1 incast; remove the explicit large `xoff` from `swd-it` if no longer needed.
