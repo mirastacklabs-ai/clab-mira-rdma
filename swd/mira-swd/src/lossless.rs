@@ -57,6 +57,13 @@ pub struct Lossless {
     names: Vec<String>,
 }
 
+fn action_name(a: WdAction) -> &'static str {
+    match a {
+        WdAction::Drop => "drop",
+        WdAction::Forward => "forward",
+    }
+}
+
 fn wd_cfg(eff: &swd_config::PortConfig) -> WdConfig {
     WdConfig {
         detection_ns: eff.pfcwd.detection_ms * 1_000_000,
@@ -254,10 +261,15 @@ impl Lossless {
                         WdEvent::StormDetected => ("storm detected", true),
                         WdEvent::Restored => ("storm restored", false),
                     };
+                    let action = action_name(self.wd[port][q].cfg_action());
                     self.events.push(format!(
                         "swd: pfcwd {} queue {q}: {what}{}",
                         self.names[port],
-                        if act { " (action active)" } else { "" }
+                        if act {
+                            format!(" (action {action} active)")
+                        } else {
+                            String::new()
+                        }
                     ));
                 }
             }
@@ -407,6 +419,7 @@ impl Lossless {
                             restorations: w.counters.storms_restored,
                             drop_pkts: w.counters.drop_pkts,
                             drop_bytes: w.counters.drop_bytes,
+                            action: action_name(w.cfg_action()),
                         }
                     })
                     .collect();

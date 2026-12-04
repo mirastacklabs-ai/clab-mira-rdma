@@ -120,6 +120,11 @@ impl PfcWatchdog {
         matches!(self.st, State::Storm { .. }).then_some(self.cfg.action)
     }
 
+    /// Configured storm action (in force only while a storm is active, see [`Self::action`]).
+    pub fn cfg_action(&self) -> WdAction {
+        self.cfg.action
+    }
+
     /// Accounts a frame dropped by the `Drop` action.
     pub fn record_drop(&mut self, bytes: u32) {
         self.counters.drop_pkts += 1;

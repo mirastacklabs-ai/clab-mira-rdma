@@ -646,7 +646,14 @@ mod tests {
         let mut cfg = lossless_pg(0, Threshold::Static(4000), 6000);
         cfg.xon = 2500;
         m.set_pg(0, 3, cfg);
-        m.set_queue(1, 3, QueueMmuConfig { lossless: true, ..Default::default() });
+        m.set_queue(
+            1,
+            3,
+            QueueMmuConfig {
+                lossless: true,
+                ..Default::default()
+            },
+        );
         let mut fifo = std::collections::VecDeque::new();
         let mut xoff = false;
         for _ in 0..10 {

@@ -573,6 +573,7 @@ fn port_qos(name: &str, k: u64) -> PortQos {
             restorations: 1,
             drop_pkts: 9,
             drop_bytes: 9000,
+            action: "drop".into(),
         }],
     }
 }

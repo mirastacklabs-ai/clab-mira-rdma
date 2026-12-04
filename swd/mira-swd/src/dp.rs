@@ -99,7 +99,8 @@ struct Ctx<'a> {
     seed: u32,
     cfg: &'a [PortCfg],
     resolve: &'a SyncSender<(u32, u32)>,
-    now_ns: u64,
+    /// Loop epoch: a PFC frame re-reads the clock so the pause starts at reception, not at the top of the loop.
+    t0: Instant,
 }
 
 /// Forward one received frame from port `i`. The RX frame is recycled by the caller.
@@ -117,7 +118,7 @@ fn forward(
         // PFC / MAC control frames are consumed here, never forwarded.
         let f = ports[i].frame(d.addr, len);
         if len >= 34 && f[12] == 0x88 && f[13] == 0x08 {
-            ll.pfc_rx(i, f, c.now_ns);
+            ll.pfc_rx(i, f, c.t0.elapsed().as_nanos() as u64);
             return;
         }
     }
@@ -347,7 +348,7 @@ pub fn run(
             seed,
             cfg: &pcfg,
             resolve: &resolve,
-            now_ns,
+            t0,
         };
         for i in 0..ports.len() {
             let n = ports[i].rx_pop(&mut descs);

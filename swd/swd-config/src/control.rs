@@ -269,6 +269,9 @@ pub struct PfcwdCounters {
     /// Frames dropped by the `drop` action.
     pub drop_pkts: u64,
     pub drop_bytes: u64,
+    /// Configured storm action (`drop` or `forward`): what the watchdog does while `state` is `stormed`.
+    #[serde(default)]
+    pub action: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -329,6 +329,7 @@ impl Control {
                         restorations: w.restorations,
                         drop_pkts: w.drop_pkts,
                         drop_bytes: w.drop_bytes,
+                        action: w.action.to_string(),
                     })
                     .collect(),
             })

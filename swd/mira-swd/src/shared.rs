@@ -101,6 +101,8 @@ pub struct WdSnap {
     pub restorations: u64,
     pub drop_pkts: u64,
     pub drop_bytes: u64,
+    /// Configured storm action.
+    pub action: &'static str,
 }
 
 #[derive(Clone, Default, Debug)]

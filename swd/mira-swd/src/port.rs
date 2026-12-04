@@ -17,6 +17,14 @@ use crate::{
 pub const FRAME: u32 = 4096;
 const RX_FRAMES: u32 = 1024;
 const TX_FRAMES: u32 = 8192;
+/// Max descriptors submitted to the TX ring but not yet consumed by the kernel, per port: 2x the per-loop
+/// dequeue batch (64). A PFC pause cannot recall descriptors already in the ring and swd's own PFC frames
+/// (`send_raw`) queue behind them, so a deep ring (up to 1024 entries) delays pause onset by that many frames
+/// of wire time. Frames wait in the swd egress queues instead, where pause takes effect at the next dequeue.
+/// It also bounds the MMU's release lag: the MMU releases at ring push, not when the frame is on the wire,
+/// so at most this many frames are uncharged but not yet sent. Throughput risk: the loop must refill within
+/// the kernel's drain time of 128 frames (copy mode sends 32 per syscall); we kick whenever a backlog exists.
+const TX_INFLIGHT_CAP: u32 = 128;
 
 /// Per-port counters, read by the stats thread.
 #[derive(Default)]
@@ -188,7 +196,14 @@ impl Port {
         if !eg.has_unpaused() {
             return backlog.min(1);
         }
-        let cap = self.xsk.tx.free(64) as usize;
+        let cap = (self
+            .xsk
+            .tx
+            .free(64)
+            .min(TX_INFLIGHT_CAP.saturating_sub(backlog))) as usize;
+        if cap == 0 {
+            return backlog.min(1);
+        }
         let mut batch = [XdpDesc::default(); 64];
         let mut k = 0;
         let mut by = 0u64;
