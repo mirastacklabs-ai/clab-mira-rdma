@@ -21,6 +21,9 @@ mira-cli show queue counters Ethernet4 --json > /root/results/t1_q_b.json
 mira-cli show pfc counters Ethernet4 --json > /root/results/t1_pfc_b.json
 ```
 
+Start the clients one at a time (h1, h2, h3, h4) and wait for each connection (one more `RC ... RTS` queue pair in
+`rdma res show qp` on that host) before the next: a CM handshake that races the saturated ring can be rejected.
+
 All four ring egress queues are paused by the next switch and every ingress buffer is full, so the cycle is closed:
 tx bytes stay flat, `pause_duration_us` grows at the rate of the clock, `pfc_rx` keeps counting refreshes, and
 queue 3 keeps its bytes.

@@ -100,9 +100,21 @@ start_servers() { # <seconds>
   done
   sleep 2
 }
-start_clients() { # <seconds> <tag>: detached, output in /root/results/<tag>_<host>.txt inside each host
+# rcqp <host>: number of connected (RTS) RC queue pairs on the host's RDMA device (server and client side)
+rcqp() { nd "$1" sh -c 'rdma res show qp 2>/dev/null | grep -c "^link $(mira-dev)/.* type RC state RTS"; true' 2>/dev/null; }
+# start_clients <seconds> <tag>: one at a time, each waits until its connection is up (a new RC QP in RTS). The RDMA CM
+# handshake of a client started while the others already saturate the ring can be delayed or dropped (queue 0 behind
+# full buffers); the retried request is then rejected by the server and the flow never starts.
+start_clients() {
+  local h q0 k
   for h in h1 h2 h3 h4; do
+    q0=$(rcqp "$h")
     dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) ib_write_bw -R -F -D $1 -T 104 -d \$(mira-dev) --bind_source_ip=$(me $h) $(peer $h) </dev/null >/root/results/$2_$h.txt 2>&1"
+    for ((k = 0; k < 30; k++)); do
+      (($(rcqp "$h") > q0)) && break
+      sleep 1
+    done
+    ((k < 30)) || echo "WARN: client on $h did not connect"
   done
 }
 stop_flows() { for h in h1 h2 h3 h4; do nd "$h" sh -c "pkill -x ib_write_bw; true"; done; }

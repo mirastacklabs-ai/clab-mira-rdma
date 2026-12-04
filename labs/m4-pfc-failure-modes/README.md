@@ -44,6 +44,11 @@ ib_write_bw -R -F -D 60 -d $(mira-dev) --bind_source_ip=$ME
 ib_write_bw -R -F -D 60 -T 104 -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
 ```
 
+Start the clients **one at a time**, and wait until each flow's connection is up (`rdma res show qp` on that host
+lists one more `RC ... RTS` queue pair) before starting the next. Once the first flows saturate the ring, the RDMA CM
+handshake of a late client can be delayed behind full buffers, retried, and then rejected by the server; that flow
+never starts and the deadlock may not form.
+
 ## Task 1: Build the deadlock
 
 Enable PFC for priority 3 on every switch port and on every host, then start the four flows:

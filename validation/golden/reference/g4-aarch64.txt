@@ -1,0 +1,29 @@
+# g4-deadlock aarch64 (colima-mira, 1000 Mb/s sim)
+# date: 2026-12-04T05:54:00Z
+# git: 7b232b0 (+ working-tree g4-deadlock.sh of the commit that adds this file)
+# images:
+#   ghcr.io/mirastacklabs-ai/mira-switch:dev 9ace5873f328
+#   ghcr.io/mirastacklabs-ai/mira-host:dev 863f420212e5
+
+=== g4 deadlock: aarch64 via 'docker --context colima-mira', port speed 1000 Mb/s, lab g4-aarch64-46249 ===
+PASS  lab ready (swd up on sw1..sw4, every host reaches its peer over the ring) (after 1s)
+--- A. clockwise routing, PFC on, no watchdog
+sw1 Ethernet4 q3: tx 0 B in 5s = 0.0% of capacity, paused 104.2% of the window, pfc_rx +310, depth 44440 B
+sw2 Ethernet4 q3: tx 0 B in 5s = 0.0% of capacity, paused 104.2% of the window, pfc_rx +310, depth 146118 B
+sw3 Ethernet4 q3: tx 0 B in 5s = 0.0% of capacity, paused 104.2% of the window, pfc_rx +310, depth 43280 B
+sw4 Ethernet4 q3: tx 0 B in 5s = 0.0% of capacity, paused 104.2% of the window, pfc_rx +309, depth 42214 B
+PASS  A: deadlock: all four ring egress queues stalled (tx < 2%), paused >= 80% of the window, bytes held (ports not stalled: 0)
+--- B. PFC watchdog (drop) on sw1
+sw1 Ethernet4 q3: tx 179403996 B in 10s = 14.4% of capacity, storms=9 restorations=9 dropped_pkts=23225
+PASS  B: watchdog detected a storm and dropped packets (storms=9 drop_pkts=23225)
+PASS  B: traffic resumed (tx > 2% of capacity over 10 s; a deadlock sends 0) (14.4%)
+--- C. routing without the sw4-sw1 link, watchdog off
+sw1 Ethernet4 q3: tx 78875092 B in 5s = 12.6% of capacity
+PASS  C: no deadlock: traffic flows (tx > 10% of capacity) with the watchdog off (12.6%)
+flow h1 -> 10.0.3.1: 13.21 MB/s
+flow h2 -> 10.0.4.1: 12.81 MB/s
+flow h3 -> 10.0.1.1: 13.31 MB/s
+flow h4 -> 10.0.2.1: 13.35 MB/s
+PASS  C: all four flows completed with a bandwidth result (flows without result: 0)
+
+g4-deadlock (aarch64): PASS
