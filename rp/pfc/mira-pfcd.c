@@ -6,6 +6,7 @@
  *   value that paces QEMU amd64 at >=97% of 200 Mb/s; arm64 is 99% from 3076)
  * Maps are pinned under /sys/fs/bpf/mira/<dev>/ for mira-dcb. Usage: mira-pfcd [attach|detach] [dev]
  */
+#include <dirent.h>
 #include <errno.h>
 #include <net/if.h>
 #include <stdarg.h>
@@ -79,11 +80,11 @@ int main(int argc, char **argv)
 		fprintf(stderr, "mira-pfcd: MIRA_PORT_SPEED must be a positive number of Mb/s\n");
 		return 1;
 	}
-	ifindex = if_nametoindex(dev);
-	if (!ifindex) {
-		fprintf(stderr, "mira-pfcd: no such device: %s\n", dev);
+	if (mira_valid_dev(dev)) {
+		fprintf(stderr, "mira-pfcd: invalid or unknown device: %s\n", dev);
 		return 1;
 	}
+	ifindex = if_nametoindex(dev);
 	if (!strcmp(mode, "detach")) {
 		do_detach(ifindex, dev);
 		snprintf(cmd, sizeof(cmd), "rm -f %s/%s/*", MIRA_PIN_ROOT, dev);
@@ -97,6 +98,25 @@ int main(int argc, char **argv)
 
 	setrlimit(RLIMIT_MEMLOCK, &rl);
 	ensure_bpffs();
+	/* The qdisc state (queue counts, pacing clock) is per loaded object, one per netns (its id carries the netns
+	 * inode): a second device here would share it. Refuse while another device holds the qdisc link. */
+	{
+		DIR *d = opendir(MIRA_PIN_ROOT);
+		struct dirent *de;
+		while (d && (de = readdir(d))) {
+			if (de->d_name[0] == '.' || !strcmp(de->d_name, dev))
+				continue;
+			snprintf(path, sizeof(path), "%s/%s/qdisc_link", MIRA_PIN_ROOT, de->d_name);
+			if (!access(path, F_OK)) {
+				fprintf(stderr, "mira-pfcd: %s already runs the PFC agent in this netns; one device per netns is supported "
+					"(run `mira-pfcd detach %s` first)\n", de->d_name, de->d_name);
+				closedir(d);
+				return 1;
+			}
+		}
+		if (d)
+			closedir(d);
+	}
 	snprintf(dir, sizeof(dir), "%s/%s", MIRA_PIN_ROOT, dev);
 	mkdir(MIRA_PIN_ROOT, 0755);
 	mkdir(dir, 0755);

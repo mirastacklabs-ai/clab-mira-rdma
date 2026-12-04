@@ -175,7 +175,9 @@ struct Qdisc_ops {
 #define NET_XMIT_DROP 1
 #define PRIO_LIMIT 1000000 /* packets per priority queue: effectively unbounded for a lab */
 #define CREDIT_BURSTS 4    /* pacing credit while backlogged: at most this many bursts of lateness are caught up */
-#define POLL_NS 100000     /* while a paused priority has packets: re-check at least every 100 us (early XON) */
+#define POLL_NS 50000      /* while a paused priority has packets: re-check at least every 50 us (early XON). XDP cannot
+                            * kick a dequeue from outside the qdisc, so XON is noticed by this poll; the CPU cost (about
+                            * 20k timer wake-ups/s) is only paid while a PFC priority is paused with packets held. */
 
 extern void bpf_qdisc_skb_drop(struct sk_buff *skb, struct bpf_sk_buff_ptr *to_free) __ksym;
 extern void bpf_qdisc_watchdog_schedule(struct Qdisc *sch, __u64 expire, __u64 delta_ns) __weak __ksym;

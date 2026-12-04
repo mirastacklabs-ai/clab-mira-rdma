@@ -50,6 +50,8 @@ static const char *devarg(char **argv, int argc, int *i)
 	if (*i + 1 >= argc || strcmp(argv[*i], "dev"))
 		fail("expected: dev <ifname>");
 	*i += 1;
+	if (mira_valid_dev(argv[*i]))
+		fail("invalid or unknown device name");
 	return argv[(*i)++];
 }
 
@@ -57,13 +59,18 @@ static const char *devarg(char **argv, int argc, int *i)
 static int pair(const char *s, int *m, int allow_all, const char *m_on_off)
 {
 	const char *c = strchr(s, ':');
+	char *end;
 	long n;
 	if (!c)
 		fail("expected N:VALUE");
-	if (allow_all && !strncmp(s, "all:", 4))
+	if (allow_all && !strncmp(s, "all:", 4)) {
 		n = -1;
-	else
-		n = strtol(s, NULL, 10);
+	} else {
+		errno = 0;
+		n = strtol(s, &end, 10);
+		if (end != c || end == s || errno || n < 0 || n > 63)
+			fail("expected a number (priority 0-7, dscp 0-63) before ':'");
+	}
 	if (m_on_off) {
 		if (!strcmp(c + 1, "on"))
 			*m = 1;
@@ -72,7 +79,12 @@ static int pair(const char *s, int *m, int allow_all, const char *m_on_off)
 		else
 			fail("expected on|off");
 	} else {
-		*m = (int)strtol(c + 1, NULL, 10);
+		long v;
+		errno = 0;
+		v = strtol(c + 1, &end, 10);
+		if (end == c + 1 || *end || errno || v < 0 || v > 63)
+			fail("expected a number after ':'");
+		*m = (int)v;
 	}
 	return (int)n;
 }
@@ -88,14 +100,17 @@ static void pfc_show(const char *dev)
 		bpf_map_lookup_elem(req, &k, &r[k]);
 		bpf_map_lookup_elem(drp, &k, &dr[k]);
 	}
-	__u64 speed = 0;
+	__u64 speed = 0, leftover = 0;
 	{
 		int cf = open_map(dev, "cfg");
 		__u32 ks = MIRA_CFG_SPEED_MBPS;
 		bpf_map_lookup_elem(cf, &ks, &speed);
+		ks = MIRA_CFG_LEFTOVER;
+		bpf_map_lookup_elem(cf, &ks, &leftover);
+		close(cf);
 	}
 	if (json) {
-		printf("{\"pfc\":{\"dev\":\"%s\",\"pfc-cap\":8,\"pacing-mbps\":%llu,\"prio-pfc\":{", dev, (unsigned long long)speed);
+		printf("{\"pfc\":{\"dev\":\"%s\",\"pfc-cap\":8,\"pacing-mbps\":%llu,\"undrained-on-off\":%llu,\"prio-pfc\":{", dev, (unsigned long long)speed, (unsigned long long)leftover);
 		for (int k = 0; k < MIRA_NPRIO; k++)
 			printf("%s\"%d\":\"%s\"", k ? "," : "", k, e[k] ? "on" : "off");
 		printf("},\"requests\":{");
@@ -110,7 +125,7 @@ static void pfc_show(const char *dev)
 		printf("}}}\n");
 		return;
 	}
-	printf("pfc-cap 8 macsec-bypass off delay 0\npacing-rate %lluMbit\nprio-pfc", (unsigned long long)speed);
+	printf("pfc-cap 8 macsec-bypass off delay 0\npacing-rate %lluMbit\nundrained-on-off %llu\nprio-pfc", (unsigned long long)speed, (unsigned long long)leftover);
 	for (int k = 0; k < MIRA_NPRIO; k++)
 		printf(" %d:%s", k, e[k] ? "on" : "off");
 	printf("\nrequests");
@@ -146,12 +161,40 @@ static void sync_qdisc(const char *dev, const __u32 *e, int pause_map)
 		if (system(cmd))
 			fail("cannot install the BPF qdisc (is mira-pfcd running, and the kernel built with CONFIG_NET_SCH_BPF?)");
 	} else if (!any && have) {
-		/* Un-pause every priority and give the qdisc time to dequeue what it held: removing it would free the packets. */
+		/* PFC is already disabled for every priority in pfc_enable (the caller wrote it first), so the qdisc no
+		 * longer skips any priority, whatever XDP does to pause_until. Clear the pauses too, then wait for the
+		 * qdisc to dequeue what it held: removing it earlier would free the packets uncounted. */
+		long left = -1;
 		for (__u32 k = 0; k < MIRA_NPRIO; k++) {
 			__u64 z = 0;
 			bpf_map_update_elem(pause_map, &k, &z, BPF_ANY);
 		}
-		usleep(3000);
+		snprintf(cmd, sizeof(cmd), "tc -s qdisc show dev %s root 2>/dev/null", dev);
+		for (int t = 0; t < 2000; t++) { /* 2 s, 1 ms steps */
+			left = -1;
+			if ((f = popen(cmd, "r"))) {
+				while (fgets(line, sizeof(line), f)) {
+					char *b = strstr(line, "backlog ");
+					long bytes, pk;
+					if (b && sscanf(b, "backlog %ldb %ldp", &bytes, &pk) == 2)
+						left = pk;
+				}
+				pclose(f);
+			}
+			if (left == 0)
+				break;
+			usleep(1000);
+		}
+		if (left != 0) {
+			__u32 kl = MIRA_CFG_LEFTOVER;
+			__u64 n = 0;
+			int cf = open_map(dev, "cfg");
+			bpf_map_lookup_elem(cf, &kl, &n);
+			n += left > 0 ? left : 1; /* unreadable backlog counts as at least one */
+			bpf_map_update_elem(cf, &kl, &n, BPF_ANY);
+			close(cf);
+			fprintf(stderr, "mira-dcb: warning: removing the qdisc on %s with %ld packet(s) still queued (not drained within 2 s)\n", dev, left);
+		}
 		snprintf(cmd, sizeof(cmd), "tc qdisc del dev %s root", dev);
 		if (system(cmd))
 			fail("cannot remove the BPF qdisc");
@@ -227,8 +270,6 @@ static void storm(const char *dev, char **argv, int argc, int i)
 	int prio = -1;
 	long quanta = 0xffff;
 	double dur = 1.0;
-	const char *sp = getenv("MIRA_PORT_SPEED");
-	double speed = sp && *sp ? atof(sp) : 1000.0;
 	for (; i < argc; i++) {
 		if (!strcmp(argv[i], "prio") && i + 1 < argc)
 			prio = atoi(argv[++i]);
@@ -239,7 +280,7 @@ static void storm(const char *dev, char **argv, int argc, int i)
 		else
 			fail("usage: pfc storm dev <if> prio <p> [--quanta N] [--duration S]");
 	}
-	if (prio < 0 || prio >= MIRA_NPRIO || quanta < 0 || quanta > 0xffff || dur < 0 || speed <= 0)
+	if (prio < 0 || prio >= MIRA_NPRIO || quanta < 0 || quanta > 0xffff || dur < 0)
 		fail("invalid storm arguments");
 
 	int s = socket(AF_PACKET, SOCK_RAW, 0);
@@ -262,9 +303,12 @@ static void storm(const char *dev, char **argv, int argc, int i)
 
 	struct sockaddr_ll sa = { .sll_family = AF_PACKET, .sll_ifindex = ifindex, .sll_halen = 6 };
 	memcpy(sa.sll_addr, f, 6);
-	/* Refresh at half the pause time so the pause never lapses (at least every 200 us). */
-	long pause_ns = (long)(quanta * 512000.0 / speed);
-	long every = pause_ns / 2 > 200000 ? pause_ns / 2 : 200000;
+	/* Refresh at a fixed interval, independent of the port speeds (the switch times the pause at ITS speed, which
+	 * this host does not know). The shortest pause is at the fastest port speed, 1000 Mb/s: quanta x 512 ns. Refresh every 1 ms, or every
+	 * quarter of that pause for tiny quanta (never below 50 us); the default 0xffff pauses 33.5 ms at 1 Gb/s. */
+	long every = 1000000;
+	if (quanta * 512 / 4 < every)
+		every = quanta * 128 < 50000 ? 50000 : quanta * 128;
 	struct timespec t0, t;
 	long sent = 0;
 	clock_gettime(CLOCK_MONOTONIC, &t0);
