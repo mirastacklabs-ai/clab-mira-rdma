@@ -1,0 +1,26 @@
+# g1 parking lot, aarch64 (colima-mira, 1000 Mb/s sim), single accepted run
+# date: 2026-12-05 14:54 IST; git: 9d7914a (D37 egress lossless pool, D38 perftest 26.04.17, no ctrl_q)
+# images:
+#   ghcr.io/mirastacklabs-ai/mira-switch:dev 
+#   ghcr.io/mirastacklabs-ai/mira-host:dev 
+# kernel: 
+# note: ratio 1.73 here vs 2.6-2.8 on 2026-12-04 (before D37/D38); criteria 1.4 / Jain < 0.95
+
+=== g1 parking lot: aarch64 via 'docker --context colima-mira', port speed 1000 Mb/s, 45s runs, lab g1-aarch64-25674 ===
+PASS  lab ready (swd up on sw1..sw3, h1..h3 reach h4) (after 5s)
+PASS  all three flows are sending (each ingress moved > 50 KB in 1 s) (started one at a time)
+window 8s ingress bytes: h1=109970674 h2=123468498 h3=213102606
+measured: h1(3 hops)=13.11 h2(2 hops)=14.72 h3(1 hop)=25.40 MB/s (ingress counters, common window)
+shares: winner=h3 h1=24.6% h2=27.7% h3=47.7% (fair 33.3%), Jain index 0.914 (1.0 = fair), h3 / max(h1,h2) = 1.73
+switch: sw3 Ethernet4 queue 3 drops=0 pfc_tx_xoff(sw3)=19786 headroom_overflow(all)=0
+queue 0 drops (control traffic): sw1=0 sw2=0 sw3=0
+headroom sw1 (pg 3 peak/overflow per port): Ethernet0=93084B/ovf0 Ethernet4=0B/ovf0
+headroom sw2 (pg 3 peak/overflow per port): Ethernet0=116888B/ovf0 Ethernet4=0B/ovf0 Ethernet8=117970B/ovf0
+headroom sw3 (pg 3 peak/overflow per port): Ethernet0=117970B/ovf0 Ethernet4=0B/ovf0 Ethernet8=256498B/ovf0
+PASS  all three flows made progress (each above 5% of the sum) (shares 24.6/27.7/47.7%)
+PASS  lossless: no drops in queue 3 at the bottleneck and no headroom overflow (drops=0 overflow=0)
+PASS  PFC was active (sw3 sent XOFF) (pfc_tx_xoff=19786)
+PASS  unfair: the flow entering closest to the bottleneck gets >= 1.4 x the larger of the other two (ratio=1.73)
+PASS  unfair: Jain index below 0.95 (jfi=0.914)
+
+g1-parking-lot (aarch64): PASS
