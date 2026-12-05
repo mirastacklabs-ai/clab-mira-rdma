@@ -11,7 +11,7 @@ Last updated 2026-12-04 08:10. Start here when resuming. **P2 is complete**: mer
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **Paused** (2026-12-05 12:50): D37, parallel gate, amd64 10 vCPU, M4/g4 start-logic + `-u 18` fixes done; draft PR #6. arm64 gate: all PASS except M4. Resume: CM-reject root cause (see P3 resume notes "Resume here"), arm64 proof, full gate, merge, tag | `p3-lossless` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (2026-12-05 13:15, resumed): D37, parallel gate, amd64 10 vCPU, M4/g4 start-logic + `-u 18` fixes done; draft PR #6. arm64 gate: all PASS except M4. Resume: CM-reject root cause (see P3 resume notes "Resume here"), arm64 proof, full gate, merge, tag | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
