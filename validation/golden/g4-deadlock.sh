@@ -7,8 +7,9 @@
 #   C. Routing without the sw4-sw1 link, watchdog off: no deadlock, all four flows complete.
 # The lab runs its ring ports (Ethernet4/8) at a quarter of the port speed (D35), so two flows overload every ring link
 # on both arches; "capacity" below is that ring rate.
-# Needs a lab VM (kernel >= 7.1). Env: MIRA_ARCH (aarch64|x86_64), DOCKER, MIRA_PORT_SPEED, SETTLE (seconds before the
-#      deadlock samples, default 12), MIRA_HOST_IMAGE, MIRA_SWITCH_IMAGE (default :dev), CLAB_IMAGE.
+# Needs a lab VM (kernel >= 7.1). Env: MIRA_ARCH (aarch64|x86_64), DOCKER, MIRA_PORT_SPEED, SETTLE (most seconds to wait
+#      for the deadlock before its samples, default 20; the wait ends as soon as sw1's ring queue stops), MIRA_HOST_IMAGE,
+#      MIRA_SWITCH_IMAGE (default :dev), CLAB_IMAGE.
 # Prints the measured values and PASS/FAIL against relative criteria. Exit 0 = PASS. Tears the lab down on exit.
 set -uo pipefail
 
@@ -24,7 +25,7 @@ case "$ARCH" in
 esac
 DOCKER="${DOCKER:-$DEF_DOCKER}"
 SPEED="${MIRA_PORT_SPEED:-$DEF_SPEED}"
-SETTLE="${SETTLE:-12}"
+SETTLE="${SETTLE:-20}"
 WIN=5 # seconds between the two samples of a window
 CLAB_IMAGE="${CLAB_IMAGE:-ghcr.io/srl-labs/clab:0.83.0}"
 export MIRA_HOST_IMAGE="${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}"
@@ -111,41 +112,80 @@ sport() { cport "$(peerh "$1")"; }                  # port h's server listens on
 start_servers() { # <seconds>
   for h in h1 h2 h3 h4; do
     nd "$h" sh -c "pkill -x ib_write_bw; true"
-    dk exec -d "$(n "$h")" sh -c "ib_write_bw -R -F -D $1 -p $(sport $h) -d \$(mira-dev) --bind_source_ip=$(me $h) </dev/null >/tmp/srv.log 2>&1"
+    dk exec -d "$(n "$h")" sh -c "stdbuf -oL ib_write_bw -R -F -D $1 -p $(sport $h) -d \$(mira-dev) --bind_source_ip=$(me $h) </dev/null >/tmp/srv.log 2>&1"
   done
   sleep 2
 }
-# rcqp <host>: number of connected (RTS) RC queue pairs on the host's RDMA device (server and client side)
-# shellcheck disable=SC2016 # the single-quoted script is expanded inside the container (mira-dev runs there)
-rcqp() { nd "$1" sh -c 'rdma res show qp 2>/dev/null | grep -c "^link $(mira-dev)/.* type RC state RTS"; true' 2>/dev/null; }
-# start_clients <seconds> <tag>: one at a time. A client counts as started when a new RC QP is up and the process is
-# still running 3 s later: a CM request delayed behind the saturated ring can be rejected by the server ("RDMA CM
-# REJECTED"), the client exits, and that flow would be missing from the cycle (the ring then flows instead of
-# deadlocking). A client that exits is started again (up to 3 tries).
+# cliok <host> <tag>: the host's client runs and has exchanged addresses with its server ("remote address" printed, output
+# line-buffered). A connected RC QP alone is not enough: a client can connect to a server that is still stuck on an
+# earlier, rejected attempt, and then never sends.
+cliok() { nd "$1" sh -c "pgrep -f 'ib_write_b[w] .* -T 104' >/dev/null && grep -q 'remote address' /root/results/$2_$1.txt" 2>/dev/null; }
+# start_clients <seconds> <tag> [hosts]: one at a time (default h1 h2 h3 h4). A client counts as started when it has
+# exchanged addresses with its server and still runs 2 s later: a CM request delayed behind the saturated ring can be
+# rejected ("RDMA CM REJECTED"), the client exits, and that flow would be missing from the cycle (the ring then flows
+# instead of deadlocking). On failure the peer's server and the client are restarted (up to 3 tries).
 start_clients() {
-  local h q0 k try ok
-  for h in h1 h2 h3 h4; do
-    q0=$(rcqp "$h"); ok=1
+  local h k try ok
+  for h in ${3:-h1 h2 h3 h4}; do
+    ok=1
     for try in 1 2 3; do
-      dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) ib_write_bw -R -F -D $1 -T 104 -p $(cport $h) -d \$(mira-dev) --bind_source_ip=$(me $h) $(peer $h) </dev/null >/root/results/$2_$h.txt 2>&1"
-      for ((k = 0; k < 25; k++)); do
+      dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) stdbuf -oL ib_write_bw -R -F -D $1 -T 104 -p $(cport "$h") -d \$(mira-dev) --bind_source_ip=$(me "$h") $(peer "$h") </dev/null >/root/results/$2_$h.txt 2>&1"
+      for ((k = 0; k < 20; k++)); do
+        sleep 1
         nd "$h" pgrep -f 'ib_write_b[w] .* -T 104' >/dev/null 2>&1 || break
-        if (($(rcqp "$h") > q0)); then
-          sleep 3
-          nd "$h" pgrep -f 'ib_write_b[w] .* -T 104' >/dev/null 2>&1 && ok=0
+        if cliok "$h" "$2"; then
+          sleep 2
+          cliok "$h" "$2" && ok=0
           break
         fi
-        sleep 1
       done
       ((ok == 0)) && break
-      echo "WARN: client on $h did not connect (try $try), restarting its server and the client"
-      nd "$(peerh "$h")" sh -c "pkill -f 'ib_write_b[w] -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+\$'; true"
-      dk exec -d "$(n "$(peerh "$h")")" sh -c "ib_write_bw -R -F -D $1 -p $(sport "$(peerh "$h")") -d \$(mira-dev) --bind_source_ip=$(me "$(peerh "$h")") </dev/null >/tmp/srv.log 2>&1"
-      sleep 2
+      echo "WARN: client on $h did not start (try $try), restarting its server and the client"
       nd "$h" sh -c "pkill -f 'ib_write_b[w] .* -T 104'; true"
+      nd "$(peerh "$h")" sh -c "pkill -f 'ib_write_b[w] -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+\$'; true"
+      dk exec -d "$(n "$(peerh "$h")")" sh -c "stdbuf -oL ib_write_bw -R -F -D $1 -p $(sport "$(peerh "$h")") -d \$(mira-dev) --bind_source_ip=$(me "$(peerh "$h")") </dev/null >/tmp/srv.log 2>&1"
+      sleep 1
     done
-    ((ok == 0)) || echo "WARN: client on $h never connected"
+    ((ok == 0)) || echo "WARN: client on $h never started"
   done
+}
+# txq3 <sw>: tx_bytes of queue 3 on Ethernet4
+txq3() { nd "$1" sh -c "mira-cli show queue counters Ethernet4 --json | jq '[.ports[0].queues[] | select(.queue == 3)][0].tx_bytes'"; }
+# settle_stall <max s>: wait until sw1's ring queue sends under 1% of the ring rate for a second (at least 3 s)
+settle_stall() {
+  local a b i lim=$((RING_SPEED * 125000 / 100))
+  a=$(txq3 sw1)
+  for ((i = 1; i <= $1; i++)); do
+    sleep 1; b=$(txq3 sw1)
+    ((i >= 3 && ${b:-0} - ${a:-0} < lim)) && break
+    a=$b
+  done
+  echo "settled after ${i}s"
+}
+# settle_flow <max s>: wait until sw1's ring queue sends over 10% of the ring rate for a second
+settle_flow() {
+  local a b i lim=$((RING_SPEED * 125000 / 10))
+  a=$(txq3 sw1)
+  for ((i = 1; i <= $1; i++)); do
+    sleep 1; b=$(txq3 sw1)
+    ((${b:-0} - ${a:-0} > lim)) && break
+    a=$b
+  done
+  echo "flowing after ${i}s"
+}
+# drain <max s>: wait until no queue of any switch holds bytes
+drain() {
+  local i sw d x
+  for ((i = 0; i < $1; i++)); do
+    d=0
+    for sw in sw1 sw2 sw3 sw4; do
+      x=$(nd "$sw" sh -c "mira-cli show queue counters --json | jq '[.ports[].queues[].depth_bytes] | add'")
+      d=$((d + ${x:-1}))
+    done
+    ((d == 0)) && return 0
+    sleep 1
+  done
+  echo "WARN: $d bytes still queued after ${1}s"
 }
 stop_flows() { for h in h1 h2 h3 h4; do nd "$h" sh -c "pkill -x ib_write_bw; true"; done; }
 
@@ -171,7 +211,7 @@ for sw in sw1 sw2 sw3 sw4; do nd "$sw" mira-cli clear counters >/dev/null; done
 echo "--- A. clockwise routing, PFC on, no watchdog"
 start_servers 150
 start_clients 150 a
-sleep "$SETTLE"
+settle_stall "$SETTLE"
 for sw in sw1 sw2 sw3 sw4; do eval "A0_$sw=\"\$(snap $sw)\""; done
 sleep "$WIN"
 for sw in sw1 sw2 sw3 sw4; do eval "A1_$sw=\"\$(snap $sw)\""; done
@@ -188,7 +228,8 @@ check "A: deadlock: all four ring egress queues stalled (tx < 2%), paused >= 80%
 # --- B. Watchdog on sw1 -----------------------------------------------------------------------------------------------
 echo "--- B. PFC watchdog (drop) on sw1"
 nd sw1 mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 200 >/dev/null
-sleep 8
+for ((i = 0; i < 10; i++)); do (($(wd sw1 storms) > 0)) && break; sleep 1; done
+sleep 4 # the RC flows recover by retransmission after the first drops
 B0=$(snap sw1)
 sleep $((2 * WIN)) # RC retransmits after the drops make the rate bursty (2-19% per 5 s), so average over 10 s
 B1=$(snap sw1)
@@ -203,16 +244,18 @@ check "B: traffic resumed (tx > 2% of capacity over 10 s; a deadlock sends 0)" \
 # --- C. Fixed routing, watchdog off -----------------------------------------------------------------------------------
 echo "--- C. routing without the sw4-sw1 link, watchdog off"
 stop_flows
-sleep 5
+drain 10
 nd sw1 mira-cli config pfcwd stop >/dev/null
 nd sw2 ip route replace 10.0.1.0/24 via 10.1.12.1
 nd sw3 sh -c "ip route replace 10.0.1.0/24 via 10.1.23.1; ip route replace 10.0.2.0/24 via 10.1.23.1"
 nd sw4 sh -c "for k in 1 2 3; do ip route replace 10.0.\$k.0/24 via 10.1.34.1; done"
 for sw in sw1 sw2 sw3 sw4; do nd "$sw" mira-cli clear counters >/dev/null; done
-RUN=$((SETTLE + WIN + 40)) # the clients start one after the other (and may restart), so the first one must outlast them
+# Only h1's flow crosses sw1 Ethernet4 now, and it starts last, so its run covers the sample: about 10 s from its start
+# (flowing within 8 s, then the window), plus margin. Every flow must also end with a bandwidth result.
+RUN=20
 start_servers "$RUN"
-start_clients "$RUN" c
-sleep "$SETTLE"
+start_clients "$RUN" c "h2 h3 h4 h1"
+settle_flow 8
 C0=$(snap sw1); sleep "$WIN"; C1=$(snap sw1)
 dtx=$(( $(f "$C1" 1) - $(f "$C0" 1) ))
 echo "sw1 Ethernet4 q3: tx ${dtx} B in ${WIN}s = $(pct "$dtx" "$CAP")% of capacity"

@@ -48,12 +48,15 @@ ib_write_bw -R -F -D 100 -p $SPORT -d $(mira-dev) --bind_source_ip=$ME
 ib_write_bw -R -F -D 100 -T 104 -p $CPORT -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
 ```
 
-Start the clients **one at a time**, and wait until each flow's connection is up (`rdma res show qp` on that host
-lists one more `RC ... RTS` queue pair) before starting the next. Once the first flows saturate the ring, the RDMA CM
-handshake of a late client can be delayed behind full buffers, retried, and then rejected by the server
-(`RDMA_CM_EVENT_REJECTED` in the client output, and the client exits). A flow that never starts breaks the cycle and
-the deadlock does not form: check that all four clients are still running. If one exited, restart its server and then
-the client. The ring ports run at a quarter of the host speed, set when the lab starts.
+First ping each host's peer once: the switches learn their next hops, so the first RDMA CM handshake is not dropped
+at a cold neighbour entry and retried for 20 seconds or more. Start the clients **one at a time**, and wait until each
+flow has exchanged addresses with its server (the client prints `remote address`; run it under `stdbuf -oL` so the
+line shows up at once) before starting the next. Once the first flows saturate the ring, the RDMA CM handshake of a
+late client can be delayed behind full buffers, retried, and then rejected by the server (`RDMA_CM_EVENT_REJECTED` in
+the client output, and the client exits). The server then sits on a half-open connection: a restarted client
+connects (its `RC ... RTS` queue pair is up) but never gets an address exchange and never sends. A flow that never
+starts breaks the cycle and the deadlock does not form. If a client exits or has no `remote address` line, restart
+its server (whose output then also lacks `remote address`) and then the client. The ring ports run at a quarter of the host speed, set when the lab starts.
 
 ## Task 1: Build the deadlock
 
@@ -65,7 +68,7 @@ for p in Ethernet0 Ethernet4 Ethernet8; do mira-cli config interface pfc priorit
 # on every host
 mira-dcb pfc set dev eth1 prio-pfc 3:on
 mira-dcb app add dev eth1 dscp-prio 26:3
-# servers, then clients on all four hosts (see above), then on sw1, after about 12 seconds:
+# servers, then clients on all four hosts (see above), then on sw1, a few seconds after the last client started:
 mira-cli show pfc counters Ethernet4
 mira-cli show queue counters Ethernet4
 ```
@@ -154,7 +157,8 @@ mira-cli config pfcwd stop
 mira-cli clear counters
 ```
 
-Stop the old flows, restart all four with `-D 70` (client output to `/root/results/t4_<host>.txt`), and sample queue 3
+Stop the old flows, ping each peer once (the paths are new), restart all four with `-D 20` (client output to
+`/root/results/t4_<host>.txt`, h1 last: only its flow crosses `Ethernet4` on `sw1` now), and sample queue 3
 of `Ethernet4` on `sw1` twice, five seconds apart (`t4_q_a.json`, `t4_q_b.json`). Checks: the route on `sw4`, the
 watchdog is off, traffic keeps flowing on `sw1`, and the flows of h3 and h4 (whose paths changed) finished with a
 bandwidth result. No deadlock, and no watchdog needed.

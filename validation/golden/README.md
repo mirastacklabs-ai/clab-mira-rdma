@@ -11,7 +11,7 @@ MIRA_ARCH=x86_64  validation/golden/g4-deadlock.sh       # docker context colima
 ```
 
 Environment: `MIRA_ARCH`, `DOCKER`, `MIRA_PORT_SPEED`, `MIRA_HOST_IMAGE`, `MIRA_SWITCH_IMAGE` (default `:dev`),
-`CLAB_IMAGE`, and per script `WIN` (g1 measurement window, default 8 s) and `SECS` (g1 upper bound of a client run, default 45) or `SETTLE` (g4 seconds before sampling, default 12).
+`CLAB_IMAGE`, and per script `WIN` (g1 measurement window, default 8 s) and `SECS` (g1 upper bound of a client run, default 45) or `SETTLE` (g4 upper bound of the wait for the deadlock before sampling, default 20 s; the wait ends as soon as `sw1` stops sending).
 
 ## g1: PFC-only parking lot unfairness
 
@@ -51,9 +51,14 @@ every ring link even where a QEMU sender tops out near 11 MB/s; ARP, ICMP and RD
 deadlock has filled the lossless queues, because those charge the separate egress lossless pool (D37). "Capacity" in the criteria is the ring
 port rate. Every flow has its own RDMA CM port. Clients start one at a time. Root cause of the old 65%: in roughly
 one start in five an RDMA CM request is rejected (`RDMA_CM_EVENT_REJECTED`, the client exits), a flow that never
-starts breaks the cycle, and the ring settles into a flowing state (14-28% of capacity). A client that exits before
-its connection is up is started again together with its server (up to 3 tries). With that, phase 1 deadlocked in 20 of 20
-starts on arm64. The check itself has no retry or tolerance.
+starts breaks the cycle, and the ring settles into a flowing state (14-28% of capacity). A client counts as started
+only once it has exchanged addresses with its server (`remote address` in its line-buffered output) and still runs 2 s
+later; otherwise it is started again together with its server (up to 3 tries). A connected queue pair alone is not
+proof: after a rejected handshake the server keeps a half-open connection, and a client restarted without its server
+connects but never sends (the M4 solution did exactly that and failed in the gate: sw1 still sent 24% of capacity).
+With that, phase 1 deadlocked in 20 of 20 starts on arm64. The check itself has no retry or tolerance. Waits are
+polls with caps: the deadlock sample starts when `sw1` has stopped sending, the watchdog sample 4 s after the storm is
+detected, and in phase C h1 (the only flow on `sw1` `Ethernet4` then) starts last with a 20 s run.
 
 ## reference/
 

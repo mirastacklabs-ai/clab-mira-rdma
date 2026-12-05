@@ -12,9 +12,10 @@ for p in Ethernet0 Ethernet4 Ethernet8; do mira-cli config interface pfc priorit
 # every host
 mira-dcb pfc set dev eth1 prio-pfc 3:on
 mira-dcb app add dev eth1 dscp-prio 26:3
-ib_write_bw -R -F -D 100 -p $SPORT -d $(mira-dev) --bind_source_ip=$ME &                          # servers first
-ib_write_bw -R -F -D 100 -T 104 -p $CPORT -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
-# sw1, after ~12 s
+stdbuf -oL ib_write_bw -R -F -D 100 -p $SPORT -d $(mira-dev) --bind_source_ip=$ME > /tmp/srv.log &  # servers first
+ping -c1 $PEER                                                                       # warm the neighbour entries
+stdbuf -oL ib_write_bw -R -F -D 100 -T 104 -p $CPORT -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
+# sw1, once Ethernet4 queue 3 has stopped sending (a few seconds after the last client)
 mira-cli show queue counters Ethernet4 --json > /root/results/t1_q_a.json
 mira-cli show pfc counters Ethernet4 --json > /root/results/t1_pfc_a.json
 sleep 5
@@ -22,9 +23,10 @@ mira-cli show queue counters Ethernet4 --json > /root/results/t1_q_b.json
 mira-cli show pfc counters Ethernet4 --json > /root/results/t1_pfc_b.json
 ```
 
-Start the clients one at a time (h1, h2, h3, h4) and wait for each connection (one more `RC ... RTS` queue pair in
-`rdma res show qp` on that host) before the next: a CM handshake that races the saturated ring can be rejected (the client exits with `RDMA_CM_EVENT_REJECTED`:
-start it again).
+Start the clients one at a time (h1, h2, h3, h4) and wait until each prints `remote address` (it has exchanged
+addresses with its server) before the next. A CM handshake that races the saturated ring can be rejected (the client
+exits with `RDMA_CM_EVENT_REJECTED`) and leaves the server on a half-open connection, so a client restarted alone
+connects but never sends: restart the peer's server (no `remote address` in its output) and then the client.
 
 All four ring egress queues are paused by the next switch and every ingress buffer is full, so the cycle is closed:
 tx bytes stay flat, `pause_duration_us` grows at the rate of the clock, `pfc_rx` keeps counting refreshes, and
@@ -35,7 +37,7 @@ queue 3 keeps its bytes.
 ```sh
 # sw1, with the deadlock in place
 mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 200
-sleep 8
+# wait for the storm (mira-cli show pfcwd stats Ethernet4), then 4 s for the RC flows to retransmit
 mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_a.json
 sleep 10
 mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_b.json
@@ -75,7 +77,8 @@ ip route replace 10.0.1.0/24 via 10.1.23.1; ip route replace 10.0.2.0/24 via 10.
 for n in 1 2 3; do ip route replace 10.0.$n.0/24 via 10.1.34.1; done
 # sw1
 mira-cli config pfcwd stop; mira-cli clear counters
-# restart the four flows with -D 70 (client output to /root/results/t4_<host>.txt), then on sw1 after ~8 s
+# ping each peer once (new paths), restart the four flows with -D 20 (client output to /root/results/t4_<host>.txt),
+# h1 last (its flow is the one on sw1 Ethernet4), then on sw1 once that queue is sending
 mira-cli show queue counters Ethernet4 --json > /root/results/t4_q_a.json
 sleep 5
 mira-cli show queue counters Ethernet4 --json > /root/results/t4_q_b.json
