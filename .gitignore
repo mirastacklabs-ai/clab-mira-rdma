@@ -57,3 +57,6 @@ node_modules/
 
 # Containerlab runtime dirs of validation scripts (incl. generated CA keys)
 validation/**/clab-*/
+
+# smoke-all per-VM logs
+/.smoke/

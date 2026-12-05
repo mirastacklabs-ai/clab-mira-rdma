@@ -195,9 +195,20 @@ swd-it: swd-dist-colima rp-dist-colima ## swd component tests (ETS, strict, ECN,
 	  && docker --context colima-$$p build $(SWITCH_BUILD) \
 	  && env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) DOCKER="docker --context colima-$$p" validation/p2-switch/swd-it.sh
 
-smoke-all: mira-host-bin swd-dist-colima rp-dist-colima ## Per existing lab VM: build mira-host and mira-switch, P0 smoke, then `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1)
+smoke-all: mira-host-bin swd-dist-colima rp-dist-colima ## Per existing lab VM, legs in parallel: build mira-host and mira-switch, P0 smoke, swd-it, `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1; logs in .smoke/)
 	@command -v colima >/dev/null || { echo "smoke-all: colima not found on PATH"; exit 1; }; \
-	rc=0; ran=0; summary=""; \
+	rc=0; ran=0; summary=""; legs=""; mkdir -p .smoke; \
+	leg() { a=$$1; p=$$2; r=.smoke/$$a.res; printf "" > $$r; \
+	  if env -u MIRA_PROFILE MIRA_ARCH=$$a vm/colima/mira-vm.sh up \
+	     && docker --context colima-$$p build $(HOST_BUILD) \
+	     && docker --context colima-$$p build $(SWITCH_BUILD) \
+	     && env -u MIRA_PROFILE DOCKER="docker --context colima-$$p" labs/p0-smoke/smoke.sh; \
+	  then echo "$$a smoke: PASS" >> $$r; \
+	    if env -u MIRA_PROFILE MIRA_ARCH=$$a DOCKER="docker --context colima-$$p" validation/p2-switch/swd-it.sh; \
+	    then echo "$$a swd-it: PASS" >> $$r; else echo "$$a swd-it: FAIL" >> $$r; fi; \
+	    if MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p; \
+	    then echo "$$a labs:  PASS" >> $$r; else echo "$$a labs:  FAIL" >> $$r; fi; \
+	  else echo "$$a smoke: FAIL" >> $$r; echo "$$a labs:  NOT RUN (smoke failed)" >> $$r; fi; }; \
 	for a in $(SMOKE_ARCHES); do \
 	  case $$a in aarch64) p=mira;; x86_64) p=mira-amd64;; *) echo "unknown arch $$a"; exit 2;; esac; \
 	  st=$$(colima list 2>/dev/null | awk -v p="$$p" '$$1==p{print $$2}'); \
@@ -205,19 +216,15 @@ smoke-all: mira-host-bin swd-dist-colima rp-dist-colima ## Per existing lab VM: 
 	    echo "WARN: $$a VM '$$p' not found; skipping (create it with MIRA_ARCH=$$a vm/colima/mira-vm.sh up)"; \
 	    summary="$$summary$$a: SKIPPED (VM '$$p' not found)\n"; continue; fi; \
 	  [ "$$st" = Running ] || echo "INFO: starting $$p ($$st); it stays running afterwards"; \
-	  echo "=== smoke-all: $$a (profile $$p) ==="; ran=$$((ran + 1)); \
-	  if env -u MIRA_PROFILE MIRA_ARCH=$$a vm/colima/mira-vm.sh up \
-	     && docker --context colima-$$p build $(HOST_BUILD) \
-	     && docker --context colima-$$p build $(SWITCH_BUILD) \
-	     && env -u MIRA_PROFILE DOCKER="docker --context colima-$$p" labs/p0-smoke/smoke.sh; \
-	  then summary="$$summary$$a smoke: PASS\n"; \
-	    if env -u MIRA_PROFILE MIRA_ARCH=$$a DOCKER="docker --context colima-$$p" validation/p2-switch/swd-it.sh; \
-	    then summary="$$summary$$a swd-it: PASS\n"; else summary="$$summary$$a swd-it: FAIL\n"; rc=1; fi; \
-	    if MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p; \
-	    then summary="$$summary$$a labs:  PASS\n"; else summary="$$summary$$a labs:  FAIL\n"; rc=1; fi; \
-	  else summary="$$summary$$a smoke: FAIL\n$$a labs:  NOT RUN (smoke failed)\n"; rc=1; fi; \
+	  echo "=== smoke-all: $$a (profile $$p) started; full log .smoke/$$a.log ==="; ran=$$((ran + 1)); legs="$$legs $$a"; \
+	  ( leg $$a $$p 2>&1 | tee .smoke/$$a.log | sed -u "s/^/[$$a] /" ) & \
 	done; \
-	echo; echo "=== smoke-all summary ==="; printf "$$summary"; \
+	wait; \
+	for a in $$legs; do \
+	  [ -s .smoke/$$a.res ] || { summary="$$summary$$a: FAIL (no result; see .smoke/$$a.log)\n"; rc=1; continue; }; \
+	  while IFS= read -r l; do summary="$$summary$$l\n"; case $$l in *FAIL*) rc=1;; esac; done < .smoke/$$a.res; \
+	done; \
+	echo; echo "=== smoke-all summary === (logs: .smoke/<arch>.log)"; printf "$$summary"; \
 	if [ "$$ran" -eq 0 ]; then \
 	  if [ "$${SMOKE_ALLOW_EMPTY:-}" = 1 ]; then echo "WARN: no lab VM ran (SMOKE_ALLOW_EMPTY=1): nothing was tested"; \
 	  else echo "ERROR: no lab VM ran: nothing was tested (set SMOKE_ALLOW_EMPTY=1 to allow)"; rc=1; fi; fi; \
