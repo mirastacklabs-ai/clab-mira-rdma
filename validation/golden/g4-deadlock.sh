@@ -3,7 +3,8 @@
 # Golden scenario 4 (plan section 9): PFC deadlock on a cyclic topology, recovered by the PFC watchdog.
 # Uses the M4 topology (labs/m4-pfc-failure-modes): a 4-switch ring, clockwise static routes, four 2-hop RoCE flows.
 #   A. PFC only: the ring deadlocks (every ring egress queue stalls, pauses persist).
-#   B. Watchdog (action drop) on sw1: a storm is detected, packets are dropped, traffic resumes.
+#   B. Watchdog (action drop) on sw1: a storm is detected, packets are dropped, the queue is alive (liveness test, D39:
+#      storms >= 1, drops > 0, sw1 Ethernet4 q3 tx grew in >= 60% of 1 s samples over 20 s; the % of capacity is information).
 #   C. Routing without the sw4-sw1 link, watchdog off: no deadlock, all four flows complete.
 # The lab runs its ring ports (Ethernet4/8) at a quarter of the port speed (D35), so two flows overload every ring link
 # on both arches; "capacity" below is that ring rate.
@@ -140,7 +141,7 @@ start_clients() {
   for h in ${3:-h1 h2 h3 h4}; do
     ok=1
     for try in 1 2 3; do
-      dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) stdbuf -oL ib_write_bw -R -F -D $1 -T 104 -u 16 -p $(cport "$h") -d \$(mira-dev) --bind_source_ip=$(me "$h") $(peer "$h") </dev/null >/root/results/$2_$h.txt 2>&1"
+      dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) stdbuf -oL ib_write_bw -R -F -D $1 -T 104 -u 16 -p $(cport "$h") -d \$(mira-dev) --bind_source_ip=$(me "$h") $(peer "$h") </dev/null >/root/results/$2_$h.txt 2>&1; echo \"client exit status \$?\" >>/root/results/$2_$h.txt"
       for ((k = 0; k < 20; k++)); do
         sleep 1
         nd "$h" pgrep -f 'ib_write_b[w] .* -T 104' >/dev/null 2>&1 || break
@@ -185,6 +186,16 @@ settle_flow() {
   done
   echo "flowing after ${i}s"
 }
+# series <sw> <n>: tx_bytes of queue 3 on Ethernet4, n+1 samples one second apart (one exec on the switch, so the spacing
+# is exact); prints them on one line
+series() {
+  nd "$1" sh -c "i=0; while [ \$i -le $2 ]; do mira-cli show queue counters Ethernet4 --json | jq -r '[.ports[0].queues[] | select(.queue == 3)][0].tx_bytes'; [ \$i -lt $2 ] && sleep 1; i=\$((i + 1)); done" | tr '\n' ' '
+}
+# live_stats <series>: "<samples with tx growth> <samples> <total bytes> <deltas in kB, comma separated>"
+live_stats() {
+  awk '{ for (i = 2; i <= NF; i++) { d = $i - $(i - 1); n++; if (d > 0) l++; t += d; s = s (i > 2 ? "," : "") sprintf("%.0f", d / 1000) }
+         print l + 0, n + 0, t + 0, s }' <<<"$1"
+}
 # drain <max s>: wait until no queue of any switch holds bytes
 drain() {
   local i sw d x
@@ -207,6 +218,19 @@ rxe_counters() {
   echo "rxe counters ($1):"
   for h in h1 h2 h3 h4; do
     echo "  $h: $(nd $h sh -c 'rdma statistic show link $(mira-dev)/1' | tr -s ' ' | grep -oE '(local_ack_timeout_err|completer_retry_err|duplicate_request|out_of_sequence) [0-9]+' | tr '\n' ' ')"
+  done
+}
+# evid <label>: with G4_EVID=<dir>, keep evidence there: full rxe statistics per host, kernel messages with a status, and every client's output
+evid() {
+  [[ -n "${G4_EVID:-}" ]] || return 0
+  mkdir -p "$G4_EVID"
+  local h
+  for h in h1 h2 h3 h4; do
+    # shellcheck disable=SC2016 # $(mira-dev) is expanded inside the host
+    nd $h sh -c 'rdma statistic show link $(mira-dev)/1' >"$G4_EVID/$1_rdma_$h.txt" 2>&1
+    nd $h sh -c "dmesg | grep -i 'status = '" >"$G4_EVID/$1_dmesg_$h.txt" 2>&1
+    # shellcheck disable=SC2016 # $f is expanded inside the host
+    nd $h sh -c 'for f in /root/results/*_'"$h"'.txt; do echo "== $f"; cat $f; done' >"$G4_EVID/$1_clients_$h.txt" 2>&1
   done
 }
 stop_flows() { for h in h1 h2 h3 h4; do nd "$h" sh -c "pkill -x ib_write_bw; true"; done; }
@@ -235,7 +259,7 @@ start_servers 150
 start_clients 150 a
 settle_stall "$SETTLE"
 for sw in sw1 sw2 sw3 sw4; do eval "A0_$sw=\"\$(snap $sw)\""; done
-sleep "$WIN"
+A_SER=$(series sw1 "$WIN") # sw1's per-second samples during the window (the window is WIN s)
 for sw in sw1 sw2 sw3 sw4; do eval "A1_$sw=\"\$(snap $sw)\""; done
 stalled=0
 for sw in sw1 sw2 sw3 sw4; do
@@ -245,29 +269,35 @@ for sw in sw1 sw2 sw3 sw4; do
   ok=$(awk -v t="$(pct "$dtx" "$CAP")" -v p="$(pct "$dpause" "$((WIN * 1000000))")" -v d="$depth" 'BEGIN{exit !(t < 2 && p >= 80 && d > 0)}'; echo $?)
   stalled=$((stalled + ok))
 done
+echo "sw1 Ethernet4 q3 per-second tx (kB), deadlock: $(live_stats "$A_SER" | awk '{print $4 "  live samples " $1 "/" $2}')"
 check "A: deadlock: all four ring egress queues stalled (tx < 2%), paused >= 80% of the window, bytes held" "$stalled" "ports not stalled: ${stalled}"
 
 rxe_counters "after A, before the watchdog"
+evid afterA
 # --- B. Watchdog on sw1 -----------------------------------------------------------------------------------------------
 echo "--- B. PFC watchdog (drop) on sw1"
 nd sw1 mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 200 >/dev/null
 for ((i = 0; i < 10; i++)); do (($(wd sw1 storms) > 0)) && break; sleep 1; done
 sleep 4 # the RC flows recover by retransmission after the first drops
-B0=$(snap sw1)
-sleep $((2 * WIN)) # the watchdog storm/restore cycle (200 ms each) keeps re-forming the deadlock: the rate is low and bursty, so average over 10 s
-B1=$(snap sw1)
-dtx=$(( $(f "$B1" 1) - $(f "$B0" 1) ))
-CAPB=$((2 * CAP))
+# Liveness (D39): the watchdog breaks the cycle and the cycle re-forms (200 ms storm/restore), so the rate is bursty, not
+# steady. A deadlock sends 0 in every second; a live queue grows in most seconds.
+BSEC=20
+B_SER=$(series sw1 "$BSEC")
+read -r live nsamp dtx bser <<<"$(live_stats "$B_SER")"
+CAPB=$((BSEC * CAP / WIN))
 storms=$(wd sw1 storms); dpk=$(wd sw1 drop_pkts)
-echo "sw1 Ethernet4 q3: tx ${dtx} B in $((2 * WIN))s = $(pct "$dtx" "$CAPB")% of capacity, storms=${storms} restorations=$(wd sw1 restorations) dropped_pkts=${dpk}"
-check "B: watchdog detected a storm and dropped packets" "$(rc "${storms:-0}" -gt 0 -a "${dpk:-0}" -gt 0)" "storms=${storms} drop_pkts=${dpk}"
-check "B: traffic resumed (tx > 2% of capacity over 10 s; a deadlock sends 0)" \
-  "$(awk -v t="$(pct "$dtx" "$CAPB")" 'BEGIN{exit !(t > 2)}'; echo $?)" "$(pct "$dtx" "$CAPB")%"
+echo "sw1 Ethernet4 q3 per-second tx (kB): ${bser}"
+echo "sw1 Ethernet4 q3: live samples ${live}/${nsamp} = $(pct "$live" "$nsamp")%, tx ${dtx} B in ${BSEC}s = $(pct "$dtx" "$CAPB")% of capacity (information), storms=${storms} restorations=$(wd sw1 restorations) dropped_pkts=${dpk}"
+check "B: watchdog detected a storm (>= 1) and dropped packets" \
+  "$(rc "${storms:-0}" -ge 1 -a "${dpk:-0}" -gt 0)" "storms=${storms} drop_pkts=${dpk}"
+check "B: queue alive (tx grew in >= 60% of 1 s samples over ${BSEC} s; a deadlock sends 0 in every sample)" \
+  "$(awk -v l="$live" -v n="$nsamp" 'BEGIN{exit !(n > 0 && l / n >= 0.6)}'; echo $?)" "${live}/${nsamp} samples"
 
 # --- C. Fixed routing, watchdog off -----------------------------------------------------------------------------------
 echo "--- C. routing without the sw4-sw1 link, watchdog off"
 stop_flows
 rxe_counters "after B, before C"
+evid beforeC
 drain 10
 nd sw1 mira-cli config pfcwd stop >/dev/null
 nd sw2 ip route replace 10.0.1.0/24 via 10.1.12.1
@@ -297,7 +327,9 @@ for h in h1 h2 h3 h4; do
   v=$(bw "$OUT/c_$h"); echo "flow $h -> $(peer $h): ${v} MB/s"
   awk -v v="$v" 'BEGIN{exit !(v > 0)}' || done_all=$((done_all + 1))
 done
+for h in h1 h2 h3 h4; do echo "client $h: $(nd $h sh -c "grep -E 'Failed status|client exit' /root/results/c_$h.txt" | tr '\n' ' ')"; done
 rxe_counters "after C"
+evid afterC
 check "C: all four flows completed with a bandwidth result" "$done_all" "flows without result: ${done_all}"
 
 echo

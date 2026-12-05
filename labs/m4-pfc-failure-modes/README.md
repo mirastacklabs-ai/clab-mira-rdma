@@ -64,8 +64,9 @@ short timer fires, the sender replays (go-back-N), and on rxe a replay in the mi
 answer with an invalid-request NAK. The client then ends with `IBV_WC_REM_INV_REQ_ERR` (status 9) and exits, although no
 switch dropped anything (counters: `completer_retry_err`, `duplicate_request`). Real stacks have the same knob (NCCL:
 `NCCL_IB_TIMEOUT`).
-The value is a trade-off: it must exceed the worst pause stall (about 185 ms measured on the amd64 VM), but a longer
-timer also delays recovery after the watchdog drops packets. At `-u 18` (about 1.07 s) the flows resumed slowly (about
+The value is a trade-off: it must exceed the worst ACK stall on the path (about 185 ms measured on the amd64 VM), or the
+client breaks; but too long a timer slows recovery after the watchdog drops packets (a dropped packet is only
+retransmitted when the timer expires). At `-u 18` (about 1.07 s) the flows resumed slowly (about
 4% of the ring rate, against 6-30% at `-u 16`), so the lab uses `-u 16`.
 
 ## Task 1: Build the deadlock
@@ -112,17 +113,22 @@ place:
 mira-cli show pfcwd config
 mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 200
 sleep 8
-mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_a.json
-sleep 10
-mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_b.json
+# one tx_bytes sample of queue 3 per second for 20 s, one value per line
+: > /root/results/t2_series.txt
+for i in $(seq 21); do
+  mira-cli show queue counters Ethernet4 --json | jq '[.ports[0].queues[] | select(.queue == 3)][0].tx_bytes' >> /root/results/t2_series.txt
+  sleep 1
+done
 mira-cli show pfcwd stats Ethernet4
 mira-cli show pfcwd stats Ethernet4 --json > /root/results/t2_wd.json
 ```
 
-Checks: `StormDetected` is above 0 on queue 3 of `Ethernet4`, packets were dropped, and traffic flows again (the
-queue sent more than 2% of the ring port capacity, averaged over the 10 s between the samples; a deadlock sends 0). Dropping is the price: the watchdog trades the
-lossless guarantee for liveness. Note that the deadlock may re-form and be cleared again and again while the
-routing is unchanged.
+Checks: `StormDetected` is above 0 on queue 3 of `Ethernet4`, packets were dropped, and the queue is **alive**: its
+`tx_bytes` grew in at least 60% of the 1 s samples (a deadlock sends 0 in every second). The check counts seconds with
+traffic, not the average rate, because the recovery is bursty by nature: the watchdog breaks the cycle, the flows resume,
+the routing may close the cycle again, the queues stall, and 200 ms later the watchdog fires again (so storms can keep
+rising; one break that stays broken also passes). The watchdog treats the symptom; the cycle comes back as long as the routing is unchanged, and the cure is
+removing the cycle (task 4). Dropping is the price: the watchdog trades the lossless guarantee for liveness.
 
 ## Task 3: A pause storm from a host
 
@@ -184,8 +190,12 @@ bandwidth result. No deadlock, and no watchdog needed.
   Whether and how fast a ring deadlocks depends on this model's buffer sizes and timing, not on an ASIC's: the
   userspace data plane's buffering, the hosts' pacing at the port rate, and the fixed headroom slack added for it
   (decision D33) all shift when the cycle closes and how much is queued when it does. After the watchdog fires, the
-  rate is bursty (RC retransmits of the dropped frames), which is why the check averages over 10 s. Host PFC
+  rate is bursty (the cycle re-forms and RC retransmits the dropped frames), which is why the check tests liveness (traffic in most seconds), not a rate. Host PFC
   is an eBPF agent holding packets in a qdisc, and the pause storm is a debug generator, not a failing NIC.
+- **rxe, not real NICs:** after the watchdog's drops the RC flows retransmit (go-back-N). On rxe a replay that lands in
+  the middle of a message can make the responder NAK "invalid request", and the QP dies (status 9). Real RoCE NICs
+  recover by retransmission. The lab therefore checks the ring's liveness, not individual flows, and a flow may end
+  early in task 2.
 - **Real, and a lesson:** the RC ACK timeout. Pauses longer than the timer cause retransmits, and on rxe a mid-message
   replay can break the queue pair (status 9). The lab sets `-u 16`; a real fabric needs the timeout above its worst
   pause or queueing time, too. The exact failure on a given NIC differs, since hardware often retries instead of failing.

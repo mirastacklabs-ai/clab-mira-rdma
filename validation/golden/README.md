@@ -41,8 +41,11 @@ Expected, in three phases:
 
 1. **PFC only:** a cyclic buffer dependency forms. All four ring egress queues stop sending (under 2% of the port
    capacity in a 5 s window), priority 3 stays paused for at least 80% of the window, and the queue still holds bytes.
-2. **Watchdog (drop) on sw1:** `storms` and `drop_pkts` rise on queue 3 of `Ethernet4`, and traffic resumes (above 2%
-   of capacity averaged over 10 s: the rate is bursty after the drops). Dropping is the price of liveness.
+2. **Watchdog (drop) on sw1:** at least 1 `storm` and `drop_pkts` above 0 on queue 3 of `Ethernet4`, and the queue is
+   alive (D39): `tx_bytes` grew in at least 60% of the 1 s samples over 20 s (phase A's samples are all 0). A liveness
+   test, not a rate: the watchdog breaks the cycle and the static routing may re-form it (the watchdog then fires again: bursty
+   recovery, tens of storms on amd64), or the break stays broken (steady flow, 1-2 storms on arm64). The run prints the per-second series and the % of capacity as information only. Dropping is
+   the price of liveness.
 3. **Fixed routing (no sw4-sw1 link), watchdog off:** no deadlock; traffic flows (above 10%) and all four flows
    finish with a bandwidth result.
 
@@ -58,7 +61,13 @@ proof: after a rejected handshake the server keeps a half-open connection, and a
 connects but never sends (the M4 solution did exactly that and failed in the gate: sw1 still sent 24% of capacity).
 With that, phase 1 deadlocked in 20 of 20 starts on arm64. The clients run with `-u 16` (RC ACK timeout about 268 ms instead of the default 67 ms): a PFC pause or a QEMU stall
 longer than 67 ms made the client replay, rxe NAKed the replay with Invalid Request, and the client exited with
-status 9 (`IBV_WC_REM_INV_REQ_ERR`; counters `completer_retry_err`, `duplicate_request`) without any switch drop. `-u 16`, not `-u 18`: phase 2 needs the sender to recover soon after the watchdog's drops. Resumed tx over 10 s (2026-12-05) was 4-6% at `-u 18` (rare 1-3% dips, once 26-44% when the deadlock did not re-form), 6-25% at `-u 16` on arm64 and 16-32% on amd64; `-u 14` breaks clients on amd64.
+status 9 (`IBV_WC_REM_INV_REQ_ERR`; counters `completer_retry_err`, `duplicate_request`) without any switch drop. After the watchdog's drops the RC flows retransmit (go-back-N); on rxe a replay that lands mid-message can make the
+responder NAK "invalid request" and the QP dies (status 9). That is rxe behaviour (real RoCE NICs recover by retransmission).
+In 8 runs (2026-12-05) 4 had a flow die in phase B and none in phase C. g4 checks the ring's liveness, not individual
+flows; a flow may end early in phase B. `G4_EVID=<dir>` keeps the rxe statistics, kernel messages and client output.
+The timeout is a trade-off: it must exceed the worst ACK stall (about 185 ms on amd64; `-u 14` breaks clients there), but
+too long slows recovery after drops (`-u 18`, about 1.07 s, resumed at about 4% of the ring rate), so `-u 16`. Phase A/C
+print the rxe counters (`completer_retry_err`, `duplicate_request`) as information.
 The check itself has no retry or tolerance. Waits are
 polls with caps: the deadlock sample starts when `sw1` has stopped sending, the watchdog sample 4 s after the storm is
 detected, and in phase C h1 (the only flow on `sw1` `Ethernet4` then) starts last with a 20 s run.

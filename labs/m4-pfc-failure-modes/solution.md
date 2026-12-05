@@ -43,15 +43,22 @@ queue 3 keeps its bytes.
 # sw1, with the deadlock in place
 mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 200
 # wait for the storm (mira-cli show pfcwd stats Ethernet4), then 4 s for the RC flows to retransmit
-mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_a.json
-sleep 10
-mira-cli show queue counters Ethernet4 --json > /root/results/t2_q_b.json
+# 21 samples of queue 3 tx_bytes, one per second, one per line (a sample is "live" when it grew)
+: > /root/results/t2_series.txt
+for i in $(seq 21); do
+  mira-cli show queue counters Ethernet4 --json | jq '[.ports[0].queues[] | select(.queue == 3)][0].tx_bytes' >> /root/results/t2_series.txt
+  sleep 1
+done
 mira-cli show pfcwd stats Ethernet4 --json > /root/results/t2_wd.json
 ```
 
 After 200 ms of continuous pause with frames queued the watchdog flags the queue (`stormed`), drops its frames and the
 frames that arrive, and so empties `sw2`'s ingress buffer: the cycle is open and the other switches resume. The
 watchdog restores the queue 200 ms after the last pause frame. Dropping breaks the lossless promise for those frames.
+The recovery can be bursty: the routing still allows the cycle, so it may re-form, stall, and the watchdog fires again
+(storms keep rising); or one break stays broken and traffic flows steadily. The check needs at least 1 storm and traffic in
+at least 60% of the seconds. Only the routing
+fix (task 4) removes the cycle.
 
 ## Task 3
 
