@@ -1,9 +1,9 @@
 # g1 parking lot, aarch64 (colima-mira, 1000 Mb/s sim), single accepted run
 # date: 2026-12-05 14:54 IST; git: 9d7914a (D37 egress lossless pool, D38 perftest 26.04.17, no ctrl_q)
 # images:
-#   ghcr.io/mirastacklabs-ai/mira-switch:dev 
-#   ghcr.io/mirastacklabs-ai/mira-host:dev 
-# kernel: 
+#   ghcr.io/mirastacklabs-ai/mira-switch:dev sha256:e97cc212ff76446d371469f1c444281e2e0589966cb1235e81a9d26e0bc13cb9
+#   ghcr.io/mirastacklabs-ai/mira-host:dev sha256:1480f47f190d0dc7a7d94ba0f72185d2e9d25175e60faa2f5a30d152b773a61b
+# kernel: 7.3.6-070306-generic
 # note: ratio 1.73 here vs 2.6-2.8 on 2026-12-04 (before D37/D38); criteria 1.4 / Jain < 0.95
 
 === g1 parking lot: aarch64 via 'docker --context colima-mira', port speed 1000 Mb/s, 45s runs, lab g1-aarch64-25674 ===
