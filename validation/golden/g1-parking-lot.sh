@@ -91,14 +91,6 @@ for h in h1 h2 h3 h4; do
   nd "$h" mira-dcb pfc set dev eth1 prio-pfc 3:on && nd "$h" mira-dcb app add dev eth1 dscp-prio 26:3 \
     || echo "WARN: mira-dcb setup failed on $h"
 done
-# Reserve egress buffer for the control queue 0 (RDMA CM MADs and perftest's control QP use DSCP 0). Without it the
-# lossless queue 3 backlog overruns the small egress_lossy_pool and every queue 0 packet is dropped (20-50% per hop),
-# which stalls an RDMA CM handshake for 30 s or more (same fix as the M4 ring).
-for sw in sw1 sw2 sw3; do
-  ports="Ethernet0,Ethernet4"; [[ "$sw" == sw1 ]] || ports="Ethernet0,Ethernet4,Ethernet8"
-  nd "$sw" mira-cli config buffer profile add ctrl_q --pool egress_lossy_pool --size 20000 --dynamic-th 0 >/dev/null \
-    && nd "$sw" mira-cli config buffer queue "$ports|0" --profile ctrl_q >/dev/null || echo "WARN: ctrl_q setup failed on $sw"
-done
 for sw in sw1 sw2 sw3; do nd "$sw" mira-cli clear counters >/dev/null; done
 
 # three servers on h4, one per sender; clients start together

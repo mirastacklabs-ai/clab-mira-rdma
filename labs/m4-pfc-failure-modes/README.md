@@ -53,8 +53,7 @@ lists one more `RC ... RTS` queue pair) before starting the next. Once the first
 handshake of a late client can be delayed behind full buffers, retried, and then rejected by the server
 (`RDMA_CM_EVENT_REJECTED` in the client output, and the client exits). A flow that never starts breaks the cycle and
 the deadlock does not form: check that all four clients are still running. If one exited, restart its server and then
-the client. The ring ports run at a quarter of the host speed and every port keeps a 20 KB reserve for queue 0
-(ARP, ICMP and RDMA CM), both set when the lab starts.
+the client. The ring ports run at a quarter of the host speed, set when the lab starts.
 
 ## Task 1: Build the deadlock
 
@@ -164,7 +163,9 @@ bandwidth result. No deadlock, and no watchdog needed.
 
 - **Real:** the Linux RDMA stack on the hosts (rxe, `rdma_cm`, perftest); the PFC frame format and semantics
   on the wire (class-enable vector, quanta, XOFF/XON, refresh); kernel routing state on the switches.
-- **Modelled:** the switches. Shared buffer, priority-group accounting, thresholds, pause timing, and the watchdog
+- **Modelled:** the switches. Lossless queues charge their backlog to a separate `egress_lossless_pool` (as in SONiC),
+  so a deadlocked ring does not starve control traffic (ARP, ICMP, RDMA CM on queue 0) in the lossy pool.
+  Shared buffer, priority-group accounting, thresholds, pause timing, and the watchdog
   run in a userspace data plane at a scaled rate (1 Gb/s sim stands for 400G real; buffers keep the buffer time).
   Whether and how fast a ring deadlocks depends on this model's buffer sizes and timing, not on an ASIC's: the
   userspace data plane's buffering, the hosts' pacing at the port rate, and the fixed headroom slack added for it

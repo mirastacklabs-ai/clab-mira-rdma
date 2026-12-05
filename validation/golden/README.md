@@ -25,9 +25,9 @@ each for h1 and h2, against a fair share of 1/3. The shares are the bytes each f
 are started one at a time because a client that starts while the others saturate the chain can wait tens of seconds
 in its RDMA CM handshake (comparing the clients' own ib_write_bw averages, which cover different intervals, gave a
 false "farthest flow wins"). Criteria (both arches): all flows start and progress; zero drops and overflow at the bottleneck;
-`sw3` sent XOFF; Jain index below 0.95 (0.89 for a 1/2, 1/4, 1/4 split). The run also asserts that h3 gets at least 1.4 times the larger of h1 and h2. Measured on amd64 (6 runs): h3 46-54%, h2 27-31%, h1 19-23%, ratio 1.47-1.96, Jain 0.84-0.93. The script reserves 20000 B of egress buffer for queue 0 (`ctrl_q` profile, as in the M4 ring): RDMA CM MADs and perftest's
-control QP travel at DSCP 0, and without a reservation the queue 3 backlog exhausts the small egress pool and drops 20-50%
-of queue 0 packets per hop (findings: CM handshakes stalled 30 s or more, sometimes never finished). The run prints the
+`sw3` sent XOFF; Jain index below 0.95 (0.89 for a 1/2, 1/4, 1/4 split). The run also asserts that h3 gets at least 1.4 times the larger of h1 and h2. Measured on amd64 (6 runs): h3 46-54%, h2 27-31%, h1 19-23%, ratio 1.47-1.96, Jain 0.84-0.93. RDMA CM MADs and perftest's control QP travel at DSCP 0 (queue 0); the lossless queue 3 backlog is charged to the separate
+`egress_lossless_pool` (D37), so queue 0 is not starved (before D37 the backlog overran the small lossy pool and dropped
+20-50% of queue 0 packets per hop; CM handshakes stalled 30 s or more). The run prints the
 queue 0 drops (expected 0) and the per-port PG 3 headroom peak (D34 derived headroom is about 334,611 B at 200 Mb/s).
 This is the result DCQCN
 (scenario 2) must repair.
@@ -47,8 +47,8 @@ Expected, in three phases:
    finish with a bandwidth result.
 
 Setup (D35, same on both arches): the lab runs its ring ports at a quarter of the port speed, so two flows overload
-every ring link even where a QEMU sender tops out near 11 MB/s, and every port keeps a 20 KB reserve for queue 0 so
-ARP, ICMP and RDMA CM still pass once the deadlock has filled the egress pool. "Capacity" in the criteria is the ring
+every ring link even where a QEMU sender tops out near 11 MB/s; ARP, ICMP and RDMA CM (queue 0) still pass once the
+deadlock has filled the lossless queues, because those charge the separate egress lossless pool (D37). "Capacity" in the criteria is the ring
 port rate. Every flow has its own RDMA CM port. Clients start one at a time. Root cause of the old 65%: in roughly
 one start in five an RDMA CM request is rejected (`RDMA_CM_EVENT_REJECTED`, the client exits), a flow that never
 starts breaks the cycle, and the ring settles into a flowing state (14-28% of capacity). A client that exits before
