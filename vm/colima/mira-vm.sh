@@ -24,7 +24,7 @@ case "$MIRA_ARCH" in
     KIMG_SHA="94a6a705a8afd88e8f0a97efb7eede89021229d92fdc4de24a60b7babcb2d02e"
     KMOD="linux-modules-7.3.6-070306-generic_7.3.6-070306.202611231154_amd64.deb"
     KMOD_SHA="ad0064c0331c6ed82ab5ad65320ef1309bc9a2cac0fdeee7dc913579986d1d63"
-    D_PROFILE=mira-amd64 D_CPU=6 D_MEM=10 D_DISK=40
+    D_PROFILE=mira-amd64 D_CPU=10 D_MEM=10 D_DISK=40
     VMOPTS=(--vm-type qemu --arch x86_64)
     ;;
   *) echo "mira-vm: MIRA_ARCH must be aarch64 or x86_64, got '$MIRA_ARCH'" >&2; exit 2 ;;

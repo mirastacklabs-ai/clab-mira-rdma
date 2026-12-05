@@ -13,7 +13,7 @@ labs M3 and M4 pass `verify` on arm64 and amd64. Release: tag `v0.3.0-alpha.1`.
 | Host PFC honouring: eBPF pause agent in `rp/` (D28) + `mira-dcb` shim (D29) | Host PFC generation (rxe receivers never pause) |
 | PFC watchdog (detect, drop or forward, restore) on switch ports | Host-side watchdog |
 | Scale profiles (buffer-time preserving), watermarks, show/config commands, metrics | Telemetry stack nodes (P5) |
-| `mira-swd` idle sleep; amd64 VM 6 vCPU / 10 GiB (D30) | — |
+| `mira-swd` idle sleep; amd64 VM 10 vCPU / 10 GiB (D30) | — |
 | Labs M3, M4; golden scenarios 1 and 4 (plan §9) | M5+ |
 
 ## 2. Switch MMU (`swd-qos`, pure and property-tested)
@@ -98,7 +98,7 @@ per lossless PG = `2 × MTU + (cable + response time) × rate + userspace slack`
 - `mira-swd` busy-polls only while there's work or timers due within a short window; otherwise it sleeps in `poll()`
   on the XSK fds with `XDP_USE_NEED_WAKEUP`, with the timeout set to the next timer (shaper, PFC refresh, watchdog).
   Idle CPU per switch is near 0.
-- `vm/colima/mira-vm.sh`: amd64 defaults 6 vCPU / 10 GiB; `up` applies the new size to an existing VM (stop/start,
+- `vm/colima/mira-vm.sh`: amd64 defaults 10 vCPU / 10 GiB; `up` applies the new size to an existing VM (stop/start,
   same disk and kernel).
 
 ## 8. Milestones
