@@ -6,6 +6,10 @@
 
 ARG BIN=build
 ARG DEV_IMAGE=mira-dev-bpf-c:local
+# ubuntu:26.04 (multi-arch index digest), shared by the perftest build stage and the final image
+ARG UBUNTU_IMAGE=ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+ARG PERFTEST_TAG=26.04.17
+ARG PERFTEST_SHA=720b61082454e189b1f21835ec175536a944afc3
 
 # Source build: runs only on a native builder (CI); needs the dev image (make dev-image-bpf-c).
 # hadolint ignore=DL3006
@@ -23,8 +27,26 @@ COPY images/mira-host/rp-dist/${TARGETARCH}/mira-pfcd images/mira-host/rp-dist/$
 # hadolint ignore=DL3006
 FROM bin-${BIN} AS bins
 
-# ubuntu:26.04 (multi-arch index digest)
-FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+# perftest from upstream (GPL-2.0 / BSD dual licence), pinned tag + commit (plan D38). The distro 25.x package races in
+# `-R` (rdma_cm) mode and crashes in its connect-retry path; 26.04.17 retries a rejected client after 100 ms.
+# Build deps stay in this stage; only the installed files reach the final image.
+# hadolint ignore=DL3006
+FROM ${UBUNTU_IMAGE} AS perftest-build
+ARG PERFTEST_TAG
+ARG PERFTEST_SHA
+# DL3008 ignored: versions float within the digest-pinned Ubuntu 26.04 release.
+# hadolint ignore=DL3008
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates git build-essential autoconf automake libtool pkg-config libibverbs-dev librdmacm-dev libibumad-dev libpci-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 --branch "${PERFTEST_TAG}" https://github.com/linux-rdma/perftest /src/perftest \
+    && test "$(git -C /src/perftest rev-parse HEAD)" = "${PERFTEST_SHA}"
+WORKDIR /src/perftest
+RUN ./autogen.sh && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install DESTDIR=/out
+
+# hadolint ignore=DL3006
+FROM ${UBUNTU_IMAGE}
 
 LABEL org.opencontainers.image.source="https://github.com/mirastacklabs-ai/clab-mira-rdma" \
       org.opencontainers.image.licenses="Apache-2.0 AND GPL-2.0-only" \
@@ -34,9 +56,12 @@ LABEL org.opencontainers.image.source="https://github.com/mirastacklabs-ai/clab-
 # hadolint ignore=DL3008
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        rdma-core ibverbs-utils ibverbs-providers rdmacm-utils perftest \
+        rdma-core ibverbs-utils ibverbs-providers rdmacm-utils libibumad3 libpci3 \
         iproute2 iputils-ping ethtool tcpdump iperf3 openmpi-bin ucx-utils libbpf1 \
     && rm -rf /var/lib/apt/lists/*
+
+# perftest 26.04.17 from the build stage (/usr/local/bin precedes /usr/bin on PATH).
+COPY --from=perftest-build /out/usr/local/bin/ /usr/local/bin/
 
 # Host PFC agent (rp/pfc, GPL-2.0).
 COPY --from=bins /out/ /usr/local/sbin/

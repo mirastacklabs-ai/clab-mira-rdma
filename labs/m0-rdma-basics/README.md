@@ -104,7 +104,8 @@ link. They come alive in M1.
 ## What's real vs modelled
 
 - **Real:** the Linux RDMA stack (rdma-core, verbs, rdma-cm, perftest) and the in-kernel rxe driver, which speaks
-  real RoCEv2 (RDMA over UDP/4791). GIDs, queue pairs and counters behave as on a real host.
+  real RoCEv2 (RDMA over UDP/4791). GIDs, queue pairs and counters behave as on a real host. perftest is built from
+  upstream release 26.04.17 (not the distro package): it retries a rejected `-R` connect, which the distro 25.x crashes on.
 - **Modelled:** there is no RDMA NIC. Packets are processed by the CPU through a virtual Ethernet link, so the
   bandwidth and latency numbers (and how they differ between your laptop's CPU architectures) say nothing about real
   hardware. rxe counters are kernel software counters.
