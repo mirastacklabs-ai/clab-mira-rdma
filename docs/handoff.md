@@ -11,7 +11,7 @@ Last updated 2026-12-04 08:10. Start here when resuming. **P2 is complete**: mer
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (2026-12-05 11:15): pacing, QA fixes, D34 headroom, D35 deadlock (20/20 arm64) done; M3 PASS both; g1 PASS both (fair measurement); g4/M4 PASS arm64. Now: D37 egress lossless pool (arm64), amd64 M4/g4 + parallel gate; then gate, PR (draft open), tag | `p3-lossless` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (2026-12-05 12:05): QA fixes, D34 headroom, D37 egress lossless pool, parallel gate, amd64 VM 10 vCPU done; draft PR #6 (CI green). arm64 gate leg: all PASS except M4 (no deadlock). Now: M4/g4 deadlock reliability + timing trims (Opus, arm64), amd64 phase-C client deaths (amd64); then full gate, merge, tag | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
