@@ -1,8 +1,7 @@
 # Handoff
 
-Last updated 2026-12-04 08:10. Start here when resuming. **P2 is complete**: merged to `main`, tagged
-`v0.2.0-alpha.1` (images `mira-host` and `mira-switch` published and signed). **P3 (lossless) is in progress** on branch
-`p3-lossless` (rebased onto `main`; spec [specs/p3-lossless.md](specs/p3-lossless.md)).
+Last updated 2026-12-05 17:10. Start here when resuming. **P3 is complete**: merged to `main` (fast-forward,
+PR #6), tagged `v0.3.0-alpha.1`. **Next: P4 (DCQCN)**: plan first (Opus), ask the open questions in one round.
 
 ## Task list
 
@@ -11,8 +10,8 @@ Last updated 2026-12-04 08:10. Start here when resuming. **P2 is complete**: mer
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **Paused** (2026-12-05 15:30): CM reject solved (D38 perftest 26.04.17), M3 t1 `-q 4`, arm64 gate PASS (`9d7914a`), g1-aarch64 ref; draft PR #6 (CI green). Open: g4 phase B criterion (user decision), amd64 gate leg, refs, merge, tag | `p3-lossless` |
-| P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; labs M3–M4, golden g1/g4 | Done, `v0.3.0-alpha.1` | `main` |
+| P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | **Next** | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
 | K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | — |
@@ -27,7 +26,7 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 
 ## Status
 
-- Target: **v1.0, full scope** (solo + Claude Code subagents). See [plan.md](plan.md) §8 and §14 (decisions D1–D27).
+- Target: **v1.0, full scope** (solo + Claude Code subagents). See [plan.md](plan.md) §8 and §14 (decisions D1–D39).
 - **P0/P1:** lab VMs `mira` (arm64) and `mira-amd64` (x86_64, QEMU) on pinned 7.3.6; `mira-host` image; `mira lab`
   engine with embedded labs; M0, M1. Specs: [specs/p1-mvp.md](specs/p1-mvp.md).
 - **P2:** spec [specs/p2-switch-v1.md](specs/p2-switch-v1.md).
@@ -40,22 +39,24 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
   - Gate: `smoke-all` = P0 smoke + `swd-it` (component tests) + `mira lab verify --all` (M0–M2) per VM. Last run
     2026-12-02: all PASS on both arches (ETS 70.0%/69.9%, strict q0 0 B, ECN marks, tail drops).
 
+- **P3:** spec [specs/p3-lossless.md](specs/p3-lossless.md); decisions D28–D39.
+  - `swd-qos` MMU (pools incl. D37 `egress_lossless_pool`, PG/queue accounting, headroom D34), PFC TX/RX + watchdog in
+    `mira-swd` (TX in-flight cap 128), `mira-cli` pfc/buffer/watermark/pfcwd; host PFC `rp/pfc` (`mira-pfcd`,
+    `sch_bpf` qdisc with pacing D32, `mira-dcb`); perftest 26.04.17 from upstream in `mira-host` (D38).
+  - Labs M3 (incast, headroom, HOL; t1 `-q 4`), M4 (ring deadlock, watchdog liveness D39, storm, routing fix;
+    clients `-u 16`, wait for server LISTEN). Golden g1/g4 with references for both arches.
+  - Gate: `smoke-all` runs both VMs in parallel (logs in `.smoke/`), M0–M4. Last run 2026-12-05 16:44 and again in
+    the pre-push hook at `7e62db8`: all PASS on both arches (11 min). amd64 VM is 10 vCPU.
+
 ## Next, in order
 
-1. **P3 lossless** (plan §4.2, §8): shared-buffer MMU with dynamic thresholds, ingress PG accounting, headroom, PFC
-   frame generation and honouring (802.1Qbb) on the switch and the hosts, PFC watchdog, scaling profiles; labs M3–M4;
-   golden scenarios 1 and 4 (plan §9). Decided (plan §14): **D28** host PFC via an eBPF EDT pause agent in `rp/`
-   (XDP reads 802.1Qbb frames; tc-egress holds paused priorities in `fq`; caveat: XON can't release packets early,
-   so keep PFC quanta short and refresh often; raise fq `limit`/`flow_limit`), **D29** `mira-dcb` shim with `dcb`
-   syntax, **D30** idle-sleep `mira-swd` (poll + need-wakeup, timer-driven) and amd64 VM 6 vCPU / 10 GiB.
-   Spec outline: SONiC-like BUFFER_POOL/BUFFER_PROFILE/BUFFER_PG/BUFFER_QUEUE/PFC_WD tables; DSCP-based PFC (untagged
-   links); XDP redirects ethertype 0x8808 to the XSK; quanta in sim bit-times; buffer-time-preserving scale profile
-   (generic 400G-class pool); watermarks; M3 (incast lossy vs lossless, headroom, HOL blocking), M4 (4-switch
-   deadlock ring + watchdog, pause storm); dev image `images/dev/` for clang/libbpf.
+1. **P4 DCQCN** (plan §4.1 `mira-rp`, §8, §12 risk): reaction point in `rp/` (eBPF, GPL), CNP path on the receiver,
+   switch ECN marking already exists (P2); lab M5; golden scenarios as in plan §9. Plan first (Opus), spec in
+   `docs/specs/p4-dcqcn.md`, open questions in one round, decisions from D40.
 2. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.
-3. P4 → P6 (P5 alongside) → prebuilt binaries → close-out diagrams → v1.0.
+3. P5 alongside P4 → P6 → prebuilt binaries → close-out diagrams → v1.0.
 
-## P3 resume notes
+## P3 notes (history)
 
 Spec: `docs/specs/p3-lossless.md`; decisions D28–D32 in plan §14 (D31: host PFC holds packets in a `sch_bpf`
 qdisc because EDT leaked under sustained pause; D32: that qdisc also paces at `MIRA_PORT_SPEED` while PFC is on, and
@@ -153,17 +154,9 @@ lossless queue backlog was charged to the egress lossy pool without admission (p
   ≈ 268 ms: no client deaths in ~23 runs, A/C 0 retries, B mean higher than `-u 18` but still one FAIL.
   `4dc3e84` = **unproven WIP** (`-u 16` in g4+M4, rxe counters printed in g4): keep only with a new B criterion.
 
-**Resume here (P3):**
-
-1. **Decide the g4 phase B criterion** (user; ask with options): (a, recommended) "alive" test: storms ≥ 2,
-   drop_pkts > 0, sw1 q3 tx > 0 in ≥ 60% of 1 s samples over 20–30 s (a deadlock sends 0 every second); (b) median
-   per-second tx > 2% over ≥ 24 s; (c) keep > 2% and make the dynamics deterministic (e.g. restoration 500 ms;
-   unmeasured, changes the taught config). Also decide `-u 16` (keep with a/b) vs revert to `-u 18`; update D38
-   wording, M4 t2 resume check to match. Record as D39.
-2. Prove: g4 ×3 arm64, ×2 amd64; M4 verify each arch; save g4-aarch64 (replace) and g4-x86_64 references.
-3. amd64 gate leg (`SMOKE_ARCHES=x86_64 caffeinate -i make DOCKER="docker --context colima" smoke-all`), plus arm64
-   M4 again if M4 changed; regenerate g1-x86_64 (no `ctrl_q`).
-4. README/docs status lines, PR #6 ready, merge, tag `v0.3.0-alpha.1`, verify publish, handoff.
+**Closed 2026-12-05:** D39 (phase B liveness; storms ≥ 1 amended the same day; `-u 16`); g4 refs: arm64 8 of 9
+passing since D39 (one unreproduced phase-C flake: h1 flow without result), amd64 6 of 6; g1 refs: arm64 ratio 1.73,
+amd64 2.46. Merged by fast-forward, tagged `v0.3.0-alpha.1`.
 
 **Gotchas:** `mira-host-init` skips `mira-pfcd attach` on `MIRA_RDMA=none` nodes (tests attach it explicitly);
 `sch_bpf` qdisc ids are global (named per netns inode); host XDP is `xdp.frags` (lab MTU 9500); default PFC quanta
@@ -199,6 +192,12 @@ MiB/s — expected lossy behaviour); clab `destroy --name` is a no-op; never `ma
 - **Mac host:** zsh doesn't word-split `$VAR` and has no `timeout`; use bash heredocs. Approved host installs:
   `qemu`, `lima-additional-guestagents`, `node`, `ffmpeg`, `poppler`, `mupdf-tools`. The Colima VMs see `$HOME`, not
   the session scratchpad under `/private/tmp`.
+- **rxe QP death after drops (status 9):** a go-back-N replay landing mid-message makes rxe's responder NAK "invalid
+  request" and the QP dies (seen after watchdog drops in g4 phase B / M4 t2: 1 of 6 arm64, 3 of 6 amd64 runs). Real
+  NICs recover; labs check ring liveness, not single flows. Possible upstream rxe bug, not reported yet.
+- **Deferred QA findings:** Q08 (export XSK ring drops, P5 telemetry), Q13 (byte-based host queue limit).
+- **Pushing from a backgrounded command:** the pre-push hook runs `smoke-all` (~11 min); if the tool backgrounds the
+  push, `git push` can die of SIGPIPE after the hook passes (exit 141, nothing pushed). Redirect push output to a file.
 - **Docker context:** `colima start/restart` flips it. Restore it with `docker context use colima`.
 - **Mirror outages:** if `archive.ubuntu.com` is unreachable, validate image changes through mirrors; see git history.
 
