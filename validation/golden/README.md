@@ -56,7 +56,10 @@ only once it has exchanged addresses with its server (`remote address` in its li
 later; otherwise it is started again together with its server (up to 3 tries). A connected queue pair alone is not
 proof: after a rejected handshake the server keeps a half-open connection, and a client restarted without its server
 connects but never sends (the M4 solution did exactly that and failed in the gate: sw1 still sent 24% of capacity).
-With that, phase 1 deadlocked in 20 of 20 starts on arm64. The check itself has no retry or tolerance. Waits are
+With that, phase 1 deadlocked in 20 of 20 starts on arm64. The clients run with `-u 18` (RC ACK timeout about 1.07 s instead of the default 67 ms): a PFC pause or a QEMU stall
+longer than 67 ms made the client replay, rxe NAKed the replay with Invalid Request, and the client exited with
+status 9 (`IBV_WC_REM_INV_REQ_ERR`; counters `completer_retry_err`, `duplicate_request`) without any switch drop.
+The check itself has no retry or tolerance. Waits are
 polls with caps: the deadlock sample starts when `sw1` has stopped sending, the watchdog sample 4 s after the storm is
 detected, and in phase C h1 (the only flow on `sw1` `Ethernet4` then) starts last with a 20 s run.
 
