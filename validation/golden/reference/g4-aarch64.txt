@@ -1,5 +1,5 @@
 # g4-deadlock aarch64 (colima-mira, 1000 Mb/s sim, ring ports 250 Mb/s), last passing run: run 8 of 9 passing since D39
-# date: 2026-12-05 16:31 IST; git: aaeb663 + uncommitted D39 liveness change (committed next)
+# date: 2026-12-05 16:31 IST; git: f6ea515 (the D39 liveness change; run from its working tree before the commit)
 # other runs: 1 failed (phase C: h1 flow without result, not reproduced in 8 later runs); phase B flows died with rxe status 9 in 1 of 6 runs, none in phase C
 # kernel: 7.3.6-070306-generic
 # images:
