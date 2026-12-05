@@ -13,6 +13,9 @@ for p in Ethernet0 Ethernet4 Ethernet8; do mira-cli config interface pfc priorit
 mira-dcb pfc set dev eth1 prio-pfc 3:on
 mira-dcb app add dev eth1 dscp-prio 26:3
 stdbuf -oL ib_write_bw -R -F -D 100 -p $SPORT -d $(mira-dev) --bind_source_ip=$ME > /tmp/srv.log &  # servers first
+# wait (0.2 s polls, 5 s cap) until the server's rdma_cm listener exists; the listing shows every host's cm_ids,
+# so match this server's own address and port
+n=0; until rdma res show cm_id | grep -q "state LISTEN .*src-addr $ME:$SPORT " || [ $n -ge 25 ]; do n=$((n+1)); sleep 0.2; done
 ping -c1 $PEER                                                                       # warm the neighbour entries
 stdbuf -oL ib_write_bw -R -F -D 100 -T 104 -u 18 -p $CPORT -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
 # sw1, once Ethernet4 queue 3 has stopped sending (a few seconds after the last client)
@@ -26,7 +29,9 @@ mira-cli show pfc counters Ethernet4 --json > /root/results/t1_pfc_b.json
 Start the clients one at a time (h1, h2, h3, h4) and wait until each prints `remote address` (it has exchanged
 addresses with its server) before the next. A CM handshake that races the saturated ring can be rejected (the client
 exits with `RDMA_CM_EVENT_REJECTED`) and leaves the server on a half-open connection, so a client restarted alone
-connects but never sends: restart the peer's server (no `remote address` in its output) and then the client.
+connects but never sends: restart the peer's server (no `remote address` in its output), wait for its listener again,
+back off 1 s (2 s on the second retry) and then restart the client. A client whose request reaches a server that does
+not listen yet is rejected too, so never start a client before the listener check above passes.
 
 All four ring egress queues are paused by the next switch and every ingress buffer is full, so the cycle is closed:
 tx bytes stay flat, `pause_duration_us` grows at the rate of the clock, `pfc_rx` keeps counting refreshes, and
