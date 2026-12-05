@@ -1,30 +1,53 @@
-# g4-deadlock aarch64 (colima-mira, 1000 Mb/s sim, ring ports 250 Mb/s), last of 3 passing runs after D35
-# date: 2026-12-04 15:08 IST; git: 9cb6afc + the D35 commit that adds this file
-# phase A proof: 20 of 20 starts deadlocked (scratch loop, same start_clients), 4 CM rejections recovered by restarting server and client
+# g4-deadlock aarch64 (colima-mira, 1000 Mb/s sim, ring ports 250 Mb/s), last passing run: run 8 of 9 passing since D39
+# date: 2026-12-05 16:31 IST; git: aaeb663 + uncommitted D39 liveness change (committed next)
+# other runs: 1 failed (phase C: h1 flow without result, not reproduced in 8 later runs); phase B flows died with rxe status 9 in 1 of 6 runs, none in phase C
+# kernel: 7.3.6-070306-generic
 # images:
-#   ghcr.io/mirastacklabs-ai/mira-switch:dev sha256:c11c2e1ac5d3eba8ea9f0d3cb551a1933bf6efa80025fff5b3203fa18eac3a81
-#   ghcr.io/mirastacklabs-ai/mira-host:dev sha256:0027a7d9eba92d42ec4d9e69aca4d053e2c7bc4204ee8a351cde5d37bd66211d
+#   ghcr.io/mirastacklabs-ai/mira-switch:dev sha256:e97cc212ff76446d371469f1c444281e2e0589966cb1235e81a9d26e0bc13cb9
+#   ghcr.io/mirastacklabs-ai/mira-host:dev sha256:1480f47f190d0dc7a7d94ba0f72185d2e9d25175e60faa2f5a30d152b773a61b
 
-=== g4 deadlock: aarch64 via 'docker --context colima-mira', port speed 1000 Mb/s, lab g4-aarch64-74045 ===
+=== g4 deadlock: aarch64 via 'docker --context colima-mira', port speed 1000 Mb/s, lab g4-aarch64-63216 ===
 PASS  lab ready (swd up on sw1..sw4, every host reaches its peer over the ring) (after 1s)
 --- A. clockwise routing, PFC on, no watchdog
-WARN: client on h4 did not connect (try 1), restarting its server and the client
-sw1 Ethernet4 q3: tx 0 B in 5s = 0.0% of capacity, paused 107.3% of the window, pfc_rx +80, depth 100704 B
-sw2 Ethernet4 q3: tx 0 B in 5s = 0.0% of capacity, paused 107.4% of the window, pfc_rx +80, depth 62788 B
-sw3 Ethernet4 q3: tx 0 B in 5s = 0.0% of capacity, paused 107.4% of the window, pfc_rx +80, depth 155840 B
-sw4 Ethernet4 q3: tx 0 B in 5s = 0.0% of capacity, paused 107.5% of the window, pfc_rx +80, depth 59526 B
+settled after 3s
+sw1 Ethernet4 q3: tx 0 B in 5s = 0.0% of capacity, paused 109.7% of the window, pfc_rx +82, depth 113658 B
+sw2 Ethernet4 q3: tx 0 B in 5s = 0.0% of capacity, paused 109.3% of the window, pfc_rx +82, depth 67100 B
+sw3 Ethernet4 q3: tx 0 B in 5s = 0.0% of capacity, paused 109.0% of the window, pfc_rx +81, depth 59572 B
+sw4 Ethernet4 q3: tx 0 B in 5s = 0.0% of capacity, paused 109.3% of the window, pfc_rx +81, depth 100658 B
+sw1 Ethernet4 q3 per-second tx (kB), deadlock: 0,0,0,0,0  live samples 0/5
 PASS  A: deadlock: all four ring egress queues stalled (tx < 2%), paused >= 80% of the window, bytes held (ports not stalled: 0)
+rxe counters (after A, before the watchdog):
+  h1: duplicate_request 0 completer_retry_err 3 
+  h2: duplicate_request 0 completer_retry_err 2 
+  h3: duplicate_request 0 completer_retry_err 2 
+  h4: duplicate_request 0 completer_retry_err 2 
 --- B. PFC watchdog (drop) on sw1
-sw1 Ethernet4 q3: tx 13606514 B in 10s = 4.4% of capacity, storms=38 restorations=38 dropped_pkts=77715
-PASS  B: watchdog detected a storm and dropped packets (storms=38 drop_pkts=77715)
-PASS  B: traffic resumed (tx > 2% of capacity over 10 s; a deadlock sends 0) (4.4%)
+sw1 Ethernet4 q3 per-second tx (kB): 2841,1916,2712,1572,2875,1460,2130,1978,1838,1606,1741,3626,1734,1711,2013,1793,1031,1108,1989,1693
+sw1 Ethernet4 q3: live samples 20/20 = 100.0%, tx 39367186 B in 20s = 6.3% of capacity (information), storms=45 restorations=45 dropped_pkts=24535
+PASS  B: watchdog detected a storm (>= 1) and dropped packets (storms=45 drop_pkts=24535)
+PASS  B: queue alive (tx grew in >= 60% of 1 s samples over 20 s; a deadlock sends 0 in every sample) (20/20 samples)
 --- C. routing without the sw4-sw1 link, watchdog off
-sw1 Ethernet4 q3: tx 34985978 B in 5s = 22.4% of capacity
-PASS  C: no deadlock: traffic flows (tx > 10% of capacity) with the watchdog off (22.4%)
-flow h1 -> 10.0.3.1: 6.25 MB/s
-flow h2 -> 10.0.4.1: 6.18 MB/s
-flow h3 -> 10.0.1.1: 6.06 MB/s
-flow h4 -> 10.0.2.1: 6.31 MB/s
+rxe counters (after B, before C):
+  h1: duplicate_request 8833 completer_retry_err 55 
+  h2: duplicate_request 649 completer_retry_err 77 
+  h3: duplicate_request 1084 completer_retry_err 69 
+  h4: duplicate_request 9869 completer_retry_err 64 
+flowing after 1s
+sw1 Ethernet4 q3: tx 35758596 B in 5s = 22.9% of capacity
+PASS  C: no deadlock: traffic flows (tx > 10% of capacity) with the watchdog off (22.9%)
+flow h1 -> 10.0.3.1: 9.62 MB/s
+flow h2 -> 10.0.4.1: 9.87 MB/s
+flow h3 -> 10.0.1.1: 6.72 MB/s
+flow h4 -> 10.0.2.1: 6.47 MB/s
+client h1: client exit status 0 
+client h2: client exit status 0 
+client h3: client exit status 0 
+client h4: client exit status 0 
+rxe counters (after C):
+  h1: duplicate_request 8833 completer_retry_err 55 
+  h2: duplicate_request 649 completer_retry_err 77 
+  h3: duplicate_request 1084 completer_retry_err 69 
+  h4: duplicate_request 9869 completer_retry_err 64 
 PASS  C: all four flows completed with a bandwidth result (flows without result: 0)
 
 g4-deadlock (aarch64): PASS
