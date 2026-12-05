@@ -29,17 +29,18 @@ The host side is a small eBPF agent (`mira-pfcd`) that holds priority 3 in its o
 ## Task 1: Lossy baseline
 
 With PFC off, two senders into one receiver overload the port toward h3. Send RoCE from h1 and h2 to h3 at once with
-DSCP 26 (`-T 104`) and see what loss does:
+DSCP 26 (`-T 104`) and see what loss does. `-q 4` uses four queue pairs per host (on both ends): one simulated
+host cannot always fill its link, and four together reliably offer more than the port toward h3 can carry.
 
 ```sh
 # leaf1
 mira-cli clear counters
 # h3: two servers
-ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18515
-ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18516
+ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18515
+ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18516
 # h1 and h2, started together
-ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 | tee /root/results/t1_h1.txt
-ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 | tee /root/results/t1_h2.txt
+ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 | tee /root/results/t1_h1.txt
+ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 | tee /root/results/t1_h2.txt
 # leaf1
 mira-cli show queue counters Ethernet8
 mira-cli show queue counters Ethernet8 --json > /root/results/t1_queues.json

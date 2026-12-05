@@ -32,8 +32,8 @@ checks:
     expect:
       number: {regex: '^(\d+)', op: ">", value: 0}
     hints:
-      - "Send RoCE from h1 and h2 to h3 at the same time with DSCP 26 (ToS 104), and save the queue counters of Ethernet8 on leaf1 to /root/results/t1_queues.json. Clear the counters first. PFC is off by default."
-      - "leaf1: mira-cli clear counters. h3: two servers (-p 18515 and -p 18516). h1 and h2: ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=<own ip> -p <port> 10.0.3.1. Then leaf1: mira-cli show queue counters Ethernet8 --json > /root/results/t1_queues.json"
+      - "Send RoCE from h1 and h2 to h3 at the same time with DSCP 26 (ToS 104), and save the queue counters of Ethernet8 on leaf1 to /root/results/t1_queues.json. Clear the counters first. PFC is off by default. Use 4 queue pairs (-q 4) on both ends: a simulated host cannot fill a port with one."
+      - "leaf1: mira-cli clear counters. h3: two servers (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18515, and -p 18516). h1 and h2: ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev) --bind_source_ip=<own ip> -p <port> 10.0.3.1. Then leaf1: mira-cli show queue counters Ethernet8 --json > /root/results/t1_queues.json"
   - id: t1-gbn
     task: t1
     desc: h3 counted out-of-sequence requests (go-back-N evidence)
@@ -168,9 +168,9 @@ checks:
       - "h1: ib_write_bw -R -F -D 12 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18520 10.0.4.1 | tee /root/results/t4_victim.txt"
 solution:
   - {node: leaf1, cmd: "mira-cli clear counters"}
-  - {node: h3, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/s1.log 2>&1 &); (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/s2.log 2>&1 &); sleep 1"}
-  - {node: h1, cmd: "(for i in 1 2 3; do timeout 60 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t1_h1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t1_h1.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)"}
-  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t1_h2.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t1_h2.txt && break; sleep 2; done; test -s /root/results/t1_h2.txt", timeout: 200s}
+  - {node: h3, cmd: "pkill -x ib_write_bw; true; (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/s1.log 2>&1 &); (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/s2.log 2>&1 &); sleep 1"}
+  - {node: h1, cmd: "(for i in 1 2 3; do timeout 60 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t1_h1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t1_h1.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)"}
+  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t1_h2.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t1_h2.txt && break; sleep 2; done; test -s /root/results/t1_h2.txt", timeout: 200s}
   - {node: h1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/t1_h1.txt 2>/dev/null || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 60 ]", timeout: 90s}
   - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/t1_queues.json"}
   - {node: leaf1, cmd: "for p in Ethernet0 Ethernet4 Ethernet8 Ethernet12; do mira-cli config interface pfc priority $p 3 on; done; mira-cli show buffer information >/dev/null"}

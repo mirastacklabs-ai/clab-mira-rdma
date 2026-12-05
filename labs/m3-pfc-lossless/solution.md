@@ -9,16 +9,16 @@ Quote `'Ethernet0,Ethernet4|3'`.
 # leaf1
 mira-cli clear counters
 # h3
-ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18515 &
-ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18516 &
+ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18515 &
+ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18516 &
 # h1 and h2 together
-ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 | tee /root/results/t1_h1.txt
-ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 | tee /root/results/t1_h2.txt
+ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 | tee /root/results/t1_h1.txt
+ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 | tee /root/results/t1_h2.txt
 # leaf1
 mira-cli show queue counters Ethernet8 --json > /root/results/t1_queues.json
 ```
 
-Two senders at line rate into one port: queue 3 overflows its threshold and tail-drops. rxe has no selective repeat,
+Two senders into one port, four queue pairs each (`-q 4`, so even a slow host offers well over the port rate): queue 3 overflows its threshold and tail-drops. rxe has no selective repeat,
 so each loss makes the receiver discard everything after the gap (`out_of_seq_request` on h3, `rcvd_seq_err` and
 retries on the senders) and the throughput collapses.
 
