@@ -6,14 +6,16 @@ fabric on your laptop, break it, and learn to fix it, with no hardware and no ve
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture.dark.svg"><img alt="Isometric diagram: RDMA hosts connected through a simulated lossless switch, with telemetry, showing incast, ECN and CNP feedback, and PFC pause." src="docs/diagrams/architecture.svg"></picture>
 
-*Target architecture: real RDMA hosts around a simulated lossless switch. The switch, DCQCN agent, GUI and ibsim are planned.*
+*Target architecture: real RDMA hosts around a simulated lossless switch. The DCQCN agent, GUI and ibsim are planned.*
 
 ## Status
 
-P2 (switch v1) is complete as v0.2.0-alpha.1: a userspace AF_XDP switch (`mira-switch`) with DSCP→TC
-classification, strict priority + DWRR (ETS) scheduling and ECN marking, plus labs M0 (RDMA fundamentals), M1 (lossy
-RoCE) and M2 (traffic classes), checked on arm64 and amd64 lab VMs (macOS Apple Silicon via Colima, and Linux). PFC
-and DCQCN come next. See [Getting started](docs/getting-started.md). Target: v1.0.
+P3 (lossless) is complete as v0.3.0-alpha.1: the switch adds a shared-buffer MMU with ingress priority groups and
+headroom, PFC (802.1Qbb) generation and honouring on switches and hosts, and a PFC watchdog, plus labs M3 (PFC and
+lossless incast) and M4 (PFC deadlock and pause storms) and golden scenarios g1 (parking lot) and g4 (deadlock),
+checked on arm64 and amd64 lab VMs (macOS Apple Silicon via Colima, and Linux). Earlier: P2 (v0.2.0-alpha.1) switch
+with DSCP→TC classification, ETS and ECN, labs M0–M2. DCQCN comes next. See [Getting started](docs/getting-started.md).
+Target: v1.0.
 
 ## Quickstart (macOS)
 

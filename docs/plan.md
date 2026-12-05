@@ -44,7 +44,7 @@ An open-source, free, laptop-runnable lab platform where **network engineers lea
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/architecture.dark.svg"><img alt="Isometric diagram: RDMA hosts connected through a simulated lossless switch, with telemetry, showing incast, ECN and CNP feedback, and PFC pause." src="diagrams/architecture.svg"></picture>
 
-*Animated overview. The switch, DCQCN agent, GUI and ibsim are planned; hosts, containerlab and the lab VMs work today.*
+*Animated overview. The DCQCN agent, GUI and ibsim are planned; hosts, containerlab and the lab VMs work today.*
 
 ```text
 ┌──────────────────────────────── Learner ────────────────────────────────┐
