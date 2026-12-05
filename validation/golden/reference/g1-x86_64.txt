@@ -1,26 +1,26 @@
-# g1 parking lot, x86_64 (colima-mira-amd64, 200 Mb/s sim), run 6 of 6 passing runs
-# date: 2026-12-04 14:26 IST; git: 6e38dfb + the g1 ctrl_q commit that follows
+# g1 parking lot, x86_64 (colima-mira-amd64, 200 Mb/s sim, 10 vCPU), single accepted run
+# date: 2026-12-05 16:45 IST; git: 69991f9 (gate PASS at 75fc417; D37 egress lossless pool, D38 perftest 26.04.17, no ctrl_q)
 # images:
-#   ghcr.io/mirastacklabs-ai/mira-switch:dev sha256:6ca1f1fce21b6f2b109cfeb74f7af457ade1ed697937cdc1c09e3b2290a7ef4d
-#   ghcr.io/mirastacklabs-ai/mira-host:dev sha256:16696e34875c1e2f498065ad1062b1aeb141f6c48479754bf3281d9f652af732
+#   ghcr.io/mirastacklabs-ai/mira-switch:dev sha256:d67a3b099716c5140adeb38cc8ffe4f7a770b714a58d70acded23551620ffdef
+#   ghcr.io/mirastacklabs-ai/mira-host:dev sha256:bfe9fe71013e9851b0b65148f3483ec0331fac2439dd685e34a87a1a55d85b17
 # kernel: 7.3.6-070306-generic
-# ratio over 6 passing runs: 1.47-1.96 (h3 45.8-53.7%)
+# note: ratio 2.46 here vs 1.47-1.96 on 2026-12-04 (6 vCPU, ctrl_q workaround); criteria 1.4 / Jain < 0.95
 
-=== g1 parking lot: x86_64 via 'docker --context colima-mira-amd64', port speed 200 Mb/s, 45s runs, lab g1-x8664-54943 ===
+=== g1 parking lot: x86_64 via 'docker --context colima-mira-amd64', port speed 200 Mb/s, 45s runs, lab g1-x8664-73127 ===
 PASS  lab ready (swd up on sw1..sw3, h1..h3 reach h4) (after 5s)
 PASS  all three flows are sending (each ingress moved > 50 KB in 1 s) (started one at a time)
-window 8s ingress bytes: h1=18837724 h2=27843030 h3=49244540
-measured: h1(3 hops)=2.25 h2(2 hops)=3.32 h3(1 hop)=5.87 MB/s (ingress counters, common window)
-shares: winner=h3 h1=19.7% h2=29.0% h3=51.3% (fair 33.3%), Jain index 0.863 (1.0 = fair), h3 / max(h1,h2) = 1.77
-switch: sw3 Ethernet4 queue 3 drops=0 pfc_tx_xoff(sw3)=4670 headroom_overflow(all)=0
+window 8s ingress bytes: h1=24149332 h2=41037846 h3=100879778
+measured: h1(3 hops)=2.88 h2(2 hops)=4.89 h3(1 hop)=12.03 MB/s (ingress counters, common window)
+shares: winner=h3 h1=14.5% h2=24.7% h3=60.8% (fair 33.3%), Jain index 0.739 (1.0 = fair), h3 / max(h1,h2) = 2.46
+switch: sw3 Ethernet4 queue 3 drops=0 pfc_tx_xoff(sw3)=11970 headroom_overflow(all)=0
 queue 0 drops (control traffic): sw1=0 sw2=0 sw3=0
-headroom sw1 (pg 3 peak/overflow per port): Ethernet0=137446B/ovf0 Ethernet4=0B/ovf0
-headroom sw2 (pg 3 peak/overflow per port): Ethernet0=122298B/ovf0 Ethernet4=62B/ovf0 Ethernet8=122314B/ovf0
-headroom sw3 (pg 3 peak/overflow per port): Ethernet0=126594B/ovf0 Ethernet4=0B/ovf0 Ethernet8=150430B/ovf0
-PASS  all three flows made progress (each above 5% of the sum) (shares 19.7/29.0/51.3%)
+headroom sw1 (pg 3 peak/overflow per port): Ethernet0=95232B/ovf0 Ethernet4=0B/ovf0
+headroom sw2 (pg 3 peak/overflow per port): Ethernet0=102822B/ovf0 Ethernet4=0B/ovf0 Ethernet8=85494B/ovf0
+headroom sw3 (pg 3 peak/overflow per port): Ethernet0=126610B/ovf0 Ethernet4=0B/ovf0 Ethernet8=150430B/ovf0
+PASS  all three flows made progress (each above 5% of the sum) (shares 14.5/24.7/60.8%)
 PASS  lossless: no drops in queue 3 at the bottleneck and no headroom overflow (drops=0 overflow=0)
-PASS  PFC was active (sw3 sent XOFF) (pfc_tx_xoff=4670)
-PASS  unfair: the flow entering closest to the bottleneck gets >= 1.4 x the larger of the other two (ratio=1.77)
-PASS  unfair: Jain index below 0.95 (jfi=0.863)
+PASS  PFC was active (sw3 sent XOFF) (pfc_tx_xoff=11970)
+PASS  unfair: the flow entering closest to the bottleneck gets >= 1.4 x the larger of the other two (ratio=2.46)
+PASS  unfair: Jain index below 0.95 (jfi=0.739)
 
 g1-parking-lot (x86_64): PASS
