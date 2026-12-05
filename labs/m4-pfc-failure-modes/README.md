@@ -45,7 +45,7 @@ receives (h1 18513, h2 18514, h3 18511, h4 18512). Every flow has its own port:
 # server (all hosts first)
 ib_write_bw -R -F -D 100 -p $SPORT -d $(mira-dev) --bind_source_ip=$ME
 # client (then all hosts), priority 3
-ib_write_bw -R -F -D 100 -T 104 -u 18 -p $CPORT -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
+ib_write_bw -R -F -D 100 -T 104 -u 16 -p $CPORT -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
 ```
 
 First ping each host's peer once: the switches learn their next hops, so the first RDMA CM handshake is not dropped
@@ -58,12 +58,15 @@ connects (its `RC ... RTS` queue pair is up) but never gets an address exchange 
 starts breaks the cycle and the deadlock does not form. If a client exits or has no `remote address` line, restart
 its server (whose output then also lacks `remote address`) and then the client. The ring ports run at a quarter of the host speed, set when the lab starts.
 
-The clients use `-u 18` (RC local ACK timeout, about 1.07 s instead of perftest's default `-u 14`, about 67 ms). The
+The clients use `-u 16` (RC local ACK timeout, about 268 ms instead of perftest's default `-u 14`, about 67 ms). The
 timeout must exceed the worst pause and queueing delay on the path: with PFC pausing a priority for 100 ms or more, a
 short timer fires, the sender replays (go-back-N), and on rxe a replay in the middle of a message can make the responder
 answer with an invalid-request NAK. The client then ends with `IBV_WC_REM_INV_REQ_ERR` (status 9) and exits, although no
 switch dropped anything (counters: `completer_retry_err`, `duplicate_request`). Real stacks have the same knob (NCCL:
 `NCCL_IB_TIMEOUT`).
+The value is a trade-off: it must exceed the worst pause stall (about 185 ms measured on the amd64 VM), but a longer
+timer also delays recovery after the watchdog drops packets. At `-u 18` (about 1.07 s) the flows resumed slowly (about
+4% of the ring rate, against 6-30% at `-u 16`), so the lab uses `-u 16`.
 
 ## Task 1: Build the deadlock
 
@@ -184,7 +187,7 @@ bandwidth result. No deadlock, and no watchdog needed.
   rate is bursty (RC retransmits of the dropped frames), which is why the check averages over 10 s. Host PFC
   is an eBPF agent holding packets in a qdisc, and the pause storm is a debug generator, not a failing NIC.
 - **Real, and a lesson:** the RC ACK timeout. Pauses longer than the timer cause retransmits, and on rxe a mid-message
-  replay can break the queue pair (status 9). The lab sets `-u 18`; a real fabric needs the timeout above its worst
+  replay can break the queue pair (status 9). The lab sets `-u 16`; a real fabric needs the timeout above its worst
   pause or queueing time, too. The exact failure on a given NIC differs, since hardware often retries instead of failing.
 - **Not modelled:** per-NIC buffers, VLAN/PCP based PFC, link-level pause, ECN/DCQCN (they would reduce the load
   that makes the deadlock likely; see M5).

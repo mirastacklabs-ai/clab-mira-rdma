@@ -56,9 +56,9 @@ only once it has exchanged addresses with its server (`remote address` in its li
 later; otherwise it is started again together with its server (up to 3 tries). A connected queue pair alone is not
 proof: after a rejected handshake the server keeps a half-open connection, and a client restarted without its server
 connects but never sends (the M4 solution did exactly that and failed in the gate: sw1 still sent 24% of capacity).
-With that, phase 1 deadlocked in 20 of 20 starts on arm64. The clients run with `-u 18` (RC ACK timeout about 1.07 s instead of the default 67 ms): a PFC pause or a QEMU stall
+With that, phase 1 deadlocked in 20 of 20 starts on arm64. The clients run with `-u 16` (RC ACK timeout about 268 ms instead of the default 67 ms): a PFC pause or a QEMU stall
 longer than 67 ms made the client replay, rxe NAKed the replay with Invalid Request, and the client exited with
-status 9 (`IBV_WC_REM_INV_REQ_ERR`; counters `completer_retry_err`, `duplicate_request`) without any switch drop.
+status 9 (`IBV_WC_REM_INV_REQ_ERR`; counters `completer_retry_err`, `duplicate_request`) without any switch drop. `-u 16`, not `-u 18`: phase 2 needs the sender to recover soon after the watchdog's drops. Resumed tx over 10 s (2026-12-05) was 4-6% at `-u 18` (rare 1-3% dips, once 26-44% when the deadlock did not re-form), 6-25% at `-u 16` on arm64 and 16-32% on amd64; `-u 14` breaks clients on amd64.
 The check itself has no retry or tolerance. Waits are
 polls with caps: the deadlock sample starts when `sw1` has stopped sending, the watchdog sample 4 s after the storm is
 detected, and in phase C h1 (the only flow on `sw1` `Ethernet4` then) starts last with a 20 s run.
@@ -67,5 +67,4 @@ detected, and in phase C h1 (the only flow on `sw1` `Ethernet4` then) starts las
 
 `reference/` holds recorded results of accepted runs, one file per scenario and architecture
 (`g1-aarch64.txt`, `g1-x86_64.txt`, `g4-aarch64.txt`, `g4-x86_64.txt`): the full script output plus the date,
-the git commit and the image tags. Nothing is recorded yet: the first runs happen when the switch and host PFC
-integration land (P3 milestone 3).
+the git commit and the image tags. `g4-aarch64.txt` and `g4-x86_64.txt` are recorded (P3); g1 follows when its P3 re-run lands.

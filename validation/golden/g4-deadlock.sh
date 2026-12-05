@@ -140,7 +140,7 @@ start_clients() {
   for h in ${3:-h1 h2 h3 h4}; do
     ok=1
     for try in 1 2 3; do
-      dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) stdbuf -oL ib_write_bw -R -F -D $1 -T 104 -u 18 -p $(cport "$h") -d \$(mira-dev) --bind_source_ip=$(me "$h") $(peer "$h") </dev/null >/root/results/$2_$h.txt 2>&1"
+      dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) stdbuf -oL ib_write_bw -R -F -D $1 -T 104 -u 16 -p $(cport "$h") -d \$(mira-dev) --bind_source_ip=$(me "$h") $(peer "$h") </dev/null >/root/results/$2_$h.txt 2>&1"
       for ((k = 0; k < 20; k++)); do
         sleep 1
         nd "$h" pgrep -f 'ib_write_b[w] .* -T 104' >/dev/null 2>&1 || break
@@ -199,6 +199,16 @@ drain() {
   done
   echo "WARN: $d bytes still queued after ${1}s"
 }
+# rxe_counters <label>: RC timeout/retry counters of every host (informational: nonzero local_ack_timeout_err in A or C
+# would mean the -u timeout is shorter than a stall on the path)
+# shellcheck disable=SC2016 # $(mira-dev) is expanded inside the host
+rxe_counters() {
+  local h
+  echo "rxe counters ($1):"
+  for h in h1 h2 h3 h4; do
+    echo "  $h: $(nd $h sh -c 'rdma statistic show link $(mira-dev)/1' | tr -s ' ' | grep -oE '(local_ack_timeout_err|completer_retry_err|duplicate_request|out_of_sequence) [0-9]+' | tr '\n' ' ')"
+  done
+}
 stop_flows() { for h in h1 h2 h3 h4; do nd "$h" sh -c "pkill -x ib_write_bw; true"; done; }
 
 echo "=== g4 deadlock: $ARCH via '$DOCKER', port speed ${SPEED} Mb/s, lab $LAB ==="
@@ -237,13 +247,14 @@ for sw in sw1 sw2 sw3 sw4; do
 done
 check "A: deadlock: all four ring egress queues stalled (tx < 2%), paused >= 80% of the window, bytes held" "$stalled" "ports not stalled: ${stalled}"
 
+rxe_counters "after A, before the watchdog"
 # --- B. Watchdog on sw1 -----------------------------------------------------------------------------------------------
 echo "--- B. PFC watchdog (drop) on sw1"
 nd sw1 mira-cli config pfcwd start --action drop --detection-time 200 --restoration-time 200 >/dev/null
 for ((i = 0; i < 10; i++)); do (($(wd sw1 storms) > 0)) && break; sleep 1; done
 sleep 4 # the RC flows recover by retransmission after the first drops
 B0=$(snap sw1)
-sleep $((2 * WIN)) # RC retransmits after the drops make the rate bursty (2-19% per 5 s), so average over 10 s
+sleep $((2 * WIN)) # the watchdog storm/restore cycle (200 ms each) keeps re-forming the deadlock: the rate is low and bursty, so average over 10 s
 B1=$(snap sw1)
 dtx=$(( $(f "$B1" 1) - $(f "$B0" 1) ))
 CAPB=$((2 * CAP))
@@ -256,6 +267,7 @@ check "B: traffic resumed (tx > 2% of capacity over 10 s; a deadlock sends 0)" \
 # --- C. Fixed routing, watchdog off -----------------------------------------------------------------------------------
 echo "--- C. routing without the sw4-sw1 link, watchdog off"
 stop_flows
+rxe_counters "after B, before C"
 drain 10
 nd sw1 mira-cli config pfcwd stop >/dev/null
 nd sw2 ip route replace 10.0.1.0/24 via 10.1.12.1
@@ -285,6 +297,7 @@ for h in h1 h2 h3 h4; do
   v=$(bw "$OUT/c_$h"); echo "flow $h -> $(peer $h): ${v} MB/s"
   awk -v v="$v" 'BEGIN{exit !(v > 0)}' || done_all=$((done_all + 1))
 done
+rxe_counters "after C"
 check "C: all four flows completed with a bandwidth result" "$done_all" "flows without result: ${done_all}"
 
 echo
