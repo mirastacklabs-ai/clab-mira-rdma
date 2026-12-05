@@ -11,7 +11,7 @@ Last updated 2026-12-04 08:10. Start here when resuming. **P2 is complete**: mer
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (2026-12-05 13:15, resumed): D37, parallel gate, amd64 10 vCPU, M4/g4 start-logic + `-u 18` fixes done; draft PR #6. arm64 gate: all PASS except M4. Resume: CM-reject root cause (see P3 resume notes "Resume here"), arm64 proof, full gate, merge, tag | `p3-lossless` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **Paused** (2026-12-05 15:30): CM reject solved (D38 perftest 26.04.17), M3 t1 `-q 4`, arm64 gate PASS (`9d7914a`), g1-aarch64 ref; draft PR #6 (CI green). Open: g4 phase B criterion (user decision), amd64 gate leg, refs, merge, tag | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
@@ -134,17 +134,36 @@ lossless queue backlog was charged to the egress lossy pool without admission (p
   REQ (10.0.2.1→10.0.4.1, UDP sport 55410) resent ~1 s apart, server answers each in < 1 ms; MAD types/REJ reason not
   decoded yet.
 
+**Findings 2026-12-05 (afternoon):**
+
+- CM reject root cause: perftest 25.x `-R` race. The server creates its data-QP listener only after its handshake
+  send completes; the client sends that REQ on receiving the handshake → server CM REJ reason 8 (~1 in 6 late
+  starts on a loaded ring), and 25.x's retry path segfaults. **D38**: perftest built from upstream tag 26.04.17
+  (`720b610`) in `mira-host` (`8e5e8f5`): a rejected data connect retries (100 ms, up to 10×); forced-reject demo
+  12/12 recovered. The first (control) connect is not retried: M4/g4 wait for the server's LISTEN (`e2909ee`).
+- M3 t1 on amd64 had no drops: QEMU hosts send ~86 Mb/s each into 200 Mb/s. Fix `-q 4` per sender (offered ≈ 1.75×,
+  `9d7914a`). One unreproduced `t1-drops 0` under concurrent g4 load (the check also prints 0 if the counters file
+  is missing): watch it in the amd64 gate.
+- **arm64 gate leg PASS** at `9d7914a` (9 min). amd64 leg: last run (13:34, pre-D38/M3 fix) all PASS except M3 t1.
+- g1-aarch64 reference recorded (`0a77a5d`): ratio 1.73, Jain 0.914 (was 2.6–2.8 on 12-04, before D37/D38).
+- **g4 phase B "traffic resumed > 2% over 10 s" is flaky** (1.2% arm64 at `-u 18`; 0.9% amd64 at `-u 16`). Mechanism:
+  the watchdog's drop/restore cycle (detect 200 ms + restore 200 ms) keeps re-forming the deadlock, so resumed
+  traffic is bursty at ~3–8%/s (storms per 24 s: `-u 14` ~59, `-u 16` 14–67, `-u 18` 22–35); a single-storm run
+  flows steadily at 26–44%. Window placement isn't the cause. `-u 14` kills clients (go-back-N replay); `-u 16`
+  ≈ 268 ms: no client deaths in ~23 runs, A/C 0 retries, B mean higher than `-u 18` but still one FAIL.
+  `4dc3e84` = **unproven WIP** (`-u 16` in g4+M4, rxe counters printed in g4): keep only with a new B criterion.
+
 **Resume here (P3):**
 
-1. Root-cause the CM reject: decode REQ/REP/REJ + reject reason on the server `eth1` in a retrying start (check
-   whether REPs are lost/delayed on the saturated ring and the client's REQ retransmit then gets a REJ for a stale
-   attempt; `dmesg`, `rdma res show cm_id` at the reject). Fix at the right layer; scenario fallback options: start
-   the last client before the ring saturates, or gate all clients on readiness before any traffic.
-2. Port g4's LISTEN wait + retry backoff to the M4 `lab.yaml` solution (it has `-u 18`, still `sleep 1` starts).
-3. `make lint`; arm64 proof: start loop 20/20 deadlocks, M4 verify, g4; amd64 M4 verify + g4.
-4. Parallel gate (`caffeinate -i make DOCKER="docker --context colima" smoke-all`, logs in `.smoke/`), golden refs
-   (`g1-aarch64.txt`, `g4-x86_64.txt`, regenerate `g1-x86_64.txt` without `ctrl_q`), docs status lines, PR #6 ready,
-   merge, tag `v0.3.0-alpha.1`.
+1. **Decide the g4 phase B criterion** (user; ask with options): (a, recommended) "alive" test: storms ≥ 2,
+   drop_pkts > 0, sw1 q3 tx > 0 in ≥ 60% of 1 s samples over 20–30 s (a deadlock sends 0 every second); (b) median
+   per-second tx > 2% over ≥ 24 s; (c) keep > 2% and make the dynamics deterministic (e.g. restoration 500 ms;
+   unmeasured, changes the taught config). Also decide `-u 16` (keep with a/b) vs revert to `-u 18`; update D38
+   wording, M4 t2 resume check to match. Record as D39.
+2. Prove: g4 ×3 arm64, ×2 amd64; M4 verify each arch; save g4-aarch64 (replace) and g4-x86_64 references.
+3. amd64 gate leg (`SMOKE_ARCHES=x86_64 caffeinate -i make DOCKER="docker --context colima" smoke-all`), plus arm64
+   M4 again if M4 changed; regenerate g1-x86_64 (no `ctrl_q`).
+4. README/docs status lines, PR #6 ready, merge, tag `v0.3.0-alpha.1`, verify publish, handoff.
 
 **Gotchas:** `mira-host-init` skips `mira-pfcd attach` on `MIRA_RDMA=none` nodes (tests attach it explicitly);
 `sch_bpf` qdisc ids are global (named per netns inode); host XDP is `xdp.frags` (lab MTU 9500); default PFC quanta
