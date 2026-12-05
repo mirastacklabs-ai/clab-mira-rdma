@@ -109,12 +109,23 @@ PEERH_h1=h3 PEERH_h2=h4 PEERH_h3=h1 PEERH_h4=h2
 peerh() { local v=PEERH_$1; echo "${!v}"; }
 cport() { local v=PORT_$1; echo "${!v}"; }         # port of the flow h sends
 sport() { cport "$(peerh "$1")"; }                  # port h's server listens on (its peer's flow)
+# listening <host>: the host's server has an rdma_cm listener (cm_id in state LISTEN on its port). A client whose REQ
+# arrives before that is rejected ("invalid service id", RDMA_CM_EVENT_REJECTED), so no client starts before it.
+listening() { nd "$1" sh -c "rdma res show cm_id | grep -q 'state LISTEN .*src-addr $(me "$1"):$(sport "$1") '" 2>/dev/null; }
+# wait_listen <host...>: poll (0.2 s, at most 5 s per host) until each host's server listens
+wait_listen() {
+  local h k
+  for h in "$@"; do
+    for ((k = 0; k < 25; k++)); do listening "$h" && break; sleep 0.2; done
+    ((k < 25)) || echo "WARN: server on $h not listening after 5 s"
+  done
+}
 start_servers() { # <seconds>
   for h in h1 h2 h3 h4; do
     nd "$h" sh -c "pkill -x ib_write_bw; true"
     dk exec -d "$(n "$h")" sh -c "stdbuf -oL ib_write_bw -R -F -D $1 -p $(sport $h) -d \$(mira-dev) --bind_source_ip=$(me $h) </dev/null >/tmp/srv.log 2>&1"
   done
-  sleep 2
+  wait_listen h1 h2 h3 h4
 }
 # cliok <host> <tag>: the host's client runs and has exchanged addresses with its server ("remote address" printed, output
 # line-buffered). A connected RC QP alone is not enough: a client can connect to a server that is still stuck on an
@@ -129,7 +140,7 @@ start_clients() {
   for h in ${3:-h1 h2 h3 h4}; do
     ok=1
     for try in 1 2 3; do
-      dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) stdbuf -oL ib_write_bw -R -F -D $1 -T 104 -p $(cport "$h") -d \$(mira-dev) --bind_source_ip=$(me "$h") $(peer "$h") </dev/null >/root/results/$2_$h.txt 2>&1"
+      dk exec -d "$(n "$h")" sh -c "timeout $(($1 + 60)) stdbuf -oL ib_write_bw -R -F -D $1 -T 104 -u 18 -p $(cport "$h") -d \$(mira-dev) --bind_source_ip=$(me "$h") $(peer "$h") </dev/null >/root/results/$2_$h.txt 2>&1"
       for ((k = 0; k < 20; k++)); do
         sleep 1
         nd "$h" pgrep -f 'ib_write_b[w] .* -T 104' >/dev/null 2>&1 || break
@@ -144,7 +155,8 @@ start_clients() {
       nd "$h" sh -c "pkill -f 'ib_write_b[w] .* -T 104'; true"
       nd "$(peerh "$h")" sh -c "pkill -f 'ib_write_b[w] -R -F -D [0-9]+ -p [0-9]+ -d [^ ]+ --bind_source_ip=[0-9.]+\$'; true"
       dk exec -d "$(n "$(peerh "$h")")" sh -c "stdbuf -oL ib_write_bw -R -F -D $1 -p $(sport "$(peerh "$h")") -d \$(mira-dev) --bind_source_ip=$(me "$(peerh "$h")") </dev/null >/tmp/srv.log 2>&1"
-      sleep 1
+      wait_listen "$(peerh "$h")"
+      sleep "$try" # short backoff
     done
     ((ok == 0)) || echo "WARN: client on $h never started"
   done

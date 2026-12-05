@@ -45,7 +45,7 @@ receives (h1 18513, h2 18514, h3 18511, h4 18512). Every flow has its own port:
 # server (all hosts first)
 ib_write_bw -R -F -D 100 -p $SPORT -d $(mira-dev) --bind_source_ip=$ME
 # client (then all hosts), priority 3
-ib_write_bw -R -F -D 100 -T 104 -p $CPORT -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
+ib_write_bw -R -F -D 100 -T 104 -u 18 -p $CPORT -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
 ```
 
 First ping each host's peer once: the switches learn their next hops, so the first RDMA CM handshake is not dropped

@@ -14,7 +14,7 @@ mira-dcb pfc set dev eth1 prio-pfc 3:on
 mira-dcb app add dev eth1 dscp-prio 26:3
 stdbuf -oL ib_write_bw -R -F -D 100 -p $SPORT -d $(mira-dev) --bind_source_ip=$ME > /tmp/srv.log &  # servers first
 ping -c1 $PEER                                                                       # warm the neighbour entries
-stdbuf -oL ib_write_bw -R -F -D 100 -T 104 -p $CPORT -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
+stdbuf -oL ib_write_bw -R -F -D 100 -T 104 -u 18 -p $CPORT -d $(mira-dev) --bind_source_ip=$ME $PEER > /root/results/t1_$(hostname).txt &
 # sw1, once Ethernet4 queue 3 has stopped sending (a few seconds after the last client)
 mira-cli show queue counters Ethernet4 --json > /root/results/t1_q_a.json
 mira-cli show pfc counters Ethernet4 --json > /root/results/t1_pfc_a.json
@@ -55,7 +55,7 @@ watchdog restores the queue 200 ms after the last pause frame. Dropping breaks t
 mira-cli clear counters
 # h1: server; h3: client toward h1 (both -D 16)
 ib_write_bw -R -F -D 16 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.1.1                                       # h1
-ib_write_bw -R -F -D 16 -T 104 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1                       # h3
+ib_write_bw -R -F -D 16 -T 104 -u 18 -p 18513 -d $(mira-dev) --bind_source_ip=10.0.3.1 10.0.1.1                       # h3
 # h1, 3 s after the client started
 mira-dcb pfc storm dev eth1 prio 3 --duration 6
 # sw1, 3 s after the storm ended
