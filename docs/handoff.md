@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-05 17:10. Start here when resuming. **P3 is complete**: merged to `main` (fast-forward,
+Last updated 2026-12-05 17:30. Start here when resuming. **P3 is complete**: merged to `main` (fast-forward,
 PR #6), tagged `v0.3.0-alpha.1`. **Next: P4 (DCQCN)**: plan first (Opus), ask the open questions in one round.
 
 ## Task list
@@ -55,6 +55,21 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
    `docs/specs/p4-dcqcn.md`, open questions in one round, decisions from D40.
 2. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.
 3. P5 alongside P4 → P6 → prebuilt binaries → close-out diagrams → v1.0.
+
+## Starting P4 (new chat)
+
+Kickoff prompt: "Resume clab-mira-rdma: read CLAUDE.md and docs/handoff.md, then plan P4 (DCQCN)."
+
+1. **Preflight** (ask all missing items at once): `main` clean and in sync; both lab VMs up (`mira-vm.sh status`,
+   `MIRA_ARCH=x86_64 ...`; they were left running on 2026-12-05 at the user's request); docker context `colima`;
+   toolchain images build (`images/dev/bpf-c` for `rp/`, `images/dev/rust-bpf` for `swd/`).
+2. **Plan (Opus, read-only first):** plan §4.1 (`mira-rp`: tc-ingress eBPF detects CNPs by BTH opcode, per-flow rate
+   state, EDT pacing, DCQCN algorithm in userspace), §8 P4 row (exit: flows converge to fair share; lab M5), §9
+   golden scenarios, §12 risk (verify what rxe does: does it send CNPs on CE-marked RoCE and react to them?), D28
+   (host PFC shares machinery with DCQCN pacing: `rp/pfc` `sch_bpf` qdisc already paces). Reuse: switch WRED/ECN
+   marking (P2, `swd-qos`), host pacing (D32). Write `docs/specs/p4-dcqcn.md`; branch `p4-dcqcn` off `main`.
+3. **Open questions** in one AskUserQuestion round; record answers as D40+ in plan §14.
+4. Then implement with Sonnet subagents, gate with `smoke-all` (add M5 to `verify`), PR, merge, tag `v0.4.0-alpha.1`.
 
 ## P3 notes (history)
 
@@ -205,7 +220,7 @@ MiB/s — expected lossy behaviour); clab `destroy --name` is a no-op; never `ma
 
 ```sh
 git pull && git status -sb                                             # main, clean
-vm/colima/mira-vm.sh up && MIRA_ARCH=x86_64 vm/colima/mira-vm.sh up   # lab VMs are stopped when idle
+vm/colima/mira-vm.sh up && MIRA_ARCH=x86_64 vm/colima/mira-vm.sh up   # no-op if already running
 docker context show                                                    # colima
 make DOCKER="docker --context colima" lint go-test go-build docs-build
 caffeinate -i make smoke-all                                           # P0 smoke + labs, both arches PASS
