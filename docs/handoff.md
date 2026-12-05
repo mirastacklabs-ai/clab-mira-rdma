@@ -11,7 +11,7 @@ Last updated 2026-12-04 08:10. Start here when resuming. **P2 is complete**: mer
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (2026-12-05 12:05): QA fixes, D34 headroom, D37 egress lossless pool, parallel gate, amd64 VM 10 vCPU done; draft PR #6 (CI green). arm64 gate leg: all PASS except M4 (no deadlock). Now: M4/g4 deadlock reliability + timing trims (Opus, arm64), amd64 phase-C client deaths (amd64); then full gate, merge, tag | `p3-lossless` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **Paused** (2026-12-05 12:50): D37, parallel gate, amd64 10 vCPU, M4/g4 start-logic + `-u 18` fixes done; draft PR #6. arm64 gate: all PASS except M4. Resume: CM-reject root cause (see P3 resume notes "Resume here"), arm64 proof, full gate, merge, tag | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
@@ -115,6 +115,36 @@ arches), watchdog restoration 200 ms: 20/20 deadlocks, g4 3/3, M4 3/3 on arm64. 
 parking-lot pattern on both arches (amd64 ratio 1.47–1.96, arm64 2.6–2.8: amd64 margin is thin). **RDMA CM stalls:**
 lossless queue backlog was charged to the egress lossy pool without admission (pool at 8–12× size), starving queue 0
 (CM MADs, control QPs) → D37 egress lossless pool; labs' `ctrl_q` queue-0 reserves are a workaround to remove.
+
+**Findings 2026-12-05 (after D37):**
+
+- D37 egress lossless pool (`bf45ca1`): queue 0 has 0 drops under lossless backlog; `ctrl_q` reserves removed. arm64
+  gate (parallel `smoke-all`, 11 min): smoke, swd-it 14/14, M0–M3 PASS; **M4 FAIL** (ring didn't deadlock).
+- M4 failure = a flow that never started (Opus, `da8244d`): a CM `REJECTED` left a half-open server QP, M4's restart
+  check (QP count) never restarted the server. Fix: client counts as started only after `remote address`, server
+  restarted otherwise, ping warm-up per host (cold first connect took 23–28 s), `stdbuf -oL`, polled waits, t4/phase C
+  `-D 20` (M4 t4 result wait 54–90 s → 2–4 s). Start loop: **19/20** deadlocks on arm64; the miss = h4's client
+  rejected 4× (error 8, invalid service id) while its server was up.
+- amd64 phase C clients dying (exit 1, silent) = **RC ACK timeout**, not the switch: perftest default `-u 14` ≈ 67 ms
+  < PFC/QEMU ACK stalls (50–185 ms) → go-back-N replay → rxe NAKs the next in-order W_LAST (Invalid Request 0x61) →
+  status 9. 0 switch drops; happens at full ring speed too. **`-u 18` on every client** (`ab2dd75`, teaching note
+  `db07803`): amd64 g4 PASS A/B/C. (Possible rxe responder bug on mid-message replay; not read in kernel source.)
+- CM reject is **not** a listen race: g4 now waits for the server's `rdma res show cm_id` LISTEN (global listing:
+  match own `<ip>:<port>`), yet 3/12 starts still retried (only late clients, ring already saturated). Pcap: the same
+  REQ (10.0.2.1→10.0.4.1, UDP sport 55410) resent ~1 s apart, server answers each in < 1 ms; MAD types/REJ reason not
+  decoded yet.
+
+**Resume here (P3):**
+
+1. Root-cause the CM reject: decode REQ/REP/REJ + reject reason on the server `eth1` in a retrying start (check
+   whether REPs are lost/delayed on the saturated ring and the client's REQ retransmit then gets a REJ for a stale
+   attempt; `dmesg`, `rdma res show cm_id` at the reject). Fix at the right layer; scenario fallback options: start
+   the last client before the ring saturates, or gate all clients on readiness before any traffic.
+2. Port g4's LISTEN wait + retry backoff to the M4 `lab.yaml` solution (it has `-u 18`, still `sleep 1` starts).
+3. `make lint`; arm64 proof: start loop 20/20 deadlocks, M4 verify, g4; amd64 M4 verify + g4.
+4. Parallel gate (`caffeinate -i make DOCKER="docker --context colima" smoke-all`, logs in `.smoke/`), golden refs
+   (`g1-aarch64.txt`, `g4-x86_64.txt`, regenerate `g1-x86_64.txt` without `ctrl_q`), docs status lines, PR #6 ready,
+   merge, tag `v0.3.0-alpha.1`.
 
 **Gotchas:** `mira-host-init` skips `mira-pfcd attach` on `MIRA_RDMA=none` nodes (tests attach it explicitly);
 `sch_bpf` qdisc ids are global (named per netns inode); host XDP is `xdp.frags` (lab MTU 9500); default PFC quanta
