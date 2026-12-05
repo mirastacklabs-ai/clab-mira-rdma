@@ -259,10 +259,11 @@ const LOSSLESS: &str = r#"{
   "BUFFER_PROFILE": {
     "lossless": {"pool": "ingress_lossless_pool", "size": "0", "dynamic_th": "1", "xoff": "20000", "xon_offset": "3000"},
     "fixed": {"pool": "ingress_lossless_pool", "size": "1500", "static_th": "9000", "xon": "4000", "xoff": "1"},
-    "q": {"pool": "egress_lossy_pool", "size": "3000", "dynamic_th": "-2"}
+    "q": {"pool": "egress_lossy_pool", "size": "3000", "dynamic_th": "-2"},
+    "ql": {"pool": "egress_lossless_pool", "size": "1000"}
   },
   "BUFFER_PG": {"Ethernet0|3-4": {"profile": "lossless"}, "Ethernet4|0": {"profile": "fixed"}},
-  "BUFFER_QUEUE": {"Ethernet0,Ethernet4|0-2": {"profile": "q"}},
+  "BUFFER_QUEUE": {"Ethernet0,Ethernet4|0-2": {"profile": "q"}, "Ethernet0|3": {"profile": "ql"}},
   "PFC_WD": {"GLOBAL": {"detection_time": "100", "action": "forward"}, "Ethernet4": {"status": "disabled"}}
 }"#;
 
@@ -301,6 +302,44 @@ fn p2_configs_stay_lossy() {
         .find(|p| p.kind == PoolKind::Egress)
         .unwrap();
     assert_eq!(eg.size, 83_886);
+    let ell = e
+        .buffer_pools
+        .iter()
+        .find(|p| p.kind == PoolKind::EgressLossless)
+        .unwrap();
+    assert_eq!(
+        (ell.name.as_str(), ell.size),
+        (DEFAULT_EGRESS_LOSSLESS_POOL, 167_772)
+    );
+}
+
+#[test]
+fn egress_lossless_pool_config() {
+    // SONiC form: type egress + mode, recognised by name; size configurable; mode validated.
+    let e = ConfigDb::from_json_str(
+        r#"{"PORT":{"Ethernet0":{"speed":"1000"}},"BUFFER_POOL":{"egress_lossless_pool":{"type":"egress","mode":"dynamic","size":"5000"}}}"#,
+    )
+    .unwrap()
+    .validate()
+    .unwrap();
+    let p = e
+        .buffer_pools
+        .iter()
+        .find(|p| p.kind == PoolKind::EgressLossless)
+        .unwrap();
+    assert_eq!((p.size, p.derived), (5000, false));
+    assert!(
+        e.buffer_pools
+            .iter()
+            .any(|p| p.kind == PoolKind::Egress && p.name == DEFAULT_EGRESS_POOL)
+    );
+    let bad = ConfigDb::from_json_str(
+        r#"{"PORT":{"Ethernet0":{"speed":"1000"}},"BUFFER_POOL":{"egress_lossless_pool":{"type":"egress","mode":"x"}}}"#,
+    )
+    .unwrap()
+    .validate()
+    .unwrap_err();
+    assert_eq!(bad.field, "mode");
 }
 
 #[test]
@@ -328,7 +367,8 @@ fn lossless_resolves() {
     assert!(!p0.queues[5].buffer.lossless);
     assert_eq!(p0.queues[1].buffer.size, 3000);
     assert_eq!(p0.queues[1].buffer.threshold, BufferThreshold::Dynamic(-2));
-    assert_eq!(p0.queues[3].buffer.profile, None);
+    assert_eq!(p0.queues[3].buffer.profile.as_deref(), Some("ql"));
+    assert_eq!(p0.queues[3].buffer.size, 1000);
     // Ethernet4: identity map, lossless PG 3 gets derived headroom at 200 Mb/s: 2*1500 + 51us*200/8 + (128*2112 + 60000) slack = 334611.
     let p1 = e.port("Ethernet4").unwrap();
     let g = &p1.pgs[3];
@@ -353,7 +393,24 @@ fn lossless_resolves() {
             .iter()
             .any(|p| p.kind == PoolKind::Egress && p.derived)
     );
-    assert_eq!(e.buffer_profiles.len(), 3);
+    assert_eq!(e.buffer_profiles.len(), 4);
+    // The lossless egress pool (D37): derived default is the whole scaled shared buffer, listed after the lossy one.
+    let ell = e
+        .buffer_pools
+        .iter()
+        .find(|p| p.kind == PoolKind::EgressLossless)
+        .unwrap();
+    assert_eq!(ell.name, DEFAULT_EGRESS_LOSSLESS_POOL);
+    assert_eq!((ell.size, ell.derived), (167_772, true));
+    let kinds: Vec<_> = e.buffer_pools.iter().map(|p| p.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            PoolKind::Ingress,
+            PoolKind::Egress,
+            PoolKind::EgressLossless
+        ]
+    );
 }
 
 #[test]
@@ -568,7 +625,12 @@ proptest! {
         prop_assert_eq!(g.xoff, swd_qos::PROFILE_400G.headroom(mtu, speed));
         let (i, x) = swd_qos::PROFILE_400G.pools(speed);
         for p in &e.buffer_pools {
-            prop_assert_eq!(p.size, if p.kind == PoolKind::Ingress { i } else { x });
+            let want = match p.kind {
+                PoolKind::Ingress => i,
+                PoolKind::Egress => x,
+                PoolKind::EgressLossless => i + x,
+            };
+            prop_assert_eq!(p.size, want);
         }
     }
 }

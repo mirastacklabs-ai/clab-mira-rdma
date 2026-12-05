@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Shared-buffer MMU (spec p3-lossless section 2): pure accounting, no I/O, no allocation per packet.
 //!
-//! Two pools: a shared **ingress lossless** pool (per-PG shared bytes) and an **egress lossy** pool
-//! (per-queue shared bytes). Every PG and queue also has a reserved minimum (`size`) outside the pools.
+//! Three pools: a shared **ingress lossless** pool (per-PG shared bytes), an **egress lossy** pool and an
+//! **egress lossless** pool (per-queue shared bytes; a queue charges the pool matching its `lossless` flag).
+//! Every PG and queue also has a reserved minimum (`size`) outside the pools.
+//! The egress lossless pool is accounting only (SONiC `egress_lossless_pool`, D37): lossless frames are gated at
+//! ingress (PG thresholds, PFC, headroom), so egress never refuses them, and their backlog can never take space
+//! from lossy queues (queue 0 control traffic) as it did when both shared one pool.
 //! Lossless PGs additionally own `xoff` bytes of headroom that sit outside the pool.
 //!
 //! Integration (mira-swd): [`Mmu::admit`] on ingress with `(ingress port, PG, egress port, queue, len)`;
@@ -72,7 +76,8 @@ impl Default for PgConfig {
 /// Per (egress port, queue) profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QueueMmuConfig {
-    /// Lossless queues are never dropped at egress (ingress PG accounting protects them).
+    /// Lossless queues are never dropped at egress (ingress PG accounting protects them) and charge the egress
+    /// lossless pool instead of the lossy one.
     pub lossless: bool,
     /// Reserved minimum, not taken from the pool.
     pub size: u64,
@@ -125,6 +130,8 @@ pub struct Ticket {
     ing_headroom: u32,
     eg_reserved: u32,
     eg_shared: u32,
+    /// Egress shared bytes were charged to the egress lossless pool.
+    eg_lossless: bool,
 }
 
 impl Ticket {
@@ -243,6 +250,7 @@ pub struct Mmu {
     ports: usize,
     ingress: Pool,
     egress: Pool,
+    egress_lossless: Pool,
     pgs: Vec<Pg>,
     queues: Vec<Q>,
     accounting_errors: u64,
@@ -262,6 +270,7 @@ impl Mmu {
                 size: egress_pool,
                 ..Pool::default()
             },
+            egress_lossless: Pool::default(),
             pgs: vec![Pg::default(); ports * NUM_PGS],
             queues: vec![Q::default(); ports * NQ],
             accounting_errors: 0,
@@ -273,10 +282,12 @@ impl Mmu {
         self.ports
     }
 
-    /// Resizes the pools; resident bytes are kept (free saturates at 0).
-    pub fn set_pools(&mut self, ingress_pool: u64, egress_pool: u64) {
+    /// Resizes the pools; resident bytes are kept (free saturates at 0). The egress lossless pool size is
+    /// informational (watermark percentages): it never refuses a frame.
+    pub fn set_pools(&mut self, ingress_pool: u64, egress_pool: u64, egress_lossless_pool: u64) {
         self.ingress.size = ingress_pool;
         self.egress.size = egress_pool;
+        self.egress_lossless.size = egress_lossless_pool;
     }
 
     /// Replaces a PG profile; resident bytes and state are kept (apply while traffic is flowing).
@@ -350,10 +361,15 @@ impl Mmu {
         g.s.peak_headroom = g.s.peak_headroom.max(g.s.headroom);
         self.ingress.add(is);
         let e = &mut self.queues[qi];
+        let eg_lossless = e.cfg.lossless;
         e.s.reserved += er;
         e.s.shared += erest;
         e.s.peak = e.s.peak.max(e.s.bytes());
-        self.egress.add(erest);
+        if eg_lossless {
+            self.egress_lossless.add(erest);
+        } else {
+            self.egress.add(erest);
+        }
 
         let transition = self.eval_pg(pgi);
         Ok(Admitted {
@@ -367,6 +383,7 @@ impl Mmu {
                 ing_headroom: ih as u32,
                 eg_reserved: er as u32,
                 eg_shared: erest as u32,
+                eg_lossless,
             },
             charge: if ih > 0 {
                 IngressCharge::Headroom
@@ -421,7 +438,12 @@ impl Mmu {
                 }
             };
         }
-        self.egress.used = match self.egress.used.checked_sub(u64::from(t.eg_shared)) {
+        let pool = if t.eg_lossless {
+            &mut self.egress_lossless
+        } else {
+            &mut self.egress
+        };
+        pool.used = match pool.used.checked_sub(u64::from(t.eg_shared)) {
             Some(v) => v,
             None => {
                 err = true;
@@ -492,6 +514,15 @@ impl Mmu {
         (self.egress.used, self.egress.peak, self.egress.size)
     }
 
+    /// `(used, peak, size)` of the egress lossless pool (accounting only, never refuses a frame).
+    pub fn egress_lossless_pool(&self) -> (u64, u64, u64) {
+        (
+            self.egress_lossless.used,
+            self.egress_lossless.peak,
+            self.egress_lossless.size,
+        )
+    }
+
     /// Resets all peak watermarks to the current values.
     pub fn clear_peaks(&mut self) {
         for g in &mut self.pgs {
@@ -503,6 +534,7 @@ impl Mmu {
         }
         self.ingress.peak = self.ingress.used;
         self.egress.peak = self.egress.used;
+        self.egress_lossless.peak = self.egress_lossless.used;
     }
 }
 
@@ -581,6 +613,49 @@ mod tests {
             m.admit(0, 0, 0, 0, 1000).unwrap_err(),
             MmuDrop::EgressThreshold
         );
+    }
+
+    #[test]
+    fn lossless_backlog_never_reduces_lossy_admission() {
+        // Egress lossy pool of 3000; the lossless queue 3 holds 100x that and still queue 0 gets in (D37).
+        let mut m = Mmu::new(2, 1_000_000, 3000);
+        m.set_pools(1_000_000, 3000, 1_000_000);
+        m.set_pg(0, 3, lossless_pg(0, Threshold::Static(1_000_000), 0));
+        m.set_queue(
+            1,
+            3,
+            QueueMmuConfig {
+                lossless: true,
+                ..Default::default()
+            },
+        );
+        m.set_queue(
+            1,
+            0,
+            QueueMmuConfig {
+                th: Threshold::Dynamic(0),
+                ..Default::default()
+            },
+        );
+        let mut held = vec![];
+        for _ in 0..200 {
+            held.push(m.admit(0, 3, 1, 3, 1500).unwrap().ticket);
+        }
+        assert_eq!(m.egress_lossless_pool().0, 300_000);
+        assert_eq!(m.egress_pool().0, 0);
+        assert_eq!(m.queue_stats(1, 3).drops_threshold, 0);
+        let a = m
+            .admit(0, 0, 1, 0, 1500)
+            .expect("queue 0 admitted despite lossless backlog");
+        assert_eq!(m.egress_pool().0, 1500);
+        assert_eq!(m.queue_stats(1, 0).drops_threshold, 0);
+        m.release(a.ticket);
+        for t in held {
+            m.release(t);
+        }
+        assert_eq!(m.egress_lossless_pool().0 + m.egress_pool().0, 0);
+        assert_eq!(m.egress_lossless_pool().1, 300_000);
+        assert_eq!(m.accounting_errors(), 0);
     }
 
     #[test]
@@ -729,21 +804,22 @@ mod tests {
                     m.release(t);
                 }
                 let resident: u64 = held.iter().map(|t| u64::from(t.len())).sum();
-                let mut pgsum = 0; let mut qsum = 0; let mut sh = 0; let mut esh = 0;
+                let mut pgsum = 0; let mut qsum = 0; let mut sh = 0; let mut esh = 0; let mut elsh = 0;
                 for p in 0..3 { for g in 0..NUM_PGS {
                     let s = m.pg_stats(p, g); pgsum += s.bytes(); sh += s.shared;
                     prop_assert!(s.headroom <= xoff);
                 }
-                for q in 0..NQ { let s = m.queue_stats(p, q); qsum += s.bytes(); esh += s.shared; } }
+                for q in 0..NQ { let s = m.queue_stats(p, q); qsum += s.bytes(); if q == 0 { elsh += s.shared } else { esh += s.shared } } }
                 prop_assert_eq!(pgsum, resident);
                 prop_assert_eq!(qsum, resident);
                 prop_assert_eq!(m.ingress_pool().0, sh);
                 prop_assert_eq!(m.egress_pool().0, esh);
+                prop_assert_eq!(m.egress_lossless_pool().0, elsh);
                 prop_assert_eq!(m.accounting_errors(), 0);
             }
             for t in held { m.release(t); }
             prop_assert_eq!(m.accounting_errors(), 0);
-            prop_assert_eq!(m.ingress_pool().0 + m.egress_pool().0, 0);
+            prop_assert_eq!(m.ingress_pool().0 + m.egress_pool().0 + m.egress_lossless_pool().0, 0);
         }
 
         // XOFF/XON alternate, and XON only when usage is under the hysteresis band.

@@ -101,6 +101,7 @@ peer() { local v=PEER_$1; echo "${!v}"; }
 # One RDMA CM port per flow (the client's number: h1 18511 ... h4 18514), so a host's own client never uses the port its
 # server listens on: with one shared port, a connection that arrives while the host's own client is connected can be
 # rejected ("RDMA CM REJECTED", client exits) and the missing flow breaks the cycle.
+# shellcheck disable=SC2034 # read through indirect expansion in cport()
 PORT_h1=18511 PORT_h2=18512 PORT_h3=18513 PORT_h4=18514
 # shellcheck disable=SC2034 # read through indirect expansion in peerh()
 PEERH_h1=h3 PEERH_h2=h4 PEERH_h3=h1 PEERH_h4=h2

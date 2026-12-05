@@ -49,8 +49,8 @@ pub struct Lossless {
     wd: Vec<[PfcWatchdog; 8]>,
     pp: Vec<PortPfc>,
     persist: Vec<Persist>,
-    pool_persist: [u64; 2],
-    pool_names: [String; 2],
+    pool_persist: [u64; 3],
+    pool_names: [String; 3],
     next_poll_ns: u64,
     /// Watchdog events to print (drained by the caller).
     pub events: Vec<String>,
@@ -116,8 +116,8 @@ impl Lossless {
                 .collect(),
             pp: eff.ports.iter().map(port_pfc).collect(),
             persist: vec![Persist::default(); n],
-            pool_persist: [0; 2],
-            pool_names: [String::new(), String::new()],
+            pool_persist: [0; 3],
+            pool_names: [String::new(), String::new(), String::new()],
             next_poll_ns: 0,
             events: Vec::new(),
             names: eff.ports.iter().map(|p| p.name.clone()).collect(),
@@ -138,8 +138,9 @@ impl Lossless {
         };
         let (ing_name, ing) = pool(PoolKind::Ingress);
         let (eg_name, eg) = pool(PoolKind::Egress);
-        self.pool_names = [ing_name, eg_name];
-        self.mmu.set_pools(ing, eg);
+        let (ell_name, ell) = pool(PoolKind::EgressLossless);
+        self.pool_names = [ing_name, eg_name, ell_name];
+        self.mmu.set_pools(ing, eg, ell);
         for (i, p) in eff.ports.iter().enumerate() {
             for g in &p.pgs {
                 self.mmu.set_pg(
@@ -364,6 +365,7 @@ impl Lossless {
         }
         self.pool_persist[0] = self.pool_persist[0].max(self.mmu.ingress_pool().1);
         self.pool_persist[1] = self.pool_persist[1].max(self.mmu.egress_pool().1);
+        self.pool_persist[2] = self.pool_persist[2].max(self.mmu.egress_lossless_pool().1);
     }
 
     /// `clear watermarks`: persistent maxima keep the old peaks, the MMU's restart from the current values.
@@ -433,6 +435,7 @@ impl Lossless {
             .collect();
         let (iu, iw, is) = self.mmu.ingress_pool();
         let (eu, ew, es) = self.mmu.egress_pool();
+        let (lu, lw, ls) = self.mmu.egress_lossless_pool();
         QosSnap {
             enabled: self.enabled,
             ports,
@@ -450,6 +453,13 @@ impl Lossless {
                     used: eu,
                     watermark: ew,
                     peak: self.pool_persist[1],
+                },
+                PoolSnap {
+                    name: self.pool_names[2].clone(),
+                    size: ls,
+                    used: lu,
+                    watermark: lw,
+                    peak: self.pool_persist[2],
                 },
             ],
         }

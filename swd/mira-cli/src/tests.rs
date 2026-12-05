@@ -582,14 +582,24 @@ fn fake_p3() -> FakeClient {
     let mut f = FakeClient::new(ConfigDb::from_json_str(CFG_P3).unwrap());
     f.qos = QosCounters {
         ports: vec![port_qos("Ethernet0", 1), port_qos("Ethernet4", 2)],
-        pools: vec![PoolCounters {
-            name: "ingress_lossless_pool".into(),
-            kind: swd_config::PoolKind::Ingress,
-            size_bytes: 83_886,
-            used_bytes: 100,
-            watermark_bytes: 5000,
-            peak_bytes: 9000,
-        }],
+        pools: vec![
+            PoolCounters {
+                name: "ingress_lossless_pool".into(),
+                kind: swd_config::PoolKind::Ingress,
+                size_bytes: 83_886,
+                used_bytes: 100,
+                watermark_bytes: 5000,
+                peak_bytes: 9000,
+            },
+            PoolCounters {
+                name: "egress_lossless_pool".into(),
+                kind: swd_config::PoolKind::EgressLossless,
+                size_bytes: 167_772,
+                used_bytes: 7000,
+                watermark_bytes: 134_000,
+                peak_bytes: 150_000,
+            },
+        ],
     };
     f
 }
@@ -704,6 +714,10 @@ fn show_buffer_pool_and_information() {
             && t.contains("9000")
     );
     assert!(t.contains("32.0 MiB"), "real-eq of 83886 B x400: {t}");
+    assert!(
+        t.contains("egress_lossless_pool") && t.contains("egress_lossless") && t.contains("134000"),
+        "{t}"
+    );
     let j = json_of(&mut f, "show buffer pool watermark --json");
     let p = &j["pools"][0];
     assert_eq!(
@@ -720,6 +734,7 @@ fn show_buffer_pool_and_information() {
     assert!(
         t.contains("Buffer pools")
             && t.contains("egress_lossy_pool")
+            && t.contains("egress_lossless_pool")
             && t.contains("scale profile")
     );
     assert!(t.contains("lossless") && t.contains("dynamic 1") && t.contains("20000"));
@@ -727,7 +742,9 @@ fn show_buffer_pool_and_information() {
     assert!(t.contains("Prio->PG") && t.contains("65535"));
     let j = json_of(&mut f, "show buffer information --json");
     assert_eq!(j["buffer_configured"], true);
-    assert_eq!(j["pools"].as_array().unwrap().len(), 2);
+    assert_eq!(j["pools"].as_array().unwrap().len(), 3);
+    assert_eq!(j["pools"][2]["name"], "egress_lossless_pool");
+    assert_eq!(j["pools"][2]["kind"], "egress_lossless");
     assert_eq!(j["profiles"][0]["name"], "lossless");
     let e0 = &j["ports"][0];
     assert_eq!(e0["pfc_enable"], serde_json::json!([3]));

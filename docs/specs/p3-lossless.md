@@ -18,7 +18,11 @@ labs M3 and M4 pass `verify` on arm64 and amd64. Release: tag `v0.3.0-alpha.1`.
 
 ## 2. Switch MMU (`swd-qos`, pure and property-tested)
 
-- **Pools:** one shared ingress lossless pool and one egress lossy pool, sized in sim bytes by the scale profile.
+- **Pools:** a shared ingress lossless pool, an egress lossy pool and an egress lossless pool (D37), sized in sim
+  bytes by the scale profile: ingress and egress lossy split the buffer 50/50, the egress lossless pool is the whole
+  scaled buffer (SONiC sizes it likewise). A queue charges the egress pool matching its PFC state. The egress lossless
+  pool is accounting and watermarks only: lossless frames are gated at ingress (PG thresholds, PFC, headroom), so it
+  never drops, and a lossless backlog cannot take space from lossy queues (queue 0: ARP, RDMA CM, control QPs).
   Each PG and queue has a reserved minimum (`size`) that is not taken from the shared pool.
 - **Accounting:** every enqueued frame is charged to its ingress port's PG (priority → PG via
   `PFC_PRIORITY_TO_PRIORITY_GROUP_MAP`, priority = TC from the DSCP map) and to its egress queue, and released on
@@ -70,7 +74,8 @@ labs M3 and M4 pass `verify` on arm64 and amd64. Release: tag `v0.3.0-alpha.1`.
 
 ## 5. Config, CLI, metrics (SONiC-like)
 
-Tables: `BUFFER_POOL`, `BUFFER_PROFILE` (`pool`, `size`, `dynamic_th` | `static_th`, `xoff`, `xon`, `xon_offset`),
+Tables: `BUFFER_POOL` (`type` ingress|egress, `mode`, `size`; defaults `ingress_lossless_pool`, `egress_lossy_pool`,
+`egress_lossless_pool`, the last being the `egress` pool of that name), `BUFFER_PROFILE` (`pool`, `size`, `dynamic_th` | `static_th`, `xoff`, `xon`, `xon_offset`),
 `BUFFER_PG` (`Ethernet0|3-4`), `BUFFER_QUEUE` (`Ethernet0|0-2`), `PORT_QOS_MAP` (`pfc_enable`, `pfc_to_pg_map`),
 `PFC_PRIORITY_TO_PRIORITY_GROUP_MAP`, `PFC_WD` (`detection_time`, `restoration_time`, `action`), and the scale
 profile in `DEVICE_METADATA` (`scale_profile`). Same atomic apply as P2.
@@ -79,7 +84,7 @@ Show: `show pfc counters`, `show priority-group watermark|persistent-watermark`,
 `show buffer pool watermark`, `show buffer information`, `show pfcwd config|stats`; config:
 `config pfcwd start|stop`, `config interface pfc priority <port> <prio> on|off`, `config buffer profile …`.
 All `show` commands take `--json`. Metrics add `mira_pg_*`, `mira_pfc_{tx,rx}_total{port,priority}`,
-`mira_pause_duration_seconds_total`, `mira_pfcwd_*`, `mira_buffer_pool_*`.
+`mira_pause_duration_seconds_total`, `mira_pfcwd_*`, `mira_buffer_pool_*` (one series per pool, including `egress_lossless_pool`).
 
 ## 6. Scale profiles
 

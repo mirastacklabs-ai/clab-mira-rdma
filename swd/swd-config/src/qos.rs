@@ -20,6 +20,8 @@ pub const NUM_PGS: usize = 8;
 pub const NUM_PRIOS: usize = 8;
 pub const DEFAULT_INGRESS_POOL: &str = "ingress_lossless_pool";
 pub const DEFAULT_EGRESS_POOL: &str = "egress_lossy_pool";
+/// SONiC-like egress pool charged by lossless queues (`type: egress`, recognised by this name; D37).
+pub const DEFAULT_EGRESS_LOSSLESS_POOL: &str = "egress_lossless_pool";
 /// Built-in priority-to-PG map (identity).
 pub const DEFAULT_PG_MAP: &str = "DEFAULT";
 /// PFC quanta sent with XOFF when not configured.
@@ -99,6 +101,12 @@ impl ScaleModel {
         (ing, total - ing)
     }
 
+    /// Egress lossless pool in sim bytes: the whole shared buffer, like SONiC's `egress_lossless_pool` (its size
+    /// is the full buffer). Accounting only: lossless frames are admitted at ingress, so it never drops.
+    pub fn egress_lossless_pool(&self, sim_mbps: u64) -> u64 {
+        self.scale(self.real_shared_buffer_bytes, sim_mbps)
+    }
+
     /// Headroom per lossless PG: `2*MTU + (cable + response) * rate + userspace_slack_bytes(mtu, margin)`.
     pub fn headroom(&self, mtu: u32, sim_mbps: u64) -> u64 {
         let t = u128::from(self.cable_delay_ns) + u128::from(self.response_time_ns);
@@ -111,7 +119,11 @@ impl ScaleModel {
 #[serde(rename_all = "lowercase")]
 pub enum PoolKind {
     Ingress,
+    /// Egress pool of lossy queues (`egress_lossy_pool`).
     Egress,
+    /// Egress pool of lossless queues (`egress_lossless_pool`, D37): accounting only, never drops.
+    #[serde(rename = "egress_lossless")]
+    EgressLossless,
 }
 
 impl PoolKind {
@@ -119,6 +131,15 @@ impl PoolKind {
         match self {
             Self::Ingress => "ingress",
             Self::Egress => "egress",
+            Self::EgressLossless => "egress_lossless",
+        }
+    }
+
+    /// `BUFFER_POOL` `type` of the pool (both egress pools are `egress`).
+    pub fn db_type(self) -> &'static str {
+        match self {
+            Self::Ingress => "ingress",
+            Self::Egress | Self::EgressLossless => "egress",
         }
     }
 }
@@ -349,11 +370,13 @@ pub(crate) fn resolve(
     // BUFFER_POOL (+ derived defaults at the fastest port's sim speed)
     let max_speed = ports.values().map(|p| p.speed_mbps).max().unwrap_or(1000);
     let (ing_default, eg_default) = model.pools(max_speed);
+    let ell_default = model.egress_lossless_pool(max_speed);
     let mut pools: Vec<BufferPoolConfig> = vec![];
     for (name, e) in &db.buffer_pool {
         const T: &str = "BUFFER_POOL";
         let kind = match e.kind.as_deref() {
             Some("ingress") => PoolKind::Ingress,
+            Some("egress") if name == DEFAULT_EGRESS_LOSSLESS_POOL => PoolKind::EgressLossless,
             Some("egress") => PoolKind::Egress,
             Some(o) => {
                 return Err(ConfigError::new(
@@ -372,14 +395,26 @@ pub(crate) fn resolve(
                 "type",
                 format!(
                     "only one {} pool is supported (already {:?})",
-                    kind.as_str(),
+                    kind.db_type(),
                     o.name
                 ),
             ));
         }
+        match e.mode.as_deref() {
+            None | Some("dynamic" | "static") => {}
+            Some(o) => {
+                return Err(ConfigError::new(
+                    T,
+                    name,
+                    "mode",
+                    format!("expected dynamic or static, got {o:?}"),
+                ));
+            }
+        }
         let (derived, dflt) = match kind {
             PoolKind::Ingress => (e.size.is_none(), ing_default),
             PoolKind::Egress => (e.size.is_none(), eg_default),
+            PoolKind::EgressLossless => (e.size.is_none(), ell_default),
         };
         let size = match &e.size {
             Some(s) => num(T, name, "size", s, 1u64, u64::MAX)?,
@@ -395,6 +430,11 @@ pub(crate) fn resolve(
     for (kind, name, size) in [
         (PoolKind::Ingress, DEFAULT_INGRESS_POOL, ing_default),
         (PoolKind::Egress, DEFAULT_EGRESS_POOL, eg_default),
+        (
+            PoolKind::EgressLossless,
+            DEFAULT_EGRESS_LOSSLESS_POOL,
+            ell_default,
+        ),
     ] {
         if pools.iter().any(|p| p.kind == kind) {
             continue;
@@ -404,7 +444,7 @@ pub(crate) fn resolve(
                 "BUFFER_POOL",
                 name,
                 "type",
-                "name is reserved for the default pool of the other kind",
+                "name is reserved for the default pool of another kind",
             ));
         }
         pools.push(BufferPoolConfig {
@@ -526,7 +566,7 @@ pub(crate) fn resolve(
     // BUFFER_PG / BUFFER_QUEUE assignments: (port index, pg or queue) -> profile index
     let assign = |table: &str,
                   src: &BTreeMap<String, crate::schema::BufferAssignEntry>,
-                  want: PoolKind,
+                  want: &[PoolKind],
                   what: &str|
      -> Result<BTreeMap<(u32, usize), usize>, ConfigError> {
         let mut out: BTreeMap<(u32, usize), (usize, &str)> = BTreeMap::new();
@@ -547,16 +587,16 @@ pub(crate) fn resolve(
                         format!("unknown BUFFER_PROFILE {pname:?}"),
                     )
                 })?;
-            if profiles[pr].kind != want {
+            if !want.contains(&profiles[pr].kind) {
                 return Err(ConfigError::new(
                     table,
                     key,
                     "profile",
                     format!(
                         "profile {pname:?} is in the {} pool {:?}; {table} needs an {} pool",
-                        profiles[pr].kind.as_str(),
+                        profiles[pr].kind.db_type(),
                         profiles[pr].pool,
-                        want.as_str()
+                        want[0].db_type()
                     ),
                 ));
             }
@@ -579,8 +619,13 @@ pub(crate) fn resolve(
         }
         Ok(out.into_iter().map(|(k, (v, _))| (k, v)).collect())
     };
-    let pg_assign = assign("BUFFER_PG", &db.buffer_pg, PoolKind::Ingress, "PG")?;
-    let q_assign = assign("BUFFER_QUEUE", &db.buffer_queue, PoolKind::Egress, "queue")?;
+    let pg_assign = assign("BUFFER_PG", &db.buffer_pg, &[PoolKind::Ingress], "PG")?;
+    let q_assign = assign(
+        "BUFFER_QUEUE",
+        &db.buffer_queue,
+        &[PoolKind::Egress, PoolKind::EgressLossless],
+        "queue",
+    )?;
 
     for p in ports.values_mut() {
         let speed = p.speed_mbps;

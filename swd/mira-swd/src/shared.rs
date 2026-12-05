@@ -126,8 +126,8 @@ pub struct PortQosSnap {
 pub struct QosSnap {
     pub enabled: bool,
     pub ports: Vec<PortQosSnap>,
-    /// `[ingress lossless, egress lossy]`.
-    pub pools: [PoolSnap; 2],
+    /// `[ingress lossless, egress lossy, egress lossless]`.
+    pub pools: [PoolSnap; 3],
 }
 
 /// Everything the data plane publishes on request.

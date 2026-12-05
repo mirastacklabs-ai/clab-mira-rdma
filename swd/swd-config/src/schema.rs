@@ -36,7 +36,7 @@ pub struct ConfigDb {
     pub wred_profile: Table<WredProfileEntry>,
     #[serde(rename = "ECMP", default, skip_serializing_if = "is_empty")]
     pub ecmp: Table<EcmpEntry>,
-    /// Key = pool name (`ingress_lossless_pool`, `egress_lossy_pool` when absent).
+    /// Key = pool name (`ingress_lossless_pool`, `egress_lossy_pool`, `egress_lossless_pool` when absent).
     #[serde(rename = "BUFFER_POOL", default, skip_serializing_if = "is_empty")]
     pub buffer_pool: Table<BufferPoolEntry>,
     #[serde(rename = "BUFFER_PROFILE", default, skip_serializing_if = "is_empty")]
@@ -101,9 +101,12 @@ pub struct PortQosMap {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BufferPoolEntry {
-    /// `ingress` or `egress`.
+    /// `ingress` or `egress`. An egress pool named `egress_lossless_pool` is the lossless egress pool (D37).
     #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// SONiC `dynamic` or `static`; accepted for compatibility, thresholds come from the `BUFFER_PROFILE`s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
     /// Sim bytes. Default: derived from the scale profile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<String>,

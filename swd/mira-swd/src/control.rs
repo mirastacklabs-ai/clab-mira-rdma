@@ -372,7 +372,11 @@ impl Control {
             .qos
             .pools
             .iter()
-            .zip([swd_config::PoolKind::Ingress, swd_config::PoolKind::Egress])
+            .zip([
+                swd_config::PoolKind::Ingress,
+                swd_config::PoolKind::Egress,
+                swd_config::PoolKind::EgressLossless,
+            ])
             .filter(|(p, _)| !p.name.is_empty())
             .map(|(p, kind)| PoolCounters {
                 name: p.name.clone(),
