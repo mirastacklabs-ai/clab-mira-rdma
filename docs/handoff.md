@@ -11,7 +11,7 @@ Last updated 2026-12-04 08:10. Start here when resuming. **P2 is complete**: mer
 | P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (2026-12-04 13:20): pacing (D32), QA fixes, D34 headroom (slack from TX cap) done; M3 PASS both arches; g1 PASS arm64 (fair measurement, D36 reverted). Now: D35 deadlock tuning (arm64), amd64 post-D34 validation + RDMA CM stall root cause; then M4/g4 on amd64, gate, PR, tag (see "P3 resume notes") | `p3-lossless` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4 → `v0.3.0-alpha.1` | **In progress** (2026-12-05 11:15): pacing, QA fixes, D34 headroom, D35 deadlock (20/20 arm64) done; M3 PASS both; g1 PASS both (fair measurement); g4/M4 PASS arm64. Now: D37 egress lossless pool (arm64), amd64 M4/g4 + parallel gate; then gate, PR (draft open), tag | `p3-lossless` |
 | P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | Queued | — |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
@@ -107,6 +107,14 @@ PFC storm was a sampling artifact (0 tx in 6/6 runs, pfc_rx continuous). g1: arm
 only; upstream switch TX ring overshoot, see Q03); amd64 is bimodal (h1 wins 7/9) because each amd64 sender caps at
 ~10–11 MB/s, below the 200 Mb/s port, so the parking-lot precondition (backlogged line-rate senders) doesn't hold there.
 Open decision after post-fix data: size the slack and/or TX in-flight cap for switch-fed links; g1 criteria per arch.
+
+**Post-fix findings (2026-12-04/05):** D35: the ring "flowing" state was a dead flow (RDMA CM `REJECTED`, invalid
+service id, ~1 in 5 starts; restart server + client recovers it, unexplained rxe/rdma_cm behaviour), so g4/M4 now
+start clients one at a time with a bounded restart, run ring ports at SPEED/4 (2 flows overload a ring link on both
+arches), watchdog restoration 200 ms: 20/20 deadlocks, g4 3/3, M4 3/3 on arm64. g1 with fair measurement shows the
+parking-lot pattern on both arches (amd64 ratio 1.47–1.96, arm64 2.6–2.8: amd64 margin is thin). **RDMA CM stalls:**
+lossless queue backlog was charged to the egress lossy pool without admission (pool at 8–12× size), starving queue 0
+(CM MADs, control QPs) → D37 egress lossless pool; labs' `ctrl_q` queue-0 reserves are a workaround to remove.
 
 **Gotchas:** `mira-host-init` skips `mira-pfcd attach` on `MIRA_RDMA=none` nodes (tests attach it explicitly);
 `sch_bpf` qdisc ids are global (named per netns inode); host XDP is `xdp.frags` (lab MTU 9500); default PFC quanta
