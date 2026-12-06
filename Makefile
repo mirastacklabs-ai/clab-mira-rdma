@@ -172,7 +172,7 @@ MIRA_BIN     := cli/bin/mira-$(HOST_OS)-$(HOST_ARCH)
 # D21: swd binaries for both arches are cross-compiled once in the arm64 dev image on the `colima` context (no Rust
 # under QEMU); each VM then builds mira-switch from them (BIN=prebuilt).
 # A prerequisite (not a recursive make call) keeps `make -n` dry.
-.PHONY: swd-dist-colima swd-it
+.PHONY: swd-dist-colima swd-it rp-it
 swd-dist-colima: override DOCKER = docker --context colima
 swd-dist-colima: dev-image-rust-bpf swd-dist
 
@@ -200,7 +200,14 @@ swd-it: swd-dist-colima rp-dist-colima ## swd component tests (ETS, strict, ECN,
 	  && docker --context colima-$$p build $(SWITCH_BUILD) \
 	  && env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) DOCKER="docker --context colima-$$p" validation/p2-switch/swd-it.sh
 
-smoke-all: mira-host-bin swd-dist-colima rp-dist-colima ## Per existing lab VM, legs in parallel: build mira-host and mira-switch, P0 smoke, swd-it, `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1; logs in .smoke/)
+rp-it: swd-dist-colima rp-dist-colima ## rp component tests (CE -> CNP, interval filter, rate cut and recovery, ECT) in one lab VM (MIRA_ARCH=aarch64|x86_64)
+	@case "$(MIRA_ARCH)" in aarch64) p=mira;; x86_64) p=mira-amd64;; *) echo "rp-it: unknown MIRA_ARCH $(MIRA_ARCH)"; exit 2;; esac; \
+	env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) vm/colima/mira-vm.sh up \
+	  && docker --context colima-$$p build $(HOST_BUILD) \
+	  && docker --context colima-$$p build $(SWITCH_BUILD) \
+	  && env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) DOCKER="docker --context colima-$$p" validation/p4-dcqcn/rp-it.sh
+
+smoke-all: mira-host-bin swd-dist-colima rp-dist-colima ## Per existing lab VM, legs in parallel: build mira-host and mira-switch, P0 smoke, swd-it, rp-it, `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1; logs in .smoke/)
 	@command -v colima >/dev/null || { echo "smoke-all: colima not found on PATH"; exit 1; }; \
 	rc=0; ran=0; summary=""; legs=""; mkdir -p .smoke; \
 	leg() { a=$$1; p=$$2; r=.smoke/$$a.res; printf "" > $$r; \
@@ -211,6 +218,8 @@ smoke-all: mira-host-bin swd-dist-colima rp-dist-colima ## Per existing lab VM, 
 	  then echo "$$a smoke: PASS" >> $$r; \
 	    if env -u MIRA_PROFILE MIRA_ARCH=$$a DOCKER="docker --context colima-$$p" validation/p2-switch/swd-it.sh; \
 	    then echo "$$a swd-it: PASS" >> $$r; else echo "$$a swd-it: FAIL" >> $$r; fi; \
+	    if env -u MIRA_PROFILE MIRA_ARCH=$$a DOCKER="docker --context colima-$$p" validation/p4-dcqcn/rp-it.sh; \
+	    then echo "$$a rp-it: PASS" >> $$r; else echo "$$a rp-it: FAIL" >> $$r; fi; \
 	    if MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p; \
 	    then echo "$$a labs:  PASS" >> $$r; else echo "$$a labs:  FAIL" >> $$r; fi; \
 	  else echo "$$a smoke: FAIL" >> $$r; echo "$$a labs:  NOT RUN (smoke failed)" >> $$r; fi; }; \
