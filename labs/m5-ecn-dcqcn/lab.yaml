@@ -83,7 +83,8 @@ checks:
     node: h3
     cmd: |-
       f=/root/results/t1_cnp.json; [ -s $f ] || { echo 999999; exit 0; }
-      jq -r '.cnp_sent // 0' $f 2>/dev/null || echo 999999
+      g() { grep -o "\"$1\": *[0-9]*" $f | head -1 | grep -o '[0-9]*$'; }
+      v=$(g cnp_sent); echo ${v:-999999}
 
     expect:
       number: {regex: '^(\d+)', op: "==", value: 0}
@@ -96,7 +97,8 @@ checks:
     node: h3
     cmd: |-
       f=/root/results/t2_cnp.json; [ -s $f ] || { echo 0; exit 0; }
-      jq -r '.cnp_sent // 0' $f 2>/dev/null || echo 0
+      g() { grep -o "\"$1\": *[0-9]*" $f | head -1 | grep -o '[0-9]*$'; }
+      v=$(g cnp_sent); echo ${v:-0}
 
     expect:
       number: {regex: '^(\d+)', op: ">", value: 0}
@@ -109,7 +111,8 @@ checks:
     node: h1
     cmd: |-
       f=/root/results/t2_cnt.json; [ -s $f ] || { echo 0; exit 0; }
-      jq -r '[.cnp_rx // 0, .rate_cuts // 0] | min' $f 2>/dev/null || echo 0
+      g() { grep -o "\"$1\": *[0-9]*" $f | head -1 | grep -o '[0-9]*$'; }
+      a=$(g cnp_rx); b=$(g rate_cuts); a=${a:-0}; b=${b:-0}; [ $a -lt $b ] && echo $a || echo $b
 
     expect:
       number: {regex: '^(\d+)', op: ">", value: 0}
@@ -122,7 +125,8 @@ checks:
     node: h2
     cmd: |-
       f=/root/results/t2_cnt.json; [ -s $f ] || { echo 0; exit 0; }
-      jq -r '[.cnp_rx // 0, .rate_cuts // 0] | min' $f 2>/dev/null || echo 0
+      g() { grep -o "\"$1\": *[0-9]*" $f | head -1 | grep -o '[0-9]*$'; }
+      a=$(g cnp_rx); b=$(g rate_cuts); a=${a:-0}; b=${b:-0}; [ $a -lt $b ] && echo $a || echo $b
 
     expect:
       number: {regex: '^(\d+)', op: ">", value: 0}
