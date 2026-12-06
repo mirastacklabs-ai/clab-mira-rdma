@@ -35,7 +35,7 @@ P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), updated 2026-12-06 0
 | T9 | Lab M5 (`-q 1`, amd64 84 KB pool, paced checks, `-T 104` from t2) | amd64 3/3 fail only `t3-jain` 0.84–0.88 / `t3-share` 49–58% (late joiner starved, images pre-escape-fix); arm64 not yet run at HEAD | after Tune2 |
 | T10 | Golden g2/g3 (D56 relative, D57 vs configured rate, D58 pool, RP-enforced check) | arm64 at `ebb2ecb`: g3 3/3 (89%), g2 2/2. Then at `1e92f9e`: g2 PASS, **g3 FAIL 84%/79%** (edge of 85%). amd64: g3 2/2, g2 1/2 (escape, pre-fix) | after Tune2 |
 | Tune2 | Opus tuning lead (running at handoff): (a) arm64 g3 ≥ 90% of configured rate over 5 runs; (b) amd64 M5 t3 D53 fairness | Running, both VMs until 10:15 (10:45 for b); writes an addendum to findings/p4-dcqcn-tuning.md, does not commit | 10:45 |
-| R3 | QA (read-only): M5/g2/g3/rp-it criteria | Done: [findings/p4-qa-r3.md](findings/p4-qa-r3.md), 1 P1 (Q01 g3 window timing), 6 P2, 5 P3; Q01–Q07, Q10, Q12 fixed (lint + offline checks only, not yet run on a VM), Q08/Q09/Q11 open | fix 11:30 |
+| R3 | QA (read-only): M5/g2/g3/rp-it criteria | Done: [findings/p4-qa-r3.md](findings/p4-qa-r3.md), 1 P1 (Q01 g3 window timing), 6 P2, 5 P3; Q01–Q08, Q10, Q12 fixed (lint + offline checks only, not yet run on a VM), Q09/Q11 open | fix 11:30 |
 | T11 | Docs: M5 real-vs-modelled (Q08 α timer, Q10 byte counter at tcx egress, restart reorder), `rp/README.md`, status lines, docs-build | Queued | 12:00 |
 | Ref | References `validation/golden/reference/g{2,3}-{aarch64,x86_64}.txt` | arm64 drafts uncommitted (g3 one is a FAIL run) — redo after Tune2 | 12:30 |
 | Gate | `caffeinate -i make smoke-all`, both VMs | Queued | 13:30 |
@@ -95,7 +95,7 @@ Kickoff prompt: "Resume clab-mira-rdma P4: read CLAUDE.md and docs/handoff.md (t
    M5 can't meet D53, ask the user (threshold / per-arch criterion options), record as D59+ in plan §14.
 3. **Finish R3** ([findings/p4-qa-r3.md](findings/p4-qa-r3.md)): Q01–Q07 and Q10 are fixed but unrun on a VM: verify
    them in the first g2/g3/rp-it/M5 runs (M5 has a new check `t3-xoff-less`, and t2/t4 XOFF checks now compare XOFF per
-   second inside the windows). Open P3s: Q08, Q09, Q11 (rest of the M5 numbers). g3 throughput is now bytes per switch-measured second, scaled to WIN, so arm64 g3
+   second inside the windows). Open P3s: Q09, Q11 (rest of the M5 numbers). g3 throughput is now bytes per switch-measured second, scaled to WIN, so arm64 g3
    (79–84% before) must be re-measured; Tune2's g3 numbers predate the fix.
 4. **Reruns at HEAD, both arches** (fresh images; arches sequential for `rp-build`, private worktrees for image
    builds): `rp-it` ×2, M5 `mira lab verify` ×3 amd64 / ×2 arm64, g2/g3 ×3 each; then record the four references.
