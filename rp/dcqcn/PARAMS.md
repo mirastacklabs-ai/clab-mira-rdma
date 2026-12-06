@@ -1,0 +1,42 @@
+<!-- SPDX-License-Identifier: GPL-2.0 -->
+# DCQCN parameters: values and sources
+
+Paper = Zhu et al., "Congestion Control for Large-Scale RDMA Deployments", SIGCOMM 2015 (read from the PDF,
+`conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf`, section 3.2 algorithm text, section 5 "Parameter
+settings" and Figure 14 "DCQCN parameters used in our datacenters"). The paper's testbed and deployment are 40G.
+"chosen" = our value where the paper gives none or where we extrapolate to 400G. The code holds the real 400G values in
+`dcqcn_params_real()` and scales them in `dcqcn_params_scale()` (spec section 3).
+
+| Parameter | Paper (40G) | Real 400G value in code | Source / status |
+|---|---|---|---|
+| g | 1/256 (Fig. 14) | `g_shift = 8` | paper |
+| alpha init | 1 (section 3.2, flows start at line rate) | `DCQCN_ONE` | paper |
+| alpha update period (paper "K") | 55 us (section 3.2: "Our implementation uses K = 55us"; section 5: alpha interval 55 us) | 55 us | paper |
+| rate-increase timer T | 55 us (Fig. 14; section 5: "minimum timer value 55 us") | 55 us | paper |
+| NP CNP interval N | 50 us (section 3.1/5: "use N = 50us", hardware limit) | 50 us | paper |
+| byte counter B | 10 MB (Fig. 14) | 100 MB | paper at 40G; x10 for 400G **chosen** |
+| F (fast recovery stages) | 5 (section 3.2) | 5 | paper |
+| R_AI | 40 Mb/s (Table 2 / section 5 model "fixed at 40 Mbps") = 0.1% of 40G | 0.1% of line = 400 Mb/s | paper at 40G; same fraction at 400G **chosen** |
+| R_HAI | not given in the paper (hyper increase is "as in QCN", only the state machine in Fig. 7) | 1% of line (10 x R_AI), scaled by stage excess `min(T,BC)-F` | **chosen** |
+| R_min | not given | 0.1% of line, raised to the spec section 3 floor in the sim | **chosen** |
+| rate-cut hold-off | none (every CNP cuts) | `reduce_gap_ns = 0` (off) | paper; spec's optional `rate_reduce_period` kept as an option |
+| Switch Kmin | 5 KB (Fig. 14; section 5 "set Kmin = 5KB") | 50 KB (x10 for 400G) | paper at 40G; extrapolation **chosen** (switch side: spec section 3 floors) |
+| Switch Kmax | 200 KB (Fig. 14) | 2 MB (x10) | paper at 40G; extrapolation **chosen** |
+| Switch Pmax | 1% (Fig. 14) | 1% | paper |
+
+Rate decrease (section 3.2): `Rt = Rc; Rc = Rc (1 - alpha/2); alpha = (1-g) alpha + g`. Alpha decay without CNPs:
+`alpha = (1-g) alpha` each alpha period. Increase (Fig. 7): fast recovery while `max(T,BC) < F`, hyper increase when
+`min(T,BC) > F`, else additive; fast recovery and additive both end with `Rc = (Rt + Rc)/2`.
+
+## Differences from docs/specs/p4-dcqcn.md
+
+- Values: none differ from the spec table (it already carries the paper numbers); R_AI "0.1% of line" is the paper's 40 Mb/s at 40G.
+- alpha is Q20, not Q10: with g = 1/256 and a right-shift update, Q10 decay stops at alpha = 255/1024 = 0.25 (a floor that
+  would halve every cut), Q20 stops at 2^-12.
+- Fast recovery is exactly F events after a cut (stage counters are incremented after each increase event).
+- The Rc update rounds up, so fast recovery reaches Rt instead of stalling 1 kb/s below it.
+
+## Scaling and floors in code
+
+- Sim parameters: rates keep their fraction of line; timers and N x S; `B_sim = B_real x (sim/real) x S` (spec section 3).
+- R_min floor: `2 x 64 x (MTU + 58) x 8 / T_ack` (`dcqcn_rmin_floor_kbps`; 1500 B, 268 ms gives 5.95 Mb/s).

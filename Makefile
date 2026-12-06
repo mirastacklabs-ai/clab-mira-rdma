@@ -99,7 +99,7 @@ swd-dist: ## Build mira-swd for linux/arm64 and linux/amd64 into swd/target/dist
 BPF_C_IMAGE ?= mira-dev-bpf-c:local
 BPF_C_RUN    = $(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -v "$(CURDIR)":/w -w /w/rp/pfc $(BPF_C_IMAGE)
 
-.PHONY: dev-image-bpf-c rp-build
+.PHONY: dev-image-bpf-c rp-build rp-test
 
 dev-image-bpf-c: ## Build the pinned C/eBPF toolchain image (mira-dev-bpf-c:local, images/dev/bpf-c)
 	$(DOCKER) build -t $(BPF_C_IMAGE) images/dev/bpf-c
@@ -111,6 +111,9 @@ rp-dist-colima: dev-image-bpf-c rp-build
 rp-build: ## Build mira-pfcd + mira-dcb + pfc.bpf.o for arm64 and amd64 into rp/pfc/build/<arch>/ and images/mira-host/rp-dist/<arch>/ (needs dev-image-bpf-c)
 	$(BPF_C_RUN) sh -ec 'rm -rf build; make bpf; make user ARCH=arm64; make user ARCH=amd64; \
 	  for a in arm64 amd64; do mkdir -p /w/images/mira-host/rp-dist/$$a; cp build/$$a/* /w/images/mira-host/rp-dist/$$a/; done'
+
+rp-test: ## Unit + property tests of rp/dcqcn (DCQCN math, fluid model, CNP + ICRC, QP table parser) in the bpf-c image; builds into /tmp, leaves nothing behind
+	$(BPF_C_RUN) sh -c 'cd /w/rp/dcqcn && make test'
 
 MIRA_SWITCH_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-switch:dev
 
