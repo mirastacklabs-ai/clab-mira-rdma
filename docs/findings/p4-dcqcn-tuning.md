@@ -197,6 +197,7 @@ fixes it; check `mira-dcqcn show config` shows `r_min 9610kbps`.
 
 The earlier 0.84-0.88 Jain (fdaaa2e images) is gone at HEAD: what is left is a stable order h1 > h2 > h4 (the start
 order) with share deviation at the 20% edge. Hypothesis checks:
+
 - **CNP cap equalises cuts:** not what the counters show. In t3 h4 (slowest) gets fewer CNPs than h1/h2 (e.g. 4.7 k vs
   6.4-6.8 k), as expected when a flow's CNP odds scale with its packets per K; α is similar (0.31-0.41). The window-end
   snapshot shows all three Rc at the floor in hs-1 (stage `cut`), i.e. marking is frequent but not continuous.

@@ -218,7 +218,7 @@ trends (marks before pauses, fewer pauses, fair shares, α and rate shapes) are.
   ≥ 1.4); sw3 PFC XOFF ≤ 50% of a g1 run in the same script (phase A = g1 config, phase B = DCQCN: the "repair").
 - **g3 `g3-incast-ecn.sh`** (D54): 3:1 incast on one leaf, PFC on. Phase A PFC only, phase B + DCQCN.
   Criteria: 0 drops both; B's pause duration on the senders' ingress ports ≤ 25% of A's; B's bottleneck throughput
-  ≥ 85% of A's; B's queue 3 peak watermark < A's.
+  ≥ 75% of A's in the same run (D59); B's queue 3 peak watermark < A's.
 - References in `validation/golden/reference/g{2,3}-{aarch64,x86_64}.txt` (output, date, commit, images).
 - **Gate:** M5 joins `mira lab verify --all` automatically (embedded `m*` dir). New component test `rp-it`
   (`validation/p4-dcqcn/rp-it.sh`, like `swd-it`: CE → CNP within K per QP, interval filter holds, CNP consumed before

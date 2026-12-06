@@ -1,11 +1,11 @@
 # Handoff
 
-Last updated 2026-12-06 09:10. Start here when resuming. **P4 (DCQCN) is in progress** on branch `p4-dcqcn`
+Last updated 2026-12-06 10:00. Start here when resuming. **P4 (DCQCN) is in progress** on branch `p4-dcqcn`
 (pushed, HEAD `8f93f1d`). Resume with "Resuming P4 (new chat)" below.
 
 ## Task list
 
-Updated 2026-12-06 09:10. ETAs at the observed pace (P0–P3 took 6.5 days against about 7 planned weeks).
+Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days against about 7 planned weeks).
 
 | # | Task | Status | Done / ETA | Where |
 |---|---|---|---|---|
@@ -22,19 +22,19 @@ Updated 2026-12-06 09:10. ETAs at the observed pace (P0–P3 took 6.5 days again
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
 | P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — | — |
 
-P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), updated 2026-12-06 09:10:
+P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), updated 2026-12-06 10:00:
 
 | # | Task | Status | ETA (12-06) |
 |---|---|---|---|
-| — | Spec, D40–D58 (plan §14), findings: [rxe](findings/p4-rxe-cnp.md), [calibration](findings/p4-calibration.md), [tuning](findings/p4-dcqcn-tuning.md) | Done | — |
+| — | Spec, D40–D60 (plan §14), findings: [rxe](findings/p4-rxe-cnp.md), [calibration](findings/p4-calibration.md), [tuning](findings/p4-dcqcn-tuning.md) | Done | — |
 | T1–T4 | DCQCN math, NP/CNP+ICRC, QP table, `sch_bpf` rate slots, tcx NP/RP/ECT | Done, QA R1/R1b fixed, both VMs | — |
 | T5 | Calibration: S = 4 arm64 / 32 amd64 (D49) | Done | — |
 | T6 | `mira-rpd`, `mira-dcqcn`; RP-escape fix (QP lookup only via own rdma device, slot re-key, `rp_rekeyed`); D58 stall-aware R_min floor (`MIRA_DCQCN_STALL_MS`, amd64 185 → 9.6 Mb/s) | Done (`ebb2ecb`); fix confirmed on arm64 (rp_unslotted ≤ 0.15%, 7 runs) | — |
 | T7 | Switch derived `ROCE_LOSSLESS`; D55 Kmax = calibrated cap (27 KB / 6.7 KB) | Done | — |
 | T8 | `rp-it` in `smoke-all` | arm64 2/2; amd64 1/2 before the D58 floor — rerun | gate |
-| T9 | Lab M5 (`-q 1`, amd64 84 KB pool, paced checks, `-T 104` from t2) | amd64 3/3 fail only `t3-jain` 0.84–0.88 / `t3-share` 49–58% (late joiner starved, images pre-escape-fix); arm64 not yet run at HEAD | after Tune2 |
-| T10 | Golden g2/g3 (D56 relative, D57 vs configured rate, D58 pool, RP-enforced check) | arm64 at `ebb2ecb`: g3 3/3 (89%), g2 2/2. Then at `1e92f9e`: g2 PASS, **g3 FAIL 84%/79%** (edge of 85%). amd64: g3 2/2, g2 1/2 (escape, pre-fix) | after Tune2 |
-| Tune2 | Opus tuning lead (running at handoff): (a) arm64 g3 ≥ 90% of configured rate over 5 runs; (b) amd64 M5 t3 D53 fairness | Running, both VMs until 10:15 (10:45 for b); writes an addendum to findings/p4-dcqcn-tuning.md, does not commit | 10:45 |
+| T9 | Lab M5 (`-q 1`, amd64 84 KB pool, paced checks, `-T 104` from t2, R3 fixes incl. new `t3-xoff-less`) | amd64 at HEAD (correct 9.6 Mb/s floor): Jain 0.977–0.997, share dev 7–21%, `t3-share` fails 2/6 by ≤0.6 pt (first starter keeps more). D60: 30 s settle + measure later in t3, keep ±20% | rerun after D60 fix |
+| T10 | Golden g2/g3 (D56 relative, D59 g3 B ≥ 75% of A same run, D58 pool, RP-enforced, R3 fixes) | Q01 confirmed: true g3 window 11–12 s; arm64 B = 66–79% of configured (A 88–97%) → D59. g2 passes on arm64. All need reruns at HEAD | reruns |
+| Tune2 | Opus tuning: g3 throughput, M5 amd64 fairness | Done: no ECN/DCQCN knob raises g3 B without pauses; CNP-cap hypothesis rejected; M5 skew follows start order (amd64 VM CPU-saturated in t3). Addendum in findings/p4-dcqcn-tuning.md; runners in `~/mira-tune` | — |
 | R3 | QA (read-only): M5/g2/g3/rp-it criteria | Done: [findings/p4-qa-r3.md](findings/p4-qa-r3.md), 1 P1 (Q01 g3 window timing), 6 P2, 5 P3; Q01–Q08, Q10–Q12 fixed (lint + offline checks only, not yet run on a VM); open: Q09 | fix 11:30 |
 | T11 | Docs: M5 real-vs-modelled (Q08 α timer, Q10 byte counter at tcx egress, restart reorder), `rp/README.md`, status lines, docs-build | Queued | 12:00 |
 | Ref | References `validation/golden/reference/g{2,3}-{aarch64,x86_64}.txt` | arm64 drafts uncommitted (g3 one is a FAIL run) — redo after Tune2 | 12:30 |
@@ -85,14 +85,13 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 Kickoff prompt: "Resume clab-mira-rdma P4: read CLAUDE.md and docs/handoff.md (top, 'Resuming P4'), then continue."
 
 1. **State check:** `git status` on `p4-dcqcn`. Expect uncommitted: `validation/golden/reference/g2-aarch64.txt`,
-   `g3-aarch64.txt` (drafts; redo), and Tune2's addendum in `docs/findings/p4-dcqcn-tuning.md` plus any param
-   proposals (review, then commit). `docker ps` on both lab contexts must be empty (a dead agent can leave a lab:
+   `g3-aarch64.txt` (drafts at the old criteria; redo). Tune2's addendum is committed. `docker ps` on both lab contexts must be empty (a dead agent can leave a lab:
    `containerlab destroy --cleanup`). No worktrees in `~/.cache/mira-wt-*` should remain (remove stale ones). Tune2 runs from a scratch copy
    `~/mira-tune/` (not git): read its `run.sh`/`tune.sh` sweep if useful, then delete it.
-   Old-chat scratch data (may be gone): `/private/tmp/claude-501/s/851551215996/scratchpad/` (M5 amd64 `v1-3.log`,
-   `m5-amd64-data.md`, `tune/`).
-2. **Act on Tune2:** apply its proposed defaults/lab settings if defensible; if arm64 g3 can't hold ≥ 90%, or amd64
-   M5 can't meet D53, ask the user (threshold / per-arch criterion options), record as D59+ in plan §14.
+   Old-chat scratch data (may be gone): `/private/tmp/claude-501/s/851551215996/scratchpad/` (`tune/`, `tune2/`).
+2. **Tune2 is done; decisions D59/D60 recorded.** D59 (g3 B ≥ 75% of A, same run) is implemented in g3. D60: change
+   M5 t3 to a 30 s settle and a later measurement window (keep ±20%), and consider Tune2's other idea (start h4 first,
+   sample sender rates during t3) if it still flakes. Write the g3 throughput cost into the M5/g3 real-vs-modelled notes.
 3. **Finish R3** ([findings/p4-qa-r3.md](findings/p4-qa-r3.md)): Q01–Q07 and Q10 are fixed but unrun on a VM: verify
    them in the first g2/g3/rp-it/M5 runs (M5 has a new check `t3-xoff-less`, and t2/t4 XOFF checks now compare XOFF per
    second inside the windows). Open P3: Q09 (BPF counter for dropped CNPs, C change). g3 throughput is now bytes per switch-measured second, scaled to WIN, so arm64 g3
