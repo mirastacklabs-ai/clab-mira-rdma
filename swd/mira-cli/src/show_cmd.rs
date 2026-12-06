@@ -441,6 +441,7 @@ fn wred(ctx: &mut Ctx, json: bool) -> Result<(), CliError> {
             .map(|w| {
                 json!({"name": w.name, "ecn": if w.ecn { "ecn_all" } else { "ecn_none" }, "wred": w.wred,
                        "min_bytes": w.min_bytes, "max_bytes": w.max_bytes, "max_prob": w.max_prob,
+                       "derived": w.derived,
                        "real_min_bytes": w.min_bytes as f64 * f, "real_max_bytes": w.max_bytes as f64 * f})
             })
             .collect();
@@ -467,6 +468,7 @@ fn wred(ctx: &mut Ctx, json: bool) -> Result<(), CliError> {
                     bytes_human(w.max_bytes as f64 * f)
                 ),
                 users(&eff, &w.name),
+                if w.derived { "derived" } else { "configured" }.into(),
             ]
         })
         .collect::<Vec<_>>();
@@ -480,8 +482,9 @@ fn wred(ctx: &mut Ctx, json: bool) -> Result<(), CliError> {
             "MaxProb",
             "Real-eq min / max",
             "Queues",
+            "Source",
         ],
-        "lllrrrll",
+        "lllrrrlll",
         &rows,
     );
     write!(ctx.out, "{t}")?;

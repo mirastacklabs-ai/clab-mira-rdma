@@ -49,6 +49,60 @@ pub fn userspace_slack_bytes(mtu: u32, margin_bytes: u64) -> u64 {
     u64::from(TX_INFLIGHT_CAP) * frame + margin_bytes
 }
 
+/// Name of the derived ECN profile (D46).
+pub const ROCE_LOSSLESS_WRED: &str = "ROCE_LOSSLESS";
+/// Real 400G ECN defaults (p4-dcqcn section 3, D46): "chosen" extrapolation of the paper's 5 KB / 200 KB / 1% at 40G
+/// (x10). See `rp/dcqcn/PARAMS.md`.
+pub const REAL_ECN_KMIN_BYTES: u64 = 50_000;
+pub const REAL_ECN_KMAX_BYTES: u64 = 2_000_000;
+pub const ECN_PMAX_PCT: u32 = 1;
+/// Cap on Kmax at 200 Mb/s sim: 0.8 x the egress queue depth at PFC XOFF under 2:1 incast.
+// TODO(T5): placeholder until the calibration (docs/findings/p4-calibration.md) gives the XOFF depth.
+pub const ECN_KMAX_CAP_200_BYTES: u64 = 30_000;
+/// Same at 1000 Mb/s sim.
+// TODO(T5): placeholder until the calibration gives the XOFF depth.
+pub const ECN_KMAX_CAP_1000_BYTES: u64 = 150_000;
+
+/// Kmax cap at a sim speed: piecewise linear through the two calibrated points, proportional to the nearest point
+/// outside them. Monotone in the speed.
+pub fn ecn_kmax_cap_bytes(sim_mbps: u64) -> u64 {
+    let (s, lo, hi) = (
+        u128::from(sim_mbps),
+        u128::from(ECN_KMAX_CAP_200_BYTES),
+        u128::from(ECN_KMAX_CAP_1000_BYTES),
+    );
+    let v = if s <= 200 {
+        lo * s / 200
+    } else if s >= 1000 {
+        hi * s / 1000
+    } else {
+        lo + (hi - lo) * (s - 200) / 800
+    };
+    v as u64
+}
+
+/// Derived ECN thresholds `(kmin, kmax)` in sim bytes: `sim = real * sim_speed / real_speed`, then floored
+/// (`kmin >= 2 * frame`, `kmax >= kmin + 2 * frame`, `frame = mtu + 18`) and capped (`kmax <= cap`). The floors win
+/// over the cap, so `kmin < kmax` always.
+pub fn ecn_thresholds(
+    real_kmin: u64,
+    real_kmax: u64,
+    real_speed_mbps: u64,
+    sim_mbps: u64,
+    mtu: u32,
+    kmax_cap: u64,
+) -> (u64, u64) {
+    let sc = |b: u64| {
+        let n = u128::from(b) * u128::from(sim_mbps);
+        let d = u128::from(real_speed_mbps.max(1));
+        ((n + d / 2) / d) as u64
+    };
+    let frame = u64::from(mtu) + L2_OVERHEAD_BYTES;
+    let kmin = sc(real_kmin).max(2 * frame);
+    let kmax = sc(real_kmax).min(kmax_cap).max(kmin + 2 * frame);
+    (kmin, kmax)
+}
+
 /// Mirror of `swd_qos::ScaleProfile` (spec section 6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScaleModel {
@@ -85,6 +139,18 @@ impl ScaleModel {
                 ..MODEL_400G
             }
         }
+    }
+
+    /// Derived ECN thresholds `(kmin, kmax)` for a port speed and MTU (see [`ecn_thresholds`]).
+    pub fn ecn_thresholds(&self, mtu: u32, sim_mbps: u64) -> (u64, u64) {
+        ecn_thresholds(
+            REAL_ECN_KMIN_BYTES,
+            REAL_ECN_KMAX_BYTES,
+            self.real_speed_mbps,
+            sim_mbps,
+            mtu,
+            ecn_kmax_cap_bytes(sim_mbps),
+        )
     }
 
     /// `real_bytes * sim / real`, rounded to nearest.

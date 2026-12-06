@@ -96,6 +96,10 @@ pub struct WredConfig {
     pub max_bytes: u64,
     /// Percent, 0..=100.
     pub max_prob: u32,
+    /// Derived from the scale profile (`ROCE_LOSSLESS`, D46) rather than fully configured. A configured entry of
+    /// that name overrides single fields and keeps the derived rest, still `derived: true`.
+    #[serde(default)]
+    pub derived: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -238,10 +242,15 @@ pub fn parse_cidr(s: &str) -> Option<(Ipv4Addr, u8)> {
     Some((a.parse().ok()?, len))
 }
 
-fn resolve_wred(key: &str, e: &crate::schema::WredProfileEntry) -> Result<WredConfig, ConfigError> {
+fn resolve_wred(
+    key: &str,
+    e: &crate::schema::WredProfileEntry,
+    derived: Option<&WredConfig>,
+) -> Result<WredConfig, ConfigError> {
     const T: &str = "WRED_PROFILE";
     let ecn = match e.ecn.as_deref() {
-        None | Some("ecn_none") => false,
+        None => derived.is_some_and(|d| d.ecn),
+        Some("ecn_none") => false,
         Some("ecn_all") => true,
         Some(o) => {
             return Err(ConfigError::new(
@@ -253,7 +262,8 @@ fn resolve_wred(key: &str, e: &crate::schema::WredProfileEntry) -> Result<WredCo
         }
     };
     let wred = match e.wred.as_deref() {
-        None | Some("false") => false,
+        None => derived.is_some_and(|d| d.wred),
+        Some("false") => false,
         Some("true") => true,
         Some(o) => {
             return Err(ConfigError::new(
@@ -264,14 +274,15 @@ fn resolve_wred(key: &str, e: &crate::schema::WredProfileEntry) -> Result<WredCo
             ));
         }
     };
-    let req = |f: &str, v: &Option<String>| -> Result<u64, ConfigError> {
-        let v = v
-            .as_deref()
-            .ok_or_else(|| ConfigError::new(T, key, f, "required field missing"))?;
-        num(T, key, f, v, 0u64, u64::MAX)
+    let req = |f: &str, v: &Option<String>, d: Option<u64>| -> Result<u64, ConfigError> {
+        match (v.as_deref(), d) {
+            (Some(v), _) => num(T, key, f, v, 0u64, u64::MAX),
+            (None, Some(d)) => Ok(d),
+            (None, None) => Err(ConfigError::new(T, key, f, "required field missing")),
+        }
     };
-    let min_bytes = req("min_bytes", &e.min_bytes)?;
-    let max_bytes = req("max_bytes", &e.max_bytes)?;
+    let min_bytes = req("min_bytes", &e.min_bytes, derived.map(|d| d.min_bytes))?;
+    let max_bytes = req("max_bytes", &e.max_bytes, derived.map(|d| d.max_bytes))?;
     if min_bytes > max_bytes {
         return Err(ConfigError::new(
             T,
@@ -281,7 +292,7 @@ fn resolve_wred(key: &str, e: &crate::schema::WredProfileEntry) -> Result<WredCo
         ));
     }
     let max_prob = match e.max_prob.as_deref() {
-        None => 100,
+        None => derived.map_or(100, |d| d.max_prob),
         Some(v) => num(T, key, "max_prob", v, 0u32, 100)?,
     };
     Ok(WredConfig {
@@ -291,6 +302,7 @@ fn resolve_wred(key: &str, e: &crate::schema::WredProfileEntry) -> Result<WredCo
         min_bytes,
         max_bytes,
         max_prob,
+        derived: derived.is_some(),
     })
 }
 
@@ -335,8 +347,36 @@ impl ConfigDb {
 
         // WRED_PROFILE
         let mut wreds: BTreeMap<String, WredConfig> = BTreeMap::new();
+        // Derived ROCE_LOSSLESS (D46): speed of the fastest port, frame of the largest MTU; applied to no queue.
+        let (dmin, dmax) = {
+            let speed = self
+                .port
+                .values()
+                .filter_map(|p| p.speed.as_deref()?.parse::<u64>().ok())
+                .max()
+                .unwrap_or(1000);
+            let mtu = self
+                .port
+                .values()
+                .filter_map(|p| p.mtu.as_deref()?.parse::<u32>().ok())
+                .max()
+                .unwrap_or(DEFAULT_MTU);
+            crate::qos::ScaleModel::for_profile(&scale_profile, scale_real_mbps)
+                .ecn_thresholds(mtu, speed)
+        };
+        let roce = WredConfig {
+            name: crate::qos::ROCE_LOSSLESS_WRED.into(),
+            ecn: true,
+            wred: false,
+            min_bytes: dmin,
+            max_bytes: dmax,
+            max_prob: crate::qos::ECN_PMAX_PCT,
+            derived: true,
+        };
+        wreds.insert(roce.name.clone(), roce.clone());
         for (k, e) in &self.wred_profile {
-            wreds.insert(k.clone(), resolve_wred(k, e)?);
+            let d = (k == crate::qos::ROCE_LOSSLESS_WRED).then_some(&roce);
+            wreds.insert(k.clone(), resolve_wred(k, e, d)?);
         }
 
         // SCHEDULER

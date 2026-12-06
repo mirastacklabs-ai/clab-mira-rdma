@@ -634,3 +634,38 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn roce_lossless_derived_and_overridable() {
+    let db =
+        ConfigDb::from_json_str(r#"{"PORT":{"Ethernet0":{"speed":"1000","mtu":"1500"}}}"#).unwrap();
+    let e = db.validate().unwrap();
+    let w = e
+        .wred_profiles
+        .iter()
+        .find(|w| w.name == "ROCE_LOSSLESS")
+        .unwrap();
+    assert!(w.derived && w.ecn && !w.wred && w.max_prob == 1);
+    assert_eq!((w.min_bytes, w.max_bytes), (3036, 6072));
+    // Not applied to any queue by default.
+    assert!(
+        e.ports
+            .iter()
+            .all(|p| p.queues.iter().all(|q| q.wred_profile.is_none()))
+    );
+    // Explicit entry overrides single fields.
+    let db = ConfigDb::from_json_str(
+        r#"{"PORT":{"Ethernet0":{"speed":"1000"}},"WRED_PROFILE":{"ROCE_LOSSLESS":{"min_bytes":"4000","max_bytes":"9000","max_prob":"5"}}}"#,
+    )
+    .unwrap();
+    let e = db.validate().unwrap();
+    let w = e
+        .wred_profiles
+        .iter()
+        .find(|w| w.name == "ROCE_LOSSLESS")
+        .unwrap();
+    assert_eq!(
+        (w.min_bytes, w.max_bytes, w.max_prob, w.ecn),
+        (4000, 9000, 5, true)
+    );
+}

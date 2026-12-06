@@ -92,6 +92,19 @@ impl ScaleProfile {
         (ing, total - ing)
     }
 
+    /// Derived ECN thresholds `(kmin, kmax)` in sim bytes (D46): scaled real values, floored at `2 * frame` and
+    /// `kmin + 2 * frame`, capped at the calibrated Kmax cap. Shares the pure function with `swd-config`.
+    pub fn ecn_thresholds(&self, mtu: u32, sim_speed_mbps: u64) -> (u64, u64) {
+        swd_config::ecn_thresholds(
+            swd_config::REAL_ECN_KMIN_BYTES,
+            swd_config::REAL_ECN_KMAX_BYTES,
+            self.real_speed_mbps,
+            sim_speed_mbps,
+            mtu,
+            swd_config::ecn_kmax_cap_bytes(sim_speed_mbps),
+        )
+    }
+
     /// Headroom per lossless PG in sim bytes.
     pub fn headroom(&self, mtu: u32, sim_speed_mbps: u64) -> u64 {
         headroom_bytes(
@@ -127,7 +140,38 @@ mod tests {
         assert_eq!(ScaleProfile::by_name("x"), None);
     }
 
+    #[test]
+    fn ecn_defaults() {
+        let p = &PROFILE_400G;
+        // 1000 Mb/s: scaled 125 B / 5243 B; floors 2*1518 = 3036 and 3036 + 3036 = 6072 win.
+        assert_eq!(p.ecn_thresholds(1500, 1000), (3036, 6072));
+        assert_eq!(p.ecn_thresholds(1500, 200), (3036, 6072));
+        // Fast port: scaled values exceed the floors; Kmax limited by the cap.
+        let (kmin, kmax) = p.ecn_thresholds(1500, 100_000);
+        assert_eq!(kmin, 12_500);
+        assert_eq!(kmax, 500_000); // scaled 2 MB, below the cap
+        // Jumbo MTU raises the floors.
+        assert_eq!(p.ecn_thresholds(3498, 1000).0, 2 * 3516);
+    }
+
     proptest! {
+        #[test]
+        fn ecn_kmin_lt_kmax_floors_monotone(
+            mtu in 576u32..=3498, s1 in 1u64..=400_000, s2 in 1u64..=400_000, cap in 0u64..10_000_000,
+        ) {
+            let frame = u64::from(mtu) + 18;
+            let (lo, hi) = (s1.min(s2), s1.max(s2));
+            let p = &PROFILE_400G;
+            let (kn, kx) = p.ecn_thresholds(mtu, hi);
+            prop_assert!(kn < kx);
+            prop_assert!(kn >= 2 * frame && kx >= kn + 2 * frame);
+            let (ln, lx) = p.ecn_thresholds(mtu, lo);
+            prop_assert!(ln <= kn && lx <= kx);
+            let (cn, cx) = swd_config::ecn_thresholds(50_000, 2_000_000, 400_000, hi, mtu, cap);
+            prop_assert!(cn < cx && cx >= cn + 2 * frame);
+            prop_assert!(cx <= cap.max(cn + 2 * frame));
+        }
+
         #[test]
         fn scale_preserves_buffer_time(real in 0u64..1<<36, sim in 1u64..=100_000) {
             let b = scale_bytes(real, sim, 400_000);

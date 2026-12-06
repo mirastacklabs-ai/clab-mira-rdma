@@ -422,6 +422,26 @@ fn show_qos_scheduler_wred() {
     let j: serde_json::Value = serde_json::from_str(&ok(&mut f, "show wred --json")).unwrap();
     assert_eq!(j["profiles"][0]["max_bytes"], 5000);
     assert_eq!(j["profiles"][0]["real_max_bytes"], 2_000_000.0);
+    assert_eq!(j["profiles"][0]["derived"], false);
+    assert_eq!(j["profiles"][1]["name"], "ROCE_LOSSLESS");
+    assert_eq!(j["profiles"][1]["derived"], true);
+    assert_eq!(j["profiles"][1]["ecn"], "ecn_all");
+    assert_eq!(j["profiles"][1]["max_prob"], 1);
+    assert!(out.contains("ROCE_LOSSLESS") && out.contains("derived") && out.contains("configured"));
+    // Derived, applied to no queue.
+    assert!(eff(&f).ports.iter().all(|p| {
+        p.queues
+            .iter()
+            .all(|q| q.wred_profile.as_deref() != Some("ROCE_LOSSLESS"))
+    }));
+    // A configured override keeps the derived rest.
+    ok(&mut f, "config wred ROCE_LOSSLESS --prob 7");
+    let w = eff(&f)
+        .wred_profiles
+        .into_iter()
+        .find(|w| w.name == "ROCE_LOSSLESS")
+        .unwrap();
+    assert!(w.ecn && !w.wred && w.max_prob == 7 && w.derived && w.min_bytes < w.max_bytes);
 }
 
 #[test]
