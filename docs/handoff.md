@@ -1,8 +1,7 @@
 # Handoff
 
-Last updated 2026-12-06 10:35. Start here when resuming. **P4 (DCQCN) is in progress** on branch `p4-dcqcn`
-(pushed up to `d584851`; commits `7de78ea` D60/Q09 and `dcf77d0` T11 plus this handoff are **local, not pushed**: the
-`--no-verify` WIP push needs the user's OK in this session's permissions). Resume with "Resuming P4 (new chat)" below.
+Last updated 2026-12-06 12:00. Start here when resuming. **P4 (DCQCN) is in progress** on branch `p4-dcqcn`
+(pushed, HEAD `a004cb3`; WIP pushes use `--no-verify`, re-approved 2026-12-06). Resume with "Resuming P4 (new chat)" below.
 
 ## Task list
 
@@ -23,24 +22,27 @@ Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days again
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
 | P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — | — |
 
-P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), updated 2026-12-06 10:00:
+P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), updated 2026-12-06 12:00:
 
 | # | Task | Status | ETA (12-06) |
 |---|---|---|---|
-| — | Spec, D40–D60 (plan §14), findings: [rxe](findings/p4-rxe-cnp.md), [calibration](findings/p4-calibration.md), [tuning](findings/p4-dcqcn-tuning.md) | Done | — |
+| — | Spec, D40–D61 (plan §14), findings: [rxe](findings/p4-rxe-cnp.md), [calibration](findings/p4-calibration.md), [tuning](findings/p4-dcqcn-tuning.md) | Done | — |
 | T1–T4 | DCQCN math, NP/CNP+ICRC, QP table, `sch_bpf` rate slots, tcx NP/RP/ECT | Done, QA R1/R1b fixed, both VMs | — |
 | T5 | Calibration: S = 4 arm64 / 32 amd64 (D49) | Done | — |
-| T6 | `mira-rpd`, `mira-dcqcn`; RP-escape fix (QP lookup only via own rdma device, slot re-key, `rp_rekeyed`); D58 stall-aware R_min floor (`MIRA_DCQCN_STALL_MS`, amd64 185 → 9.6 Mb/s) | Done (`ebb2ecb`); fix confirmed on arm64 (rp_unslotted ≤ 0.15%, 7 runs) | — |
+| T6 | `mira-rpd`, `mira-dcqcn`; RP-escape fix (QP lookup only via own rdma device, slot re-key, `rp_rekeyed`); D58 stall-aware R_min floor (`MIRA_DCQCN_STALL_MS`, amd64 185 → 9.6 Mb/s) | Done (`ebb2ecb`). The escape came back in `mira lab verify` (long lab names): root cause `QPT_DEVNAME_MAX` 32 truncated device names so hosts' devices compared equal; fixed `3d5844c` ([finding](findings/p4-rp-escape-devname.md)); paced ≤ 0.64% both arches | — |
 | T7 | Switch derived `ROCE_LOSSLESS`; D55 Kmax = calibrated cap (27 KB / 6.7 KB) | Done | — |
-| T8 | `rp-it` in `smoke-all` | 12-06 10:21: arm64 2/2, amd64 1/2 (still flaky after the D58 floor, see Resuming 4) | fix |
-| T9 | Lab M5 (`-q 1`, amd64 84 KB pool, paced checks, `-T 104` from t2, R3 fixes incl. new `t3-xoff-less`) | amd64 at HEAD (correct 9.6 Mb/s floor): Jain 0.977–0.997, share dev 7–21%, `t3-share` fails 2/6 by ≤0.6 pt (first starter keeps more). D60: 30 s settle + measure later in t3, keep ±20% (done, `7de78ea`); reruns: h2 RP escape, see Resuming 3 | blocked |
+| T8 | `rp-it` in `smoke-all` | arm64 4/4; amd64 fails 6/17 (rxe retry/out-of-seq, any phase, no counted drop; RP ordering ruled out, `a004cb3`). Opus tcpdump round running | 12:50 |
+| T9 | Lab M5 (`-q 1`, amd64 84 KB pool, paced checks, `-T 104` from t2, R3 fixes incl. new `t3-xoff-less`) | amd64 at HEAD (correct 9.6 Mb/s floor): Jain 0.977–0.997, share dev 7–21%, `t3-share` fails 2/6 by ≤0.6 pt (first starter keeps more). D60 30 s settle (`7de78ea`); D61 t3-xoff-less ≤ 100% of t1, t3-util ≥ 75% (`16fbb83`). After `3d5844c`: amd64 2/2 PASS; arm64 all pass at D61 values | reruns |
 | T10 | Golden g2/g3 (D56 relative, D59 g3 B ≥ 75% of A same run, D58 pool, RP-enforced, R3 fixes) | Q01 confirmed: true g3 window 11–12 s; arm64 B = 66–79% of configured (A 88–97%) → D59. g2 passes on arm64. All need reruns at HEAD | reruns |
 | Tune2 | Opus tuning: g3 throughput, M5 amd64 fairness | Done: no ECN/DCQCN knob raises g3 B without pauses; CNP-cap hypothesis rejected; M5 skew follows start order (amd64 VM CPU-saturated in t3). Addendum in findings/p4-dcqcn-tuning.md; runners in `~/mira-tune` | — |
 | R3 | QA (read-only): M5/g2/g3/rp-it criteria | Done: [findings/p4-qa-r3.md](findings/p4-qa-r3.md), 1 P1 (Q01 g3 window timing), 6 P2, 5 P3; Q01–Q12 closed (Q09: no change needed, `cnp_rx` counts only dropped CNPs); verify on VMs in the reruns | — |
-| T11 | Docs: M5 real-vs-modelled (Q08 α timer, Q10 byte counter at tcx egress, restart reorder), `rp/README.md`, status lines, docs-build | Queued | 12:00 |
-| Ref | References `validation/golden/reference/g{2,3}-{aarch64,x86_64}.txt` | arm64 drafts uncommitted (g3 one is a FAIL run) — redo after Tune2 | 12:30 |
-| Gate | `caffeinate -i make smoke-all`, both VMs | Queued | 13:30 |
+| T11 | Docs: M5 real-vs-modelled (Q08 α timer, Q10 byte counter at tcx egress, restart reorder), `rp/README.md`, status lines, docs-build | Done (`dcf77d0`) | — |
+| Ref | References `validation/golden/reference/g{2,3}-{aarch64,x86_64}.txt` | arm64 reruns running (Sonnet, 12:00–13:00); amd64 after the rp-it debug frees the VM | 14:00 |
+| Gate | `caffeinate -i make smoke-all`, both VMs | Queued | 14:15 |
 | Rel | PR, CI, merge, tag `v0.4.0-alpha.1`, publish check, handoff | Queued | 15:00–16:00 |
+
+Known (outside P4, parked): `mira lab reset` once destroyed the lab and then failed deploy ("topology file missing"); the
+next `lab start` after a `stop` failed the same way, a retry worked (seen 2026-12-06 by the debug agent).
 
 Known (P4): restarting `mira-rpd` mid-run can reorder a slotted flow's queued packets (crash/restart only); a `mira-pfcd`
 restart interrupts running flows (as in P3). Sim queue noise (CPU descheduling) biases multi-hop fairness (why D56 is
@@ -85,30 +87,18 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 
 Kickoff prompt: "Resume clab-mira-rdma P4: read CLAUDE.md and docs/handoff.md (top, 'Resuming P4'), then continue."
 
-1. **State check:** `git status` on `p4-dcqcn` (clean, 3 commits ahead of origin; push them first, `--no-verify` is
-   the approved WIP path). `docker ps` on both lab contexts must be empty. Leftovers to delete when allowed:
-   `~/mira-tune/` (Tune2 scratch, its ideas are in the tuning finding), `~/.cache/mira-p4-drafts/` (old arm64 drafts,
-   delete once the new references exist). Rerun logs of 2026-12-06 10:21–10:30: `~/.cache/mira-p4-reruns/`.
-2. **Done 10:00–10:35:** D60 in M5 t3 (30 s settle, `7de78ea`); R3 Q09 closed without a C change (`cnp_rx` is bumped
-   only on the `TC_ACT_SHOT` path); T11 docs (`dcf77d0`: M5 real-vs-modelled, `rp/README.md` dcqcn section, g2/g3
-   README notes with `Measured: (pending reruns at HEAD)` placeholders, status lines).
-3. **BLOCKER, fix first: M5 RP escape on h2 (regression, both arches, 3/3 runs).** Fresh images at `7de78ea`:
-   `mira lab verify m5-ecn-dcqcn` fails `t2-paced-h2` = 100 and `t3-paced-h2` = 99–100 (`rp_unslotted` %: h2's flow
-   never gets a rate slot), while h1 and h4 are paced. Knock-on failures: t2-xoff-less, t3-jain (0.41 arm64 / 0.79 amd64),
-   t3-share, t3-xoff-less, t4-xoff. This is the T6 escape (QP lookup only via own rdma device, slot re-key) coming back,
-   or a regression since `ebb2ecb` (T6 was confirmed on arm64, ≤ 0.15% in 7 runs). rp-it (one sender) does not catch it.
-   Start: `git log ebb2ecb..HEAD -- rp/ labs/m5-ecn-dcqcn/` and h2's `mira-dcqcn show flows` / `rdma res show qp` in a
-   live `mira lab start m5-ecn-dcqcn`. Systematic debugging; Opus if Sonnet fails twice.
-4. **rp-it amd64 flake (D58 floor did NOT fix it):** 1/2 again (arm64 2/2). Failing run: all checks pass except
-   "no rxe retries at the R_min floor": `out_of_seq_request` h2 +6, `rcvd_seq_err` h1 +6, `duplicate_request` h2 +6,
-   `completer_retry_err` h1 +1, 0 qdisc drops, end-of-CE rate 15 Mb/s (above the 9.6 floor). A PSN gap reached the
-   responder first, so suspect loss/reorder in the RP path (slot release at recovery, re-key, unslotted packets
-   overtaking queued ones) rather than an ACK stall. Next: instrumented rp-it sampling rxe counters + `show
-   counters/flows` + switch queue drops each second to find WHEN the gap occurs. Possibly the same root cause as 3.
-5. **Then reruns at HEAD, both arches** (fresh images): `rp-it` ×2, M5 verify ×3 amd64 / ×2 arm64, g2/g3 ×3 each;
-   verify R3 Q01–Q07, Q10–Q12 in them; record `validation/golden/reference/g{2,3}-{aarch64,x86_64}.txt` (header format
-   as g1) and fill the `Measured:` lines in `validation/golden/README.md`; decide g3 D53 fairness check from g3 Jain.
-6. `caffeinate -i make smoke-all` on both VMs, PR, CI, merge (push to `main` with output redirected to a file), tag
+1. **State check:** `git status` on `p4-dcqcn` (clean, pushed). `docker ps` on both lab contexts empty, no stale
+   `~/.mira/labs/*/mira-verify-*` dirs. Delete `~/.cache/mira-p4-drafts/` once the new references exist (approved).
+2. **Done 12-06 morning:** D60 (`7de78ea`), Q09 closed, T11 docs (`dcf77d0`), D61 (`16fbb83`), M5 RP escape fixed
+   (`3d5844c`: device names were cut at 31 chars, `mira lab verify` names made all hosts' devices equal).
+3. **rp-it amd64 flake** ([finding](findings/p4-rp-escape-devname.md) and `a004cb3`): 6/17 amd64 runs show rxe
+   retries (`completer_retry_err` +1–2, `out_of_seq_request` h2 +2–4) in every phase, slots held, no counted drop;
+   PFC-only 0/4 (weak). Next: tcpdump BTH PSNs on h1/h2 eth1 around a failing run (wire gap vs rxe on h1). Then decide
+   with the user: fix, or the amd64 retry check becomes a WARN known issue.
+4. **Reruns at HEAD:** arm64 (rp-it ×2, M5 ×2, g2/g3 ×3, references g{2,3}-aarch64) running; then amd64 (M5 ×3, g2/g3
+   ×3, references g{2,3}-x86_64) and fill the `Measured:` lines in `validation/golden/README.md`; decide the g3 D53
+   fairness check from g3 Jain.
+5. `caffeinate -i make smoke-all` on both VMs, PR, CI, merge (push to `main` with output redirected to a file), tag
    `v0.4.0-alpha.1`, verify the image publish, update this handoff, clean the workspace; leave the VMs up.
 
 ## P3 notes (history)
