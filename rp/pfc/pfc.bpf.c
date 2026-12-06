@@ -365,8 +365,11 @@ static struct sk_buff *pop_slot(__u32 s)
 static __always_inline void set_qlen(__u32 s)
 {
 	__u32 k = s & (MIRA_FLOW_SLOTS - 1), *q = bpf_map_lookup_elem(&slot_qlen, &k);
+	__u64 i = k;
+	barrier_var(i); /* the lookup spilled k: re-derive the bound for the verifier */
+	i &= MIRA_FLOW_SLOTS - 1;
 	if (q)
-		*q = slot_cnt[k];
+		*q = slot_cnt[i];
 }
 
 static __always_inline void count(void *map, __u32 p)
