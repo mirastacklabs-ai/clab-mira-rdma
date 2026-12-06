@@ -46,7 +46,7 @@ func newLab(out io.Writer, tty bool) *cobra.Command {
 		ctx := runner.ResolveContext(dockerContext, os.Getenv, runtime.GOOS)
 		d := &runner.Docker{Context: ctx, ClabImage: runner.ClabImage(os.Getenv), HostImage: runner.HostImage(version, os.Getenv),
 			SwitchImage: runner.SwitchImage(version, os.Getenv), PortSpeed: runner.PortSpeed(ctx, os.Getenv),
-			TimeScale: runner.TimeScale(ctx, os.Getenv)}
+			TimeScale: runner.TimeScale(ctx, os.Getenv), StallMs: runner.StallMs(ctx, os.Getenv)}
 		return &lab.Engine{
 			Labs: all, Exec: d, Clab: d, Store: lab.Store{Path: filepath.Join(home, "state.json")}, Home: home, Context: ctx,
 			Out: out, Color: tty && !noColor,

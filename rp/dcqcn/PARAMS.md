@@ -46,6 +46,9 @@ Rate decrease (section 3.2): `Rt = Rc; Rc = Rc (1 - alpha/2); alpha = (1-g) alph
 
 - Sim parameters: rates keep their fraction of line; timers and N x S; `B_sim = B_real x (sim/real) x S` (spec section 3).
 - R_min floor: `2 x 64 x (MTU + 58) x 8 / T_ack` (`dcqcn_rmin_floor_kbps`; 1500 B, 268 ms gives 5.95 Mb/s).
+  Modelled, not real: on the amd64 (QEMU) lab VM the floor also allows for ACK stalls (D58): the larger of the above and
+  `64 x (MTU + 58) x 8 / (T_ack - T_stall)` (`dcqcn_rmin_floor_stall_kbps`), with `MIRA_DCQCN_STALL_MS` set by `mira`
+  (arm64 0, amd64 185 ms: 9.6 Mb/s). Real NICs do not stall like this.
 
 ## Modelled, not real (host agent)
 

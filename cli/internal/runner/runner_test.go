@@ -92,6 +92,20 @@ func TestTimeScale(t *testing.T) {
 	}
 }
 
+func TestStallMs(t *testing.T) {
+	cases := []struct{ name, ctx, override, want string }{
+		{"amd64 VM", "colima-mira-amd64", "", "185"},
+		{"arm64 VM", "colima-mira", "", "0"},
+		{"current context", "", "", "0"},
+		{"override", "colima-mira-amd64", "100", "100"},
+	}
+	for _, c := range cases {
+		if got := StallMs(c.ctx, env(map[string]string{"MIRA_DCQCN_STALL_MS": c.override})); got != c.want {
+			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestClabImage(t *testing.T) {
 	if got := ClabImage(env(nil)); got != "ghcr.io/srl-labs/clab:0.83.0" {
 		t.Errorf("default %q", got)

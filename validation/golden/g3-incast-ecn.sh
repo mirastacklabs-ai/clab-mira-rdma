@@ -85,7 +85,7 @@ echo "[B] DCQCN: h4 cnp_sent=$cnp_sent cnp_suppressed=$(hc h4 cnp_suppressed) np
 cr_ok=0
 for h in h1 h2 h3; do
   rx=$(hc "$h" cnp_rx); cuts=$(hc "$h" rate_cuts)
-  echo "[B] $h: cnp_rx=$rx rate_cuts=$cuts ect_set=$(hc "$h" ect_set) rp_slots_full=$(hc "$h" rp_slots_full)"
+  echo "[B] $h: cnp_rx=$rx rate_cuts=$cuts ect_set=$(hc "$h" ect_set) rp_slots_full=$(hc "$h" rp_slots_full) rp_unslotted=$(hc "$h" rp_unslotted) rp_rekeyed=$(hc "$h" rp_rekeyed)"
   ((rx > 0 && cuts > 0)) || cr_ok=1
   head -6 "$OUT/flows.$h"
 done

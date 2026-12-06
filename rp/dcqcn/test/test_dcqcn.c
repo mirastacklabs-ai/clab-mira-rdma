@@ -446,6 +446,14 @@ static int test_scaling_numbers(void)
 	      (unsigned long long)o.rmin_kbps, (unsigned long long)o.byte_thresh);
 	CHECK(dcqcn_rmin_floor_kbps(1500, 268000000ULL) == 5952, "floor %llu",
 	      (unsigned long long)dcqcn_rmin_floor_kbps(1500, 268000000ULL));
+	/* D58: stall allowance. arm64 (stall 0): the 2x floor; amd64 (185 ms of 268 ms): 64 x 1558 x 8 / 83 ms = 9610 kb/s */
+	CHECK(dcqcn_rmin_floor_stall_kbps(1500, 268000000ULL, 0) == 5952, "stall 0 floor");
+	CHECK(dcqcn_rmin_floor_stall_kbps(1500, 268000000ULL, 185000000ULL) == 9610, "amd64 floor %llu",
+	      (unsigned long long)dcqcn_rmin_floor_stall_kbps(1500, 268000000ULL, 185000000ULL));
+	CHECK(dcqcn_rmin_floor_stall_kbps(1500, 268000000ULL, 100000000ULL) == 5952,
+	      "a small stall keeps the larger 2x floor (64 x 1558 x 8 / 168 ms = 4748 < 5952)");
+	CHECK(dcqcn_rmin_floor_stall_kbps(1500, 268000000ULL, 268000000ULL) == UINT64_MAX &&
+	      dcqcn_rmin_floor_stall_kbps(1500, 268000000ULL, 300000000ULL) == UINT64_MAX, "stall >= timeout refused");
 	/* bad input is refused, not fixed up */
 	CHECK(dcqcn_params_scale(&o, 0, 25, 0) < 0 && dcqcn_params_scale(&o, 1000, 0, 0) < 0 &&
 	      dcqcn_params_scale(&o, 5, 1, 1000000) < 0, "bad input accepted");

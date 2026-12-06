@@ -9,28 +9,28 @@ topology:
   nodes:
     h1:
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
-      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}", MIRA_DCQCN: "${MIRA_DCQCN:-off}", MIRA_DCQCN_TIME_SCALE: "${MIRA_DCQCN_TIME_SCALE:-}"}
+      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}", MIRA_DCQCN: "${MIRA_DCQCN:-off}", MIRA_DCQCN_TIME_SCALE: "${MIRA_DCQCN_TIME_SCALE:-}", MIRA_DCQCN_STALL_MS: "${MIRA_DCQCN_STALL_MS:-}"}
       exec:
         - ip addr add 10.0.1.1/24 dev eth1
         - ip link set eth1 mtu 1500 up
         - ip route replace 10.0.0.0/16 via 10.0.1.254
     h2:
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
-      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}", MIRA_DCQCN: "${MIRA_DCQCN:-off}", MIRA_DCQCN_TIME_SCALE: "${MIRA_DCQCN_TIME_SCALE:-}"}
+      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}", MIRA_DCQCN: "${MIRA_DCQCN:-off}", MIRA_DCQCN_TIME_SCALE: "${MIRA_DCQCN_TIME_SCALE:-}", MIRA_DCQCN_STALL_MS: "${MIRA_DCQCN_STALL_MS:-}"}
       exec:
         - ip addr add 10.0.2.1/24 dev eth1
         - ip link set eth1 mtu 1500 up
         - ip route replace 10.0.0.0/16 via 10.0.2.254
     h3:
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
-      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}", MIRA_DCQCN: "${MIRA_DCQCN:-off}", MIRA_DCQCN_TIME_SCALE: "${MIRA_DCQCN_TIME_SCALE:-}"}
+      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}", MIRA_DCQCN: "${MIRA_DCQCN:-off}", MIRA_DCQCN_TIME_SCALE: "${MIRA_DCQCN_TIME_SCALE:-}", MIRA_DCQCN_STALL_MS: "${MIRA_DCQCN_STALL_MS:-}"}
       exec:
         - ip addr add 10.0.3.1/24 dev eth1
         - ip link set eth1 mtu 1500 up
         - ip route replace 10.0.0.0/16 via 10.0.3.254
     h4:
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
-      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}", MIRA_DCQCN: "${MIRA_DCQCN:-off}", MIRA_DCQCN_TIME_SCALE: "${MIRA_DCQCN_TIME_SCALE:-}"}
+      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}", MIRA_DCQCN: "${MIRA_DCQCN:-off}", MIRA_DCQCN_TIME_SCALE: "${MIRA_DCQCN_TIME_SCALE:-}", MIRA_DCQCN_STALL_MS: "${MIRA_DCQCN_STALL_MS:-}"}
       exec:
         - ip addr add 10.0.4.1/24 dev eth1
         - ip link set eth1 mtu 1500 up

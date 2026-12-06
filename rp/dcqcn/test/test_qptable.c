@@ -119,6 +119,12 @@ int main(void)
 	EXPECT(e && e->rqpn == 0x22 && !strcmp(e->dev, "rxe0") && e->port == 1 && e->type == 2, "rxe0 entry 0x11");
 	e = qpt_by_dev_lqpn(&t, 1, 0x11);
 	EXPECT(e && e->rqpn == 0x31 && !strcmp(e->dev, "rxe1"), "same lqpn on the second device is distinct");
+	e = qpt_by_name_lqpn(&t, "rxe1", 0x11);
+	EXPECT(e && e->rqpn == 0x31, "selection by device name picks that device's QP");
+	e = qpt_by_name_lqpn(&t, "rxe0", 0x11);
+	EXPECT(e && e->rqpn == 0x22, "same lqpn, other device name: its own QP");
+	EXPECT(!qpt_by_name_lqpn(&t, NULL, 0x11) && !qpt_by_name_lqpn(&t, "", 0x11) && !qpt_by_name_lqpn(&t, "rxe9", 0x11),
+	       "no / empty / unknown device name matches nothing (fail closed)");
 	EXPECT(!qpt_by_dev_lqpn(&t, 0, 0x13) && !qpt_by_dev_lqpn(&t, 0, 0x14) && !qpt_by_dev_lqpn(&t, 1, 0x12),
 	       "UD / unconnected / other-device QPs not found");
 
