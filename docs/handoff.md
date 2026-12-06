@@ -5,20 +5,42 @@ PR #6), tagged `v0.3.0-alpha.1`. **Next: P4 (DCQCN)**: plan first (Opus), ask th
 
 ## Task list
 
-| # | Task | Status | Where |
+Updated 2026-12-06 06:40. ETAs at the observed pace (P0–P3 took 6.5 days against about 7 planned weeks).
+
+| # | Task | Status | Done / ETA | Where |
+|---|---|---|---|---|
+| P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | 11-29 | `main` |
+| P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | 11-30 | `main` |
+| P2 | Switch v1: `mira-swd`, QoS, WRED/ECN, `mira-cli`, `/metrics`, M2 | Done, `v0.2.0-alpha.1` | 12-03 | `main` |
+| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4, golden g1/g4 | Done, `v0.3.0-alpha.1` | 12-05 | `main` |
+| P4 | DCQCN `mira-rpd`, CNP path; M5, g2/g3 → `v0.4.0-alpha.1` | **In progress** (see below) | 12-06 ~12:30 | `p4-dcqcn` |
+| P5 | TopoViewer pack, Grafana, lab panel, host `/metrics` (D47) | Queued | 12-08 | — |
+| P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | 12-12 | — |
+| B | Prebuilt `mira` binaries (release workflow) | Queued (with P6) | 12-12 | — |
+| C | Close-out: diagrams refresh | Queued (last) | 12-13; v1.0 ~12-13 (buffer 12-15) | — |
+| K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | ~0.5 day after release | — |
+| CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
+| P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — | — |
+
+P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8):
+
+| # | Task | Status | ETA (12-06) |
 |---|---|---|---|
-| P0 | Foundations: lab VMs, `mira doctor`, `mira-host` image, signing | Done | `main` |
-| P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
-| P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
-| P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; labs M3–M4, golden g1/g4 | Done, `v0.3.0-alpha.1` | `main` |
-| P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | **In progress**: spec + D40–D54 done; wave 1 (math, CNP, qdisc slots, tcx) committed; T5 calibration, T6 agent running | `p4-dcqcn` |
-| P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
-| P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
-| K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | — |
-| B | Prebuilt `mira` binaries (release workflow) | Queued (with P6) | — |
-| CI | Optional: run lab tests in CI in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — |
-| C | Close-out: diagrams refresh | Queued (last) | — |
-| P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — |
+| — | Spec, D40–D54, rxe finding ([findings/p4-rxe-cnp.md](findings/p4-rxe-cnp.md)) | Done | — |
+| T1/T2 | DCQCN math, NP filter, CNP + ICRC, QP table, `make rp-test` | Done, QA R1 fixed | — |
+| T3 | Per-QP rate slots in the `sch_bpf` host qdisc | Done, QA R1b fixed; arm64 verified | amd64 07:05–07:40 |
+| T4 | `dcqcn.bpf.c` tcx NP/RP/ECT | Done, QA fixed; arm64 PASS | amd64 07:05–07:15 |
+| T5 | Calibration: S, ECN floors/caps, R_min per arch | Running | 07:05 |
+| T6 | `mira-rpd`, `mira-dcqcn`, image wiring | Code done; arm64 end-to-end test running | 08:00 |
+| T7 | Switch derived `ROCE_LOSSLESS` profile, `show wred` | Done; caps from T5 | 07:15 |
+| R2 | QA: tcx + `mira-rpd` | Queued | 08:20 |
+| T8 | `rp-it` component test in `smoke-all` | Queued | 09:00 |
+| T9 | Lab M5 in `mira lab verify` | Queued | 10:00 |
+| T10 | Golden g2, g3 + per-arch references | Queued | 10:30 |
+| R3 | QA: M5/g2/g3 criteria | Queued | 10:50 |
+| T11 | Docs, handoff, status lines | Queued | 10:45 |
+| Gate | `caffeinate -i make smoke-all`, both VMs | Queued | 11:30 |
+| Rel | PR, CI, merge, tag `v0.4.0-alpha.1`, publish check | Queued | 12:30 |
 
 Phase cadence (D23): plan → build → gate → merge → tag, then report and continue. WIP pushes on a phase branch skip
 the hook (`--no-verify`, approved 2026-12-01); `caffeinate -i make smoke-all` must pass before a phase merges.
