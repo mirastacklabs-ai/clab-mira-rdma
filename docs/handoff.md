@@ -87,7 +87,8 @@ Kickoff prompt: "Resume clab-mira-rdma P4: read CLAUDE.md and docs/handoff.md (t
 1. **State check:** `git status` on `p4-dcqcn`. Expect uncommitted: `validation/golden/reference/g2-aarch64.txt`,
    `g3-aarch64.txt` (drafts; redo), and Tune2's addendum in `docs/findings/p4-dcqcn-tuning.md` plus any param
    proposals (review, then commit). `docker ps` on both lab contexts must be empty (a dead agent can leave a lab:
-   `containerlab destroy --cleanup`). No worktrees in `~/.cache/mira-wt-*` should remain (remove stale ones).
+   `containerlab destroy --cleanup`). No worktrees in `~/.cache/mira-wt-*` should remain (remove stale ones). Tune2 runs from a scratch copy
+   `~/mira-tune/` (not git): read its `run.sh`/`tune.sh` sweep if useful, then delete it.
    Old-chat scratch data (may be gone): `/private/tmp/claude-501/s/851551215996/scratchpad/` (M5 amd64 `v1-3.log`,
    `m5-amd64-data.md`, `tune/`).
 2. **Act on Tune2:** apply its proposed defaults/lab settings if defensible; if arm64 g3 can't hold ≥ 90%, or amd64
