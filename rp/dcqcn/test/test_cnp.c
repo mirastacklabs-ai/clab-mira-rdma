@@ -58,7 +58,7 @@ int main(void)
 	EXPECT(cnp_crc32(0, (const uint8_t *)"123456789", 9) == 0xCBF43926u, "crc32 check value");
 
 	/* ICRC of the non-CNP packet */
-	icrc = roce_icrc(send_golden + 14, sizeof(send_golden) - 14 - 4);
+	EXPECT(roce_icrc(send_golden + 14, sizeof(send_golden) - 14 - 4, &icrc) == 0, "icrc status");
 	EXPECT(icrc == 0x33ba243cu, "SEND_ONLY icrc 0x%08x, want 0x33ba243c", icrc);
 
 	/* Masking: ToS, TTL, IPv4 checksum, UDP checksum and BTH byte 4 (FECN/BECN) must not change the ICRC;
@@ -71,7 +71,11 @@ int main(void)
 	m[34 + 6] ^= 0x33;
 	m[34 + 7] ^= 0xCC;
 	m[42 + 4] ^= 0xC0;
-	EXPECT(roce_icrc(m + 14, sizeof(m) - 18) == icrc, "masked fields changed the ICRC");
+	{
+		uint32_t v = 0;
+
+		EXPECT(roce_icrc(m + 14, sizeof(m) - 18, &v) == 0 && v == icrc, "masked fields changed the ICRC");
+	}
 	{
 		static const size_t unmasked[] = { 14 + 12, 14 + 19, 34, 35, 36, 37, 42, 42 + 1, 42 + 2, 42 + 5, 42 + 7,
 						   42 + 8, 42 + 11, 42 + 12 };
@@ -79,9 +83,23 @@ int main(void)
 		for (size_t i = 0; i < sizeof(unmasked) / sizeof(unmasked[0]); i++) {
 			memcpy(m, send_golden, sizeof(m));
 			m[unmasked[i]] ^= 0x01;
-			EXPECT(roce_icrc(m + 14, sizeof(m) - 18) != icrc, "byte %zu is covered by the ICRC but did not change it",
-			       unmasked[i]);
+			uint32_t v = icrc;
+
+			EXPECT(roce_icrc(m + 14, sizeof(m) - 18, &v) == 0 && v != icrc,
+			       "byte %zu is covered by the ICRC but did not change it", unmasked[i]);
 		}
+	}
+
+	/* errors are reported, not folded into the CRC value */
+	{
+		uint32_t v;
+
+		memcpy(m, send_golden, sizeof(m));
+		m[14] = 0x46; /* IPv4 with options */
+		EXPECT(roce_icrc(m + 14, sizeof(m) - 18, &v) == -1, "IHL != 5 must fail");
+		m[14] = 0x65; /* version 6 */
+		EXPECT(roce_icrc(m + 14, sizeof(m) - 18, &v) == -1, "version != 4 must fail");
+		EXPECT(roce_icrc(send_golden + 14, 39, &v) == -1, "short packet must fail");
 	}
 
 	/* CNP field values (Annex A17) */
@@ -103,7 +121,7 @@ int main(void)
 			p.saddr = rnd(&r);
 			p.daddr = rnd(&r);
 			cnp_build(b, sizeof(b), &p);
-			v = roce_icrc(b + 14, CNP_FRAME_LEN - 18);
+			roce_icrc(b + 14, CNP_FRAME_LEN - 18, &v);
 			if (memcmp(&b[CNP_FRAME_LEN - 4], &(uint8_t[4]){ v, v >> 8, v >> 16, v >> 24 }, 4)) {
 				fprintf(stderr, "FAIL random CNP %d: ICRC mismatch\n", i);
 				fails++;

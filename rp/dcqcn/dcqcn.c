@@ -50,6 +50,8 @@ void dcqcn_init(struct dcqcn_state *s, const struct dcqcn_params *p, uint64_t no
 
 bool dcqcn_on_cnp(struct dcqcn_state *s, const struct dcqcn_params *p, uint64_t now_ns)
 {
+	/* settle the timers that expired before this CNP, so they don't see (and are not reset by) it */
+	dcqcn_on_tick(s, p, now_ns);
 	s->cnp_in_period = true;
 	if (p->reduce_gap_ns && s->cut_seen && now_ns - s->last_cut_ns < p->reduce_gap_ns)
 		return false;
@@ -69,6 +71,12 @@ bool dcqcn_on_cnp(struct dcqcn_state *s, const struct dcqcn_params *p, uint64_t 
 	return true;
 }
 
+/*
+ * At most DCQCN_MAX_CATCHUP expired periods of each timer are replayed per call; if the caller was away longer
+ * (clock jump, stalled agent) the remaining periods are skipped and the deadline resynchronises to now + period.
+ * With 64 periods at alpha g = 2^-8 that is already a 22% alpha decay, and 64 increase events are far beyond
+ * fast recovery, so the skipped periods change the state by little.
+ */
 void dcqcn_on_tick(struct dcqcn_state *s, const struct dcqcn_params *p, uint64_t now_ns)
 {
 	int n;
@@ -142,29 +150,34 @@ void dcqcn_params_real(struct dcqcn_params *p)
 	p->f_stages = 5;                   /* paper */
 }
 
-void dcqcn_params_scale(struct dcqcn_params *out, uint64_t sim_mbps, uint32_t time_scale, uint64_t rmin_floor_kbps)
+int dcqcn_params_valid(const struct dcqcn_params *p)
+{
+	return p->line_kbps > 0 && p->rmin_kbps > 0 && p->rmin_kbps <= p->line_kbps && p->rai_kbps > 0 &&
+	       p->rai_kbps <= p->line_kbps && p->rhai_kbps >= p->rai_kbps && p->rhai_kbps <= p->line_kbps &&
+	       p->t_alpha_ns > 0 && p->t_inc_ns > 0 && p->np_k_ns > 0 && p->g_shift >= 1 && p->g_shift <= 20 &&
+	       p->f_stages >= 1 && p->f_stages <= 1000 ? 1 : 0;
+}
+
+int dcqcn_params_scale(struct dcqcn_params *out, uint64_t sim_mbps, uint32_t time_scale, uint64_t rmin_floor_kbps)
 {
 	struct dcqcn_params r;
 	uint64_t sim = sim_mbps * 1000ULL; /* kb/s */
-	uint64_t s = time_scale ? time_scale : 1;
+	uint64_t s = time_scale;
 
+	if (!sim_mbps || sim_mbps > 100000000ULL || !s || s > 1000000ULL)
+		return -1;
 	dcqcn_params_real(&r);
 	*out = r;
 	out->line_kbps = sim;
 	out->rai_kbps = r.rai_kbps * sim / r.line_kbps;
 	out->rhai_kbps = r.rhai_kbps * sim / r.line_kbps;
 	out->rmin_kbps = max_u64(r.rmin_kbps * sim / r.line_kbps, rmin_floor_kbps);
-	if (out->rmin_kbps > sim)
-		out->rmin_kbps = sim;
-	if (out->rai_kbps < 1)
-		out->rai_kbps = 1;
-	if (out->rhai_kbps < out->rai_kbps)
-		out->rhai_kbps = out->rai_kbps;
 	out->byte_thresh = r.byte_thresh * sim / r.line_kbps * s;
 	out->t_alpha_ns = r.t_alpha_ns * s;
 	out->t_inc_ns = r.t_inc_ns * s;
 	out->np_k_ns = r.np_k_ns * s;
 	out->reduce_gap_ns = r.reduce_gap_ns * s;
+	return dcqcn_params_valid(out) ? 0 : -1; /* e.g. R_AI rounds to 0 on a very slow port, or the floor exceeds line */
 }
 
 uint64_t dcqcn_rmin_floor_kbps(uint32_t mtu, uint64_t ack_timeout_ns)

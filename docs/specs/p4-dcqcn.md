@@ -114,7 +114,7 @@ State: current rate `Rc`, target rate `Rt`, `α`, timer stage `T`, byte stage `B
 `Rc = Rt = line`, `α = 1`.
 
 - **CNP received:** `Rt ← Rc`; `Rc ← max(R_min, Rc × (1 − α/2))`; `α ← (1 − g)·α + g`; `T = BC = 0`; restart the
-  rate-increase timer, clear the byte accumulator. Optional: at most one cut per `rate_reduce_period` (default = K).
+  rate-increase timer, clear the byte accumulator. Optional hold-off `rate_reduce_period` (at most one cut per period), **default off**: the NP already limits CNPs to one per K per QP, so a second limit would only delay the reaction.
 - **Alpha timer** (period `T_α`): if no CNP arrived in the last period, `α ← (1 − g)·α`.
 - **Increase events:** the rate timer (period `T_i`) fires → `T += 1`; every `B` bytes sent → `BC += 1`. On each event:
   - fast recovery, `max(T, BC) < F`: `Rc ← (Rt + Rc)/2`;

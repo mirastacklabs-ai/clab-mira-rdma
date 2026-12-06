@@ -72,8 +72,13 @@ void dcqcn_params_real(struct dcqcn_params *p);
 /*
  * Scale the real defaults to a sim port of sim_mbps and time scale S (spec 3): rates keep their fraction of line,
  * timers and NP interval x S, byte counter x (sim/real) x S. rmin_kbps = max(scaled, rmin_floor_kbps).
+ * Returns 0, or -1 (out undefined) if the input is out of range (sim_mbps or S zero/huge) or the result is not
+ * dcqcn_params_valid (nothing is silently clamped).
  */
-void dcqcn_params_scale(struct dcqcn_params *out, uint64_t sim_mbps, uint32_t time_scale, uint64_t rmin_floor_kbps);
+int dcqcn_params_scale(struct dcqcn_params *out, uint64_t sim_mbps, uint32_t time_scale, uint64_t rmin_floor_kbps);
+/* 1 if the parameters are usable: line, rmin <= line, rai <= rhai <= line > 0, timers > 0, 1 <= g_shift <= 20, F >= 1. */
+int dcqcn_params_valid(const struct dcqcn_params *p);
+
 /* R_min floor: 2 x 64 skbs x (mtu + 58) x 8 bits per RC ACK timeout (spec 3), kb/s. */
 uint64_t dcqcn_rmin_floor_kbps(uint32_t mtu, uint64_t ack_timeout_ns);
 

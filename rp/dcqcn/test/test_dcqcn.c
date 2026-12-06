@@ -71,7 +71,8 @@ static int prop_bounds(int prop)
 	return 0;
 }
 
-/* P2: a CNP never raises Rc and always raises alpha (unless already 1); Rt becomes the old Rc when it cuts */
+/* P2: a CNP never raises Rc and always raises alpha (unless already 1); Rt becomes the old Rc when it cuts.
+ * on_cnp first settles expired timers (which may legitimately raise Rc), so the baseline is taken after that. */
 static int prop_cnp(int prop)
 {
 	for (int c = 0; c < CASES; c++) {
@@ -86,8 +87,9 @@ static int prop_cnp(int prop)
 			int ev;
 
 			step(&s, &p, &now, &r);
-			b = s;
 			now += rnd(&r) % p.t_inc_ns;
+			dcqcn_on_tick(&s, &p, now);
+			b = s;
 			ev = dcqcn_on_cnp(&s, &p, now);
 			CHECK(s.rc <= b.rc, SEEDFMT " Rc rose %llu -> %llu", SEEDARGS, (unsigned long long)b.rc,
 			      (unsigned long long)s.rc);
@@ -95,10 +97,11 @@ static int prop_cnp(int prop)
 				CHECK(b.alpha == DCQCN_ONE ? s.alpha == DCQCN_ONE : s.alpha > b.alpha,
 				      SEEDFMT " alpha %llu -> %llu", SEEDARGS, (unsigned long long)b.alpha,
 				      (unsigned long long)s.alpha);
-				CHECK(s.rt == (b.rc > p.rmin_kbps ? b.rc : p.rmin_kbps) || s.rt == b.rc ||
-				      s.rt == p.rmin_kbps, SEEDFMT " Rt=%llu", SEEDARGS, (unsigned long long)s.rt);
+				CHECK(s.rt == b.rc, SEEDFMT " Rt=%llu, want old Rc %llu", SEEDARGS, (unsigned long long)s.rt,
+				      (unsigned long long)b.rc);
 			} else {
-				CHECK(s.rc == b.rc && s.alpha == b.alpha, SEEDFMT " hold-off changed state", SEEDARGS);
+				CHECK(s.rc == b.rc && s.alpha == b.alpha && s.rt == b.rt, SEEDFMT " hold-off changed state",
+				      SEEDARGS);
 			}
 		}
 	}
@@ -198,7 +201,7 @@ static int prop_determinism(int prop)
 	return 0;
 }
 
-/* P6: parameter scaling preserves fractions (within 1 kb/s), timers x S, floor and bounds hold */
+/* P6: parameter scaling preserves fractions (within 1 kb/s), timers x S, floor and bounds hold; bad input is refused */
 static int prop_scaling(int prop)
 {
 	for (int c = 0; c < CASES; c++) {
@@ -207,19 +210,24 @@ static int prop_scaling(int prop)
 		uint32_t s = rnd_range(&r, 1, 500);
 		struct dcqcn_params re, o;
 		uint64_t sim = mbps * 1000;
+		int rc;
 
 		dcqcn_params_real(&re);
-		dcqcn_params_scale(&o, mbps, s, floor_k);
+		rc = dcqcn_params_scale(&o, mbps, s, floor_k);
+		CHECK((rc == 0) == (floor_k <= sim), SEEDFMT " rc=%d floor=%llu sim=%llu", SEEDARGS, rc,
+		      (unsigned long long)floor_k, (unsigned long long)sim);
+		if (rc)
+			continue;
+		CHECK(dcqcn_params_valid(&o), SEEDFMT " scaled params invalid", SEEDARGS);
 		CHECK(o.line_kbps == sim, SEEDFMT " line", SEEDARGS);
-		/* exact fractions (rai = line/1000 real) : |scaled - real*sim/real_line| < 1 kb/s */
-		CHECK(o.rai_kbps * re.line_kbps <= re.rai_kbps * sim + re.line_kbps * 1 &&
-		      o.rai_kbps * re.line_kbps + re.line_kbps >= re.rai_kbps * sim, SEEDFMT " rai %llu", SEEDARGS,
+		/* |scaled - real*sim/real_line| < 1 kb/s */
+		CHECK(o.rai_kbps * re.line_kbps <= re.rai_kbps * sim &&
+		      o.rai_kbps * re.line_kbps + re.line_kbps > re.rai_kbps * sim, SEEDFMT " rai %llu", SEEDARGS,
 		      (unsigned long long)o.rai_kbps);
 		CHECK(o.t_alpha_ns == re.t_alpha_ns * s && o.t_inc_ns == re.t_inc_ns * s && o.np_k_ns == re.np_k_ns * s,
 		      SEEDFMT " timers", SEEDARGS);
 		CHECK(o.byte_thresh == re.byte_thresh * sim / re.line_kbps * s, SEEDFMT " B", SEEDARGS);
-		CHECK(o.rmin_kbps >= floor_k || o.rmin_kbps == sim, SEEDFMT " rmin floor", SEEDARGS);
-		CHECK(o.rmin_kbps <= sim && o.rai_kbps >= 1 && o.rhai_kbps >= o.rai_kbps, SEEDFMT " ordering", SEEDARGS);
+		CHECK(o.rmin_kbps >= floor_k, SEEDFMT " rmin floor", SEEDARGS);
 		CHECK(o.g_shift == re.g_shift && o.f_stages == re.f_stages, SEEDFMT " g/F unscaled", SEEDARGS);
 	}
 	return 0;
@@ -251,12 +259,223 @@ static int prop_np(int prop)
 	return 0;
 }
 
+/* ---- reference model: double precision, applied to one event at a time from the integer state (no accumulation) ---- */
+
+struct refst {
+	double rc, rt, alpha;
+};
+
+static void ref_increase(struct refst *x, const struct dcqcn_params *p, uint32_t t, uint32_t bc)
+{
+	uint32_t mx = t > bc ? t : bc, mn = t < bc ? t : bc;
+
+	if (mx < p->f_stages) {
+	} else if (mn > p->f_stages) {
+		x->rt += (double)(mn - p->f_stages) * (double)p->rhai_kbps;
+	} else {
+		x->rt += (double)p->rai_kbps;
+	}
+	if (x->rt > (double)p->line_kbps)
+		x->rt = (double)p->line_kbps;
+	x->rc = (x->rt + x->rc) / 2;
+	if (x->rc > x->rt)
+		x->rc = x->rt;
+	if (x->rc < (double)p->rmin_kbps)
+		x->rc = (double)p->rmin_kbps;
+}
+
+static struct refst ref_of(const struct dcqcn_state *s)
+{
+	struct refst x = { (double)s->rc, (double)s->rt, (double)s->alpha / (double)DCQCN_ONE };
+
+	return x;
+}
+
+#define NEAR(a, b, tol) ((a) - (b) <= (tol) && (b) - (a) <= (tol))
+
+/* P8: each event matches the double-precision model: Rt exactly, Rc within 1 kb/s, alpha within 2 Q20 ulp */
+static int prop_reference(int prop)
+{
+	for (int c = 0; c < CASES; c++) {
+		uint64_t r = seed_of(prop, c), now = 0;
+		struct dcqcn_params p;
+		struct dcqcn_state s;
+		double g, ulp = 2.0 / (double)DCQCN_ONE;
+
+		rand_params(&p, &r);
+		p.reduce_gap_ns = 0;
+		g = 1.0 / (double)(1ULL << p.g_shift);
+		dcqcn_init(&s, &p, now);
+		for (int i = 0; i < 150; i++) {
+			struct refst x = ref_of(&s);
+			int kind = rnd(&r) % 4;
+
+			if (kind == 0) { /* CNP strictly inside the current periods */
+				uint64_t lim = s.next_alpha_ns < s.next_inc_ns ? s.next_alpha_ns : s.next_inc_ns;
+
+				if (lim <= now + 1)
+					continue;
+				now += rnd(&r) % (lim - now);
+				dcqcn_on_cnp(&s, &p, now);
+				x.rt = x.rc;
+				x.rc = x.rc * (1.0 - x.alpha / 2);
+				if (x.rc < (double)p.rmin_kbps)
+					x.rc = (double)p.rmin_kbps;
+				x.alpha = (1 - g) * x.alpha + g;
+				if (x.alpha > 1)
+					x.alpha = 1;
+			} else if (kind == 1) { /* exactly the alpha timer */
+				if (s.next_alpha_ns >= s.next_inc_ns)
+					continue;
+				now = s.next_alpha_ns;
+				if (!s.cnp_in_period)
+					x.alpha = (1 - g) * x.alpha;
+				dcqcn_on_tick(&s, &p, now);
+			} else if (kind == 2) { /* exactly the increase timer */
+				if (s.next_inc_ns >= s.next_alpha_ns)
+					continue;
+				now = s.next_inc_ns;
+				ref_increase(&x, &p, s.t_stage, s.bc_stage);
+				dcqcn_on_tick(&s, &p, now);
+			} else { /* exactly one byte stage */
+				if (!p.byte_thresh)
+					continue;
+				ref_increase(&x, &p, s.t_stage, s.bc_stage);
+				dcqcn_on_bytes(&s, &p, p.byte_thresh - s.byte_acc);
+			}
+			CHECK(NEAR(x.rt, (double)s.rt, 0.0), SEEDFMT " kind %d step %d: Rt %llu, model %.1f", SEEDARGS,
+			      kind, i, (unsigned long long)s.rt, x.rt);
+			CHECK(NEAR(x.rc, (double)s.rc, 1.0), SEEDFMT " kind %d step %d: Rc %llu, model %.1f", SEEDARGS, kind, i,
+			      (unsigned long long)s.rc, x.rc);
+			CHECK(NEAR(x.alpha, (double)s.alpha / (double)DCQCN_ONE, ulp), SEEDFMT " kind %d step %d: alpha", SEEDARGS,
+			      kind, i);
+		}
+	}
+	return 0;
+}
+
+static struct dcqcn_params tp(void)
+{
+	struct dcqcn_params p = { .line_kbps = 100000000, .rmin_kbps = 1000, .rai_kbps = 10, .rhai_kbps = 100,
+				  .byte_thresh = 1000, .t_alpha_ns = 100, .t_inc_ns = 1000, .np_k_ns = 50,
+				  .g_shift = 4, .f_stages = 3 };
+
+	return p;
+}
+
+/* targeted: alpha decays only in CNP-free periods */
+static int test_alpha_periods(void)
+{
+	struct dcqcn_params p = tp();
+	struct dcqcn_state s;
+	uint64_t a1, a2;
+
+	dcqcn_init(&s, &p, 0);
+	dcqcn_on_tick(&s, &p, 50 * 100); /* 50 periods of silence: alpha decays */
+	a1 = s.alpha;
+	CHECK(a1 < DCQCN_ONE, "alpha did not decay");
+	dcqcn_on_cnp(&s, &p, 50 * 100 + 40); /* mid-period CNP */
+	a2 = s.alpha;
+	CHECK(a2 > a1, "CNP did not raise alpha");
+	dcqcn_on_tick(&s, &p, 51 * 100); /* the period containing the CNP: no decay */
+	CHECK(s.alpha == a2, "alpha decayed in a period that had a CNP");
+	dcqcn_on_tick(&s, &p, 52 * 100); /* next, CNP-free period: decay by exactly alpha >> g */
+	CHECK(s.alpha == a2 - (a2 >> p.g_shift), "alpha %llu, want %llu", (unsigned long long)s.alpha,
+	      (unsigned long long)(a2 - (a2 >> p.g_shift)));
+	return 0;
+}
+
+/* targeted: event F+1 is additive, hyper step = (min(T,BC)-F) * R_HAI with a non-zero byte threshold */
+static int test_increase_phases(void)
+{
+	struct dcqcn_params p = tp();
+	struct dcqcn_state s;
+	uint64_t now = 1, rt0;
+	uint32_t F = p.f_stages;
+
+	dcqcn_init(&s, &p, 0);
+	dcqcn_on_cnp(&s, &p, now);
+	dcqcn_on_cnp(&s, &p, now + 1); /* two cuts so that Rt is well below line */
+	dcqcn_on_cnp(&s, &p, now + 2);
+	now += 2;
+	rt0 = s.rt;
+	CHECK(rt0 < p.line_kbps / 2, "setup: Rt %llu", (unsigned long long)rt0);
+	for (uint32_t i = 0; i < F; i++) { /* F fast recovery events: Rt untouched */
+		now += p.t_inc_ns;
+		dcqcn_on_tick(&s, &p, now);
+		CHECK(s.rt == rt0 && s.t_stage == i + 1, "fast recovery event %u moved Rt", i);
+	}
+	now += p.t_inc_ns;
+	dcqcn_on_tick(&s, &p, now); /* event F+1: additive */
+	CHECK(s.rt == rt0 + p.rai_kbps, "event F+1 not additive: rt %llu, want %llu", (unsigned long long)s.rt,
+	      (unsigned long long)(rt0 + p.rai_kbps));
+	/* advance both counters past F: byte stages until bc = F + 3, timers until t = F + 3 */
+	while (s.bc_stage < F + 3)
+		dcqcn_on_bytes(&s, &p, p.byte_thresh);
+	while (s.t_stage < F + 2) {
+		now += p.t_inc_ns;
+		dcqcn_on_tick(&s, &p, now);
+	}
+	rt0 = s.rt;
+	now += p.t_inc_ns;
+	dcqcn_on_tick(&s, &p, now); /* t_stage F+2 -> min(T,BC) = F+2 before this event: hyper, (F+2-F) = 2 steps */
+	CHECK(s.rt == rt0 + 2 * p.rhai_kbps, "hyper step: rt %llu, want %llu", (unsigned long long)s.rt,
+	      (unsigned long long)(rt0 + 2 * p.rhai_kbps));
+	rt0 = s.rt;
+	dcqcn_on_bytes(&s, &p, p.byte_thresh); /* bc = F+3, t = F+3: 3 steps */
+	CHECK(s.rt == rt0 + 3 * p.rhai_kbps, "hyper step (byte event): rt %llu, want %llu", (unsigned long long)s.rt,
+	      (unsigned long long)(rt0 + 3 * p.rhai_kbps));
+	return 0;
+}
+
+/* targeted: scaling against fixed numbers (1000 Mb/s, S = 25) */
+static int test_scaling_numbers(void)
+{
+	struct dcqcn_params o;
+
+	CHECK(dcqcn_params_scale(&o, 1000, 25, 0) == 0, "scale failed");
+	CHECK(o.line_kbps == 1000000 && o.rai_kbps == 1000 && o.rhai_kbps == 10000 && o.rmin_kbps == 1000,
+	      "rates %llu %llu %llu %llu", (unsigned long long)o.line_kbps, (unsigned long long)o.rai_kbps,
+	      (unsigned long long)o.rhai_kbps, (unsigned long long)o.rmin_kbps);
+	CHECK(o.byte_thresh == 6250000, "B = %llu", (unsigned long long)o.byte_thresh);
+	CHECK(o.t_alpha_ns == 1375000 && o.t_inc_ns == 1375000 && o.np_k_ns == 1250000, "timers");
+	CHECK(o.g_shift == 8 && o.f_stages == 5 && o.reduce_gap_ns == 0, "g/F/reduce");
+	CHECK(dcqcn_params_scale(&o, 200, 125, dcqcn_rmin_floor_kbps(1500, 268000000ULL)) == 0, "scale 200");
+	CHECK(o.rai_kbps == 200 && o.rmin_kbps == 5952 && o.byte_thresh == 6250000,
+	      "200 Mb/s, S=125: rai %llu rmin %llu B %llu", (unsigned long long)o.rai_kbps,
+	      (unsigned long long)o.rmin_kbps, (unsigned long long)o.byte_thresh);
+	CHECK(dcqcn_rmin_floor_kbps(1500, 268000000ULL) == 5952, "floor %llu",
+	      (unsigned long long)dcqcn_rmin_floor_kbps(1500, 268000000ULL));
+	/* bad input is refused, not fixed up */
+	CHECK(dcqcn_params_scale(&o, 0, 25, 0) < 0 && dcqcn_params_scale(&o, 1000, 0, 0) < 0 &&
+	      dcqcn_params_scale(&o, 5, 1, 1000000) < 0, "bad input accepted");
+	{
+		struct dcqcn_params v;
+
+		dcqcn_params_real(&v);
+		CHECK(dcqcn_params_valid(&v), "real params invalid");
+		v.g_shift = 21;
+		CHECK(!dcqcn_params_valid(&v), "g_shift 21");
+		dcqcn_params_real(&v);
+		v.t_inc_ns = 0;
+		CHECK(!dcqcn_params_valid(&v), "zero timer");
+		dcqcn_params_real(&v);
+		v.rmin_kbps = v.line_kbps + 1;
+		CHECK(!dcqcn_params_valid(&v), "rmin > line");
+		dcqcn_params_real(&v);
+		v.line_kbps = 0;
+		CHECK(!dcqcn_params_valid(&v), "line 0");
+	}
+	return 0;
+}
+
 int fluid_main(void);
 
 int main(void)
 {
-	int (*props[])(int) = { prop_bounds, prop_cnp, prop_recovery, prop_fast, prop_determinism, prop_scaling, prop_np };
-	const char *names[] = { "bounds", "cnp", "recovery", "fast-recovery", "determinism", "scaling", "np-filter" };
+	int (*props[])(int) = { prop_bounds, prop_cnp, prop_recovery, prop_fast, prop_determinism, prop_scaling, prop_np,
+				 prop_reference };
+	const char *names[] = { "bounds", "cnp", "recovery", "fast-recovery", "determinism", "scaling", "np-filter", "reference" };
 	int fails = 0;
 
 	for (unsigned i = 0; i < sizeof(props) / sizeof(props[0]); i++) {
@@ -264,6 +483,17 @@ int main(void)
 
 		printf("%-14s %d cases %s\n", names[i], CASES, f ? "FAIL" : "ok");
 		fails += f;
+	}
+	{
+		int (*targeted[])(void) = { test_alpha_periods, test_increase_phases, test_scaling_numbers };
+		const char *tn[] = { "alpha-periods", "increase-phases", "scaling-numbers" };
+
+		for (unsigned i = 0; i < 3; i++) {
+			int f = targeted[i]();
+
+			printf("%-14s %s\n", tn[i], f ? "FAIL" : "ok");
+			fails += f;
+		}
 	}
 	fails += fluid_main();
 	printf(fails ? "FAIL (%d)\n" : "OK dcqcn tests\n", fails);

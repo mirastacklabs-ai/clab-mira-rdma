@@ -18,13 +18,13 @@ uint32_t cnp_crc32(uint32_t crc, const uint8_t *buf, size_t len)
 	return ~crc;
 }
 
-uint32_t roce_icrc(const uint8_t *ip, size_t len)
+int roce_icrc(const uint8_t *ip, size_t len, uint32_t *out)
 {
 	uint8_t ones[8], hdr[20 + 8 + 12];
 	uint32_t crc;
 
-	if (len < sizeof(hdr) || (ip[0] & 0x0F) != 5)
-		return 0;
+	if (len < sizeof(hdr) || ip[0] != 0x45)
+		return -1;
 	memset(ones, 0xFF, sizeof(ones));
 	memcpy(hdr, ip, sizeof(hdr));
 	hdr[1] = 0xFF;                 /* IPv4 ToS: DSCP + ECN */
@@ -34,7 +34,8 @@ uint32_t roce_icrc(const uint8_t *ip, size_t len)
 	hdr[28 + 4] = 0xFF;            /* BTH resv8a (FECN/BECN) */
 	crc = cnp_crc32(0, ones, sizeof(ones));
 	crc = cnp_crc32(crc, hdr, sizeof(hdr));
-	return cnp_crc32(crc, ip + sizeof(hdr), len - sizeof(hdr));
+	*out = cnp_crc32(crc, ip + sizeof(hdr), len - sizeof(hdr));
+	return 0;
 }
 
 static void put16(uint8_t *b, uint16_t v) { b[0] = v >> 8; b[1] = v; }
@@ -81,7 +82,8 @@ size_t cnp_build(uint8_t *buf, size_t cap, const struct cnp_params *p)
 	bth[7] = p->dest_qp;
 	/* PSN 0 and the 16 reserved bytes are already zero */
 
-	icrc = roce_icrc(ip, CNP_FRAME_LEN - 14 - 4);
+	if (roce_icrc(ip, CNP_FRAME_LEN - 14 - 4, &icrc))
+		return 0;
 	buf[CNP_FRAME_LEN - 4] = icrc;
 	buf[CNP_FRAME_LEN - 3] = icrc >> 8;
 	buf[CNP_FRAME_LEN - 2] = icrc >> 16;

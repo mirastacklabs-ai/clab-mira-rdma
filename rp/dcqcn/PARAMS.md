@@ -34,6 +34,10 @@ Rate decrease (section 3.2): `Rt = Rc; Rc = Rc (1 - alpha/2); alpha = (1-g) alph
 - alpha is Q20, not Q10: with g = 1/256 and a right-shift update, Q10 decay stops at alpha = 255/1024 = 0.25 (a floor that
   would halve every cut), Q20 stops at 2^-12.
 - Fast recovery is exactly F events after a cut (stage counters are incremented after each increase event).
+- The optional cut hold-off (`reduce_gap_ns`, spec's `rate_reduce_period`) is off by default: the NP already limits CNPs to one per K per QP, so a second limit would only delay the reaction.
+- Modelled: the alpha timer runs on a fixed period grid, so alpha starts decaying 1-2 periods after the last CNP, where the paper's text restarts the timer on each CNP.
+- `dcqcn_on_cnp` first settles expired timers (`dcqcn_on_tick`); at most 64 missed periods per timer are replayed, the rest are skipped.
+- `dcqcn_params_scale` refuses invalid input (returns -1) instead of clamping; `dcqcn_params_valid` is the single validity check.
 - The Rc update rounds up, so fast recovery reaches Rt instead of stalling 1 kb/s below it.
 
 ## Scaling and floors in code

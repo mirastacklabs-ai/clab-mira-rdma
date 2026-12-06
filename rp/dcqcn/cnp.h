@@ -29,9 +29,10 @@ struct cnp_params {
  * 4 ICRC bytes (IPv4 + UDP + BTH + payload + pad). Masking per IBA Annex A17.4 (as rxe does): 64 bits of ones
  * replace the LRH; IPv4 ToS (DSCP+ECN), TTL and header checksum, the UDP checksum and the BTH reserved byte
  * resv8a (holds FECN/BECN) are taken as all ones. CRC32 (Ethernet polynomial, init and final xor 0xFFFFFFFF);
- * on the wire the value is stored little-endian. Returns 0 if len or the IP header length is invalid.
+ * on the wire the value is stored little-endian. Returns 0 and stores the CRC in *out, or -1 if len is too short
+ * or the first byte is not IPv4 with a 20-byte header (0 is a valid CRC, so it can't signal errors).
  */
-uint32_t roce_icrc(const uint8_t *ip_pkt, size_t len);
+int roce_icrc(const uint8_t *ip_pkt, size_t len, uint32_t *out);
 
 /* Plain CRC32 (zlib semantics, pass 0 to start), exposed for the tests. */
 uint32_t cnp_crc32(uint32_t crc, const uint8_t *buf, size_t len);
