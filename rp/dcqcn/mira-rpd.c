@@ -71,10 +71,12 @@
 #define RPD_MAX_REPLY (1u << 20)
 #define RPD_NPQ 256
 #define RPD_ACK_TIMEOUT_NS 268000000ULL /* perftest -u 16 (D39), for the R_min floor */
+#define RPD_MAX_STALL_MS 267 /* below the ACK timeout; MIRA_DCQCN_STALL_MS (D58) */
 #define RPD_MAX_TICK_NS 100000000ULL /* heartbeat bound is 500 ms (MIRA_RPD_HB_NS) */
 #define RPD_MIN_HOLD_NS 50000000ULL /* never release a slot sooner than this after the last CNP */
+#define RPD_ESCAPE_NS 50000000ULL /* a slotted flow with no egress byte after this long gets its remote QPN re-resolved */
 #define RPD_RELEASE_PERIODS 64           /* back at line and no CNP for this many alpha periods: release the slot */
-#define RPD_QPT_MAX_AGE_NS 1000000000ULL
+#define RPD_QPT_MAX_AGE_NS 20000000ULL
 #define RPD_QPT_MIN_GAP_NS 20000000ULL
 
 enum { FLOW_FREE = 0, FLOW_ACTIVE = 1 };
@@ -85,6 +87,8 @@ struct flow {
 	uint32_t lqpn, dqpn;
 	struct dcqcn_state st;
 	uint64_t last_cnp_ns, last_bytes, written, cnps, cuts;
+	uint64_t created_ns;  /* when the slot was assigned or last re-keyed */
+	int seen_bytes;       /* the slot counted egress bytes since then (its key matches real packets) */
 };
 
 struct npq { /* NP per-QP CNP counters */
@@ -100,6 +104,7 @@ struct rpd {
 	char rdma_dev[QPT_DEVNAME_MAX];
 	uint64_t speed_mbps;
 	uint32_t scale;
+	uint64_t stall_ns; /* host ACK stall allowance for the R_min floor (D58) */
 	uint8_t cnp_dscp;
 	struct dcqcn_params pp[MIRA_NPRIO];
 	struct dcqcn *skel;
@@ -117,7 +122,7 @@ struct rpd {
 	struct npq nq[RPD_NPQ];
 	unsigned nq_next;
 	uint16_t ip_id;
-	uint64_t slot_assign, slot_release, min_rc_kbps, np_unmapped, rp_unmapped, cnp_sent, send_err, rp_slots_full, rate_cuts;
+	uint64_t rp_rekeyed, slot_assign, slot_release, min_rc_kbps, np_unmapped, rp_unmapped, cnp_sent, send_err, rp_slots_full, rate_cuts;
 	volatile sig_atomic_t stop;
 };
 
@@ -170,7 +175,7 @@ static void sbf(struct sb *s, const char *fmt, ...)
 
 static int params_defaults(struct rpd *r)
 {
-	uint64_t floor = dcqcn_rmin_floor_kbps(1500, RPD_ACK_TIMEOUT_NS);
+	uint64_t floor = dcqcn_rmin_floor_stall_kbps(1500, RPD_ACK_TIMEOUT_NS, r->stall_ns);
 	for (int i = 0; i < MIRA_NPRIO; i++)
 		if (dcqcn_params_scale(&r->pp[i], r->speed_mbps, r->scale, floor))
 			return -1;
@@ -212,75 +217,61 @@ static int any_rp(struct rpd *r)
 
 /* ---- device info ---- */
 
+/* The RDMA device of this container's port is named by mira-host-init in /run/mira/rdma-dev, after it created the device
+ * (the agent may start before that, so the file is re-read on every table refresh). There is deliberately NO sysfs
+ * fallback: RDMA devices of all hosts are visible in every netns and share the netdev name eth1, so "the only device on
+ * eth1" can be another host's device (seen in 4 of 33 multi-host runs: the flow got the other host's remote QPN and was
+ * never matched, so that sender ran unpaced). Without the file lookups fail closed. */
 static void find_rdma_dev(struct rpd *r)
 {
+	char name[QPT_DEVNAME_MAX] = "";
 	FILE *f = fopen(RPD_RDMA_DEV_FILE, "r");
 	if (f) {
-		if (fgets(r->rdma_dev, sizeof(r->rdma_dev), f))
-			r->rdma_dev[strcspn(r->rdma_dev, "\r\n")] = 0;
+		if (fgets(name, sizeof(name), f))
+			name[strcspn(name, "\r\n")] = 0;
 		fclose(f);
 	}
-	if (r->rdma_dev[0])
-		return;
-	/* No hint: use the only device bound to the netdev name (devices are visible in every netns, so a name can be
-	 * ambiguous in a multi-host VM: then leave it empty, and lookups fail closed). */
-	DIR *d = opendir("/sys/class/infiniband");
-	struct dirent *de;
-	int n = 0;
-	char found[QPT_DEVNAME_MAX] = "";
-	while (d && (de = readdir(d))) {
-		char p[400], nd[IFNAMSIZ] = "";
-		FILE *g;
-		if (de->d_name[0] == '.')
-			continue;
-		snprintf(p, sizeof(p), "/sys/class/infiniband/%s/ports/1/gid_attrs/ndevs/0", de->d_name);
-		if ((g = fopen(p, "r"))) {
-			if (fgets(nd, sizeof(nd), g))
-				nd[strcspn(nd, "\r\n")] = 0;
-			fclose(g);
+	for (const char *c = name; *c; c++)
+		if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '-' || *c == '.')) {
+			name[0] = 0;
+			break;
 		}
-		if (!strcmp(nd, r->dev)) {
-			n++;
-			snprintf(found, sizeof(found), "%.31s", de->d_name);
-		}
-	}
-	if (d)
-		closedir(d);
-	if (n == 1) /* ambiguous (several hosts share the netdev name) stays empty: lookups then fail closed */
-		snprintf(r->rdma_dev, sizeof(r->rdma_dev), "%s", found);
+	snprintf(r->rdma_dev, sizeof(r->rdma_dev), "%s", name);
 }
 
 /* ---- QP table ---- */
 
 static int qp_find(struct rpd *r, uint32_t lqpn, struct qp_entry *out)
 {
-	for (size_t i = 0; i < r->qpt.n; i++) {
-		const struct qp_entry *e = &r->qpt.e[i];
-		if (e->lqpn == lqpn && r->rdma_dev[0] && !strcmp(e->dev, r->rdma_dev)) { /* no device known: fail closed */
-			*out = *e;
-			return 1;
-		}
-	}
-	return 0;
+	const struct qp_entry *e = qpt_by_name_lqpn(&r->qpt, r->rdma_dev, lqpn); /* no device known: fail closed */
+	if (!e)
+		return 0;
+	*out = *e;
+	return 1;
 }
 
-/* Cached; refreshed on a miss and when the cache is older than 1 s (a QPN can be reused by a new QP), at most once
- * per 20 ms. Returns a copy: the table may be rebuilt. */
-static int qp_lookup(struct rpd *r, uint32_t lqpn, struct qp_entry *out)
+/* Cached copy of the table, at most RPD_QPT_MAX_AGE_NS old (20 ms: perftest's CM retry re-creates QPs, so a QPN can map
+ * to a new remote QPN at any time) and re-read at most once per 20 ms. `force` ignores the age (not the rate limit).
+ * Returns a copy: the table may be rebuilt. */
+static int qp_lookup_ex(struct rpd *r, uint32_t lqpn, struct qp_entry *out, int force)
 {
 	uint64_t t = now_ns();
 	int hit = qp_find(r, lqpn, out);
-	if (hit && t - r->qpt_ns < RPD_QPT_MAX_AGE_NS)
+	if (hit && !force && t - r->qpt_ns < RPD_QPT_MAX_AGE_NS)
 		return 1;
 	if (t - r->qpt_try_ns < RPD_QPT_MIN_GAP_NS)
 		return hit;
 	r->qpt_try_ns = t;
-	if (!r->rdma_dev[0])
-		find_rdma_dev(r);
+	find_rdma_dev(r);
 	if (qpt_refresh(&r->qpt) < 0)
 		return hit;
 	r->qpt_ns = t;
 	return qp_find(r, lqpn, out);
+}
+
+static int qp_lookup(struct rpd *r, uint32_t lqpn, struct qp_entry *out)
+{
+	return qp_lookup_ex(r, lqpn, out, 0);
 }
 
 /* ---- RP ---- */
@@ -373,6 +364,25 @@ static void retick(struct rpd *r)
 		timer_set(r, 1);
 }
 
+/* The flow's remote QPN changed: add the slot under the new key first, then drop the old one (both name the same slot,
+ * so no packet is ever unslotted in between and nothing can overtake what the slot queues). */
+static void flow_rekey(struct rpd *r, uint32_t slot, uint32_t new_dqpn)
+{
+	struct flow *f = &r->flows[slot];
+	struct mira_flow_key nk = { .daddr = f->peer, .dqpn = new_dqpn }, ok = { .daddr = f->peer, .dqpn = f->dqpn };
+
+	if (bpf_map_update_elem(r->fd_slot, &nk, &slot, BPF_ANY)) {
+		logf_("rekey: flow_slot update failed: %s", strerror(errno));
+		return;
+	}
+	bpf_map_delete_elem(r->fd_slot, &ok);
+	f->dqpn = new_dqpn;
+	f->created_ns = now_ns();
+	f->seen_bytes = 0;
+	f->last_bytes = slot_bytes(r, slot);
+	r->rp_rekeyed++;
+}
+
 static void on_rp_cnp(struct rpd *r, const struct dcqcn_event *ev)
 {
 	const struct dcqcn_params *p = eff_params(r, r->fd_rp);
@@ -385,11 +395,15 @@ static void on_rp_cnp(struct rpd *r, const struct dcqcn_event *ev)
 		r->rp_unmapped++;
 		return;
 	}
+	/* A flow is a local QP on a peer. Its remote QPN can change (perftest's CM retry re-creates the QP): then the slot
+	 * moves to the new key instead of a second slot being taken while the old key matches nothing. */
 	for (slot = 0; slot < MIRA_FLOW_SLOTS; slot++)
-		if (r->flows[slot].used && r->flows[slot].peer == ev->saddr && r->flows[slot].dqpn == e.rqpn) {
+		if (r->flows[slot].used && r->flows[slot].peer == ev->saddr && r->flows[slot].lqpn == ev->qpn) {
 			f = &r->flows[slot];
 			break; /* keep `slot`: it is the index write_rate() below uses */
 		}
+	if (f && f->dqpn != e.rqpn)
+		flow_rekey(r, slot, e.rqpn);
 	if (!f) {
 		struct mira_flow_key k = { .daddr = ev->saddr, .dqpn = e.rqpn };
 		for (slot = 0; slot < MIRA_FLOW_SLOTS && r->flows[slot].used != FLOW_FREE; slot++)
@@ -405,6 +419,7 @@ static void on_rp_cnp(struct rpd *r, const struct dcqcn_event *ev)
 		f->peer = ev->saddr;
 		f->lqpn = ev->qpn;
 		f->dqpn = e.rqpn;
+		f->created_ns = t;
 		dcqcn_init(&f->st, p, t);
 		f->last_bytes = slot_bytes(r, slot);
 		{ /* rate first, then the slot key: the qdisc never sees a slotted flow with a stale rate */
@@ -448,6 +463,16 @@ static void on_tick(struct rpd *r)
 			continue;
 		}
 		b = slot_bytes(r, s);
+		if (b > f->last_bytes)
+			f->seen_bytes = 1;
+		/* Escape detector: CNPs arrive for this flow but its slot never counted a byte, so the key matches nothing
+		 * (stale or wrong remote QPN). Re-read the QP table now and re-key. */
+		if (!f->seen_bytes && t - f->created_ns >= RPD_ESCAPE_NS) {
+			struct qp_entry e;
+			f->created_ns = t;
+			if (qp_lookup_ex(r, f->lqpn, &e, 1) && e.rqpn != f->dqpn)
+				flow_rekey(r, s, e.rqpn);
+		}
 		if (b >= f->last_bytes)
 			dcqcn_on_bytes(&f->st, p, b - f->last_bytes);
 		f->last_bytes = b;
@@ -630,7 +655,7 @@ static void show_counters(struct rpd *r, struct sb *o, int json)
 		{ "np_unmapped", r->np_unmapped }, { "np_ce", counter(r, DCQCN_C_NP_CE) },
 		{ "np_cnp_requests", counter(r, DCQCN_C_NP_CNP_REQ) }, { "cnp_send_errors", r->send_err },
 		{ "cnp_rx", counter(r, DCQCN_C_CNP_RX) }, { "rate_cuts", r->rate_cuts }, { "rp_slots_full", r->rp_slots_full },
-		{ "rp_unmapped", r->rp_unmapped }, { "slot_assign", r->slot_assign }, { "slot_release", r->slot_release },
+		{ "rp_unmapped", r->rp_unmapped }, { "slot_assign", r->slot_assign }, { "rp_rekeyed", r->rp_rekeyed }, { "slot_release", r->slot_release },
 		{ "min_rc_kbps", r->min_rc_kbps }, { "rp_unslotted", counter(r, DCQCN_C_RP_UNSLOTTED) },
 		{ "ect_set", counter(r, DCQCN_C_ECT_SET) }, { "ringbuf_full", counter(r, DCQCN_C_RINGBUF_FULL) },
 	};
@@ -764,7 +789,7 @@ static int set_param(struct rpd *r, int prio, const char *name, const char *val,
 	else if (!strcmp(name, "r_hai"))
 		KBPS(rhai_kbps, 1);
 	else if (!strcmp(name, "r_min")) {
-		uint64_t floor = dcqcn_rmin_floor_kbps(1500, RPD_ACK_TIMEOUT_NS);
+		uint64_t floor = dcqcn_rmin_floor_stall_kbps(1500, RPD_ACK_TIMEOUT_NS, r->stall_ns);
 		if (v < floor) {
 			*err = "r_min is below the floor that keeps a QP's in-flight packets inside the RC ACK timeout (see show config)";
 			return -1;
@@ -1039,7 +1064,7 @@ static void make_dir(const char *p)
 static int setup(struct rpd *r, const char *dev)
 {
 	struct rlimit rl = { RLIM_INFINITY, RLIM_INFINITY };
-	const char *sp = getenv("MIRA_PORT_SPEED"), *ts = getenv("MIRA_DCQCN_TIME_SCALE");
+	const char *sp = getenv("MIRA_PORT_SPEED"), *ts = getenv("MIRA_DCQCN_TIME_SCALE"), *st = getenv("MIRA_DCQCN_STALL_MS");
 	char path[400];
 	struct ifreq ifr;
 	struct sockaddr_un ua = { .sun_family = AF_UNIX };
@@ -1055,6 +1080,13 @@ static int setup(struct rpd *r, const char *dev)
 		if (sp && *sp && (parse_u64(sp, &r->speed_mbps) || r->speed_mbps > 1000000)) {
 			logf_("MIRA_PORT_SPEED must be a positive integer (Mb/s), got '%s'", sp);
 			return -1;
+		}
+		if (st && *st) { /* empty = 0 */
+			if (parse_u64(st, &v) || v > RPD_MAX_STALL_MS) {
+				logf_("MIRA_DCQCN_STALL_MS must be an integer 0-%d, got '%s'", RPD_MAX_STALL_MS, st);
+				return -1;
+			}
+			r->stall_ns = v * 1000000ULL;
 		}
 		if (ts && *ts) {
 			if (parse_u64(ts, &v) || v > 100000) {

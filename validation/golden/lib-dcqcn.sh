@@ -9,9 +9,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 HERE="$PWD"
 ARCH="${MIRA_ARCH:-aarch64}"
 case "$ARCH" in
-  aarch64) DEF_DOCKER="docker --context colima-mira"; DEF_SPEED=1000; DEF_S=4; DEF_BOTTLE=""; DEF_POOL="" ;;
+  aarch64) DEF_DOCKER="docker --context colima-mira"; DEF_SPEED=1000; DEF_S=4; DEF_STALL=0; DEF_BOTTLE=""; DEF_POOL="" ;;
   # amd64: QEMU senders offer only ~96 Mb/s in total, so the bottleneck port runs at a quarter of the port speed (D35)
-  x86_64) DEF_DOCKER="docker --context colima-mira-amd64"; DEF_SPEED=200; DEF_S=32; DEF_BOTTLE=1; DEF_POOL=83886 ;;
+  x86_64) DEF_DOCKER="docker --context colima-mira-amd64"; DEF_SPEED=200; DEF_S=32; DEF_STALL=185; DEF_BOTTLE=1; DEF_POOL=83886 ;;
   *) echo "$NAME: unknown MIRA_ARCH $ARCH" >&2; exit 2 ;;
 esac
 DOCKER="${DOCKER:-$DEF_DOCKER}"
@@ -25,6 +25,7 @@ CLAB_IMAGE="${CLAB_IMAGE:-ghcr.io/srl-labs/clab:0.83.0}"
 export MIRA_HOST_IMAGE="${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}"
 export MIRA_SWITCH_IMAGE="${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:dev}"
 export MIRA_DCQCN=on MIRA_DCQCN_TIME_SCALE="${MIRA_DCQCN_TIME_SCALE:-$DEF_S}" # D49: S per arch (T5 calibration)
+export MIRA_DCQCN_STALL_MS="${MIRA_DCQCN_STALL_MS:-$DEF_STALL}" # D58: ACK stall allowance of the R_min floor (modelled)
 LAB="$NAME-${ARCH//_/}-$$"
 OUT="$(mktemp -d)"
 FAILS=0
@@ -35,7 +36,7 @@ clab() {
   local act=$1 flag=--reconfigure
   [[ "$act" == destroy ]] && flag=--cleanup
   dk run --rm --privileged --network host --pid host -e "$NAME_VAR=$LAB" -e MIRA_PORT_SPEED="$SPEED" \
-    -e MIRA_HOST_IMAGE -e MIRA_SWITCH_IMAGE -e MIRA_DCQCN -e MIRA_DCQCN_TIME_SCALE \
+    -e MIRA_HOST_IMAGE -e MIRA_SWITCH_IMAGE -e MIRA_DCQCN -e MIRA_DCQCN_TIME_SCALE -e MIRA_DCQCN_STALL_MS \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$HERE":"$HERE" -w "$HERE" \
     "$CLAB_IMAGE" containerlab "$act" -t "$TOPO" "$flag"
 }

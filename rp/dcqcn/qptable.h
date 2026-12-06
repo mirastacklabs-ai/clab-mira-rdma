@@ -56,4 +56,8 @@ int qpt_refresh(struct qptable *t);
 
 const struct qp_entry *qpt_by_dev_lqpn(const struct qptable *t, uint32_t dev_index, uint32_t lqpn);
 
+/* Same, selected by RDMA device name. RDMA devices are visible in every netns and every host container has a QP with the
+ * same small QPN: a NULL or empty name matches nothing (fail closed, never another host's QP). */
+const struct qp_entry *qpt_by_name_lqpn(const struct qptable *t, const char *dev, uint32_t lqpn);
+
 #endif

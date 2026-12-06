@@ -188,3 +188,15 @@ uint64_t dcqcn_rmin_floor_kbps(uint32_t mtu, uint64_t ack_timeout_ns)
 		return 0;
 	return bits * 1000000ULL / ack_timeout_ns; /* bits/ns = Gb/s; x 1e6 = kb/s */
 }
+
+uint64_t dcqcn_rmin_floor_stall_kbps(uint32_t mtu, uint64_t ack_timeout_ns, uint64_t stall_ns)
+{
+	uint64_t base = dcqcn_rmin_floor_kbps(mtu, ack_timeout_ns), bits = 64ULL * (mtu + 58) * 8, w;
+
+	if (!stall_ns)
+		return base;
+	if (stall_ns >= ack_timeout_ns)
+		return UINT64_MAX;
+	w = bits * 1000000ULL / (ack_timeout_ns - stall_ns);
+	return w > base ? w : base;
+}

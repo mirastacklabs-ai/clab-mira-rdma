@@ -393,3 +393,15 @@ const struct qp_entry *qpt_by_dev_lqpn(const struct qptable *t, uint32_t dev_ind
 			return &t->e[i];
 	return NULL;
 }
+
+const struct qp_entry *qpt_by_name_lqpn(const struct qptable *t, const char *dev, uint32_t lqpn)
+{
+	size_t i;
+
+	if (!dev || !dev[0])
+		return NULL;
+	for (i = 0; i < t->n; i++)
+		if (t->e[i].lqpn == lqpn && !strcmp(t->e[i].dev, dev))
+			return &t->e[i];
+	return NULL;
+}

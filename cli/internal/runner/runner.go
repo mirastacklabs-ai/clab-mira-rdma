@@ -119,6 +119,25 @@ func TimeScale(dockerContext string, getenv func(string) string) string {
 	return timeScaleArm64
 }
 
+// ACK stall allowance for the DCQCN R_min floor (plan D58), in ms. amd64 (QEMU TCG) lab VM: the RC ACK of a paced flow
+// was measured up to 185 ms late (D39 measurement, docs/findings/p4-dcqcn-tuning.md); arm64 runs natively: 0.
+// Modelled, not real hardware behaviour. Override with MIRA_DCQCN_STALL_MS.
+const (
+	stallMsArm64 = "0"
+	stallMsAmd64 = "185"
+)
+
+// StallMs returns the ACK stall allowance in ms (plan D58): MIRA_DCQCN_STALL_MS if set, else per context.
+func StallMs(dockerContext string, getenv func(string) string) string {
+	if v := getenv("MIRA_DCQCN_STALL_MS"); v != "" {
+		return v
+	}
+	if dockerContext == "colima-mira-amd64" {
+		return stallMsAmd64
+	}
+	return stallMsArm64
+}
+
 // ClabImage returns MIRA_CLAB_IMAGE if set, else the pinned default.
 func ClabImage(getenv func(string) string) string {
 	if v := getenv("MIRA_CLAB_IMAGE"); v != "" {

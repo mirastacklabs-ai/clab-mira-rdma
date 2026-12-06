@@ -10,6 +10,7 @@
 #                      untouched (nothing attached, no process); `mira-dcqcn np|rp enable <prio>` still starts the
 #                      agent on demand, so a lab can switch DCQCN on at run time without restarting the container
 #   MIRA_DCQCN_TIME_SCALE  DCQCN time scale S (set by `mira` per lab VM, D49)
+#   MIRA_DCQCN_STALL_MS  ACK stall allowance of the DCQCN R_min floor in ms (set by `mira`, D58; empty = 0)
 #   MIRA_PORT_SPEED    simulated port speed in Mb/s for pause quanta (default 1000)
 set -euo pipefail
 

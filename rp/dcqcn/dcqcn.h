@@ -81,5 +81,11 @@ int dcqcn_params_valid(const struct dcqcn_params *p);
 
 /* R_min floor: 2 x 64 skbs x (mtu + 58) x 8 bits per RC ACK timeout (spec 3), kb/s. */
 uint64_t dcqcn_rmin_floor_kbps(uint32_t mtu, uint64_t ack_timeout_ns);
+/*
+ * Same with an allowance for stalls of the host (D58, QEMU amd64: the RC ACK can be delayed by up to stall_ns):
+ * max(the 2x formula above, 64 x (mtu + 58) x 8 / (ack_timeout - stall)). stall_ns 0 gives the plain floor. Returns
+ * UINT64_MAX if stall_ns >= ack_timeout_ns (no rate is safe: the caller rejects the configuration).
+ */
+uint64_t dcqcn_rmin_floor_stall_kbps(uint32_t mtu, uint64_t ack_timeout_ns, uint64_t stall_ns);
 
 #endif
