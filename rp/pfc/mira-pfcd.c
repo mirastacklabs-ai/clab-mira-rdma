@@ -88,6 +88,8 @@ int main(int argc, char **argv)
 	}
 	ifindex = if_nametoindex(dev);
 	if (!strcmp(mode, "detach")) {
+		/* mira-rpd holds the shared pins and its own links: stop it before they are removed */
+		if (system("mira-rpd stop >/dev/null 2>&1")) { /* not running */ }
 		do_detach(ifindex, dev);
 		snprintf(cmd, sizeof(cmd), "rm -f %s/%s/*", MIRA_PIN_ROOT, dev);
 		if (system(cmd)) { /* nothing pinned */ }
@@ -161,6 +163,8 @@ int main(int argc, char **argv)
 		bpf_map__set_pin_path(skel->maps.flow_rate, path);
 		snprintf(path, sizeof(path), "%s/slot_qlen", dir);
 		bpf_map__set_pin_path(skel->maps.slot_qlen, path);
+		snprintf(path, sizeof(path), "%s/rpd_heartbeat", dir);
+		bpf_map__set_pin_path(skel->maps.rpd_heartbeat, path);
 		snprintf(path, sizeof(path), "%s/dscp_prio", dir);
 		bpf_map__set_pin_path(skel->maps.dscp_prio, path);
 		snprintf(path, sizeof(path), "%s/rp_enable", dir);

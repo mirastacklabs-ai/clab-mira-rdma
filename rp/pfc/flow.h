@@ -33,6 +33,10 @@
 #include <linux/types.h>
 
 #define MIRA_FLOW_SLOTS 64
+/* Crash protection (QA R2): mira-rpd writes bpf_ktime_get_ns() into `rpd_heartbeat`[0] every tick while it has flows.
+ * If it is older than this, the classifier assigns no slot and the qdisc treats every slot's rate as unlimited (0), so
+ * a dead agent cannot leave QPs paced at their last (possibly minimum) rate. */
+#define MIRA_RPD_HB_NS 500000000ULL
 
 struct mira_flow_key {
 	__u32 daddr; /* IPv4, network order */
@@ -59,5 +63,13 @@ struct {
 	__type(value, __u64);
 	__uint(pinning, LIBBPF_PIN_BY_NAME);
 } flow_rate SEC(".maps"); /* slot -> kb/s; 0 = free / unlimited */
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, __u64);
+	__uint(pinning, LIBBPF_PIN_BY_NAME);
+} rpd_heartbeat SEC(".maps"); /* CLOCK_MONOTONIC ns of the agent's last tick; see MIRA_RPD_HB_NS */
 #endif
 #endif

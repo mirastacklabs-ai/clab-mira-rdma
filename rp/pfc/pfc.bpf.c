@@ -184,8 +184,9 @@ int mira_pfc_tx(struct __sk_buff *skb)
 	skb->priority = p;
 	/* Slot only on priorities where the reaction point is enabled. */
 	if (rdma) {
-		__u32 *rp = bpf_map_lookup_elem(&rp_enable, &p);
-		if (rp && *rp) {
+		__u32 *rp = bpf_map_lookup_elem(&rp_enable, &p), z = 0;
+		__u64 *hb = bpf_map_lookup_elem(&rpd_heartbeat, &z);
+		if (rp && *rp && hb && bpf_ktime_get_ns() - *hb < MIRA_RPD_HB_NS) { /* a dead agent slots nothing */
 			__u32 *sl = bpf_map_lookup_elem(&flow_slot, &key);
 			if (sl && *sl < MIRA_FLOW_SLOTS)
 				skb->priority = MIRA_PRIO_WITH_SLOT(p, *sl + 1);
@@ -553,6 +554,12 @@ struct sk_buff *BPF_PROG(mira_dequeue, struct Qdisc *sch)
 		__u32 s32 = best & (MIRA_FLOW_SLOTS - 1);
 		__u64 s = s32; /* 64-bit: a 32-bit spill across the call would lose the bound */
 		__u64 *rate = bpf_map_lookup_elem(&flow_rate, &s32);
+		{ /* stale agent heartbeat: every slot drains unpaced (rate 0) */
+			__u32 z = 0;
+			__u64 *hb = bpf_map_lookup_elem(&rpd_heartbeat, &z);
+			if (!hb || now - *hb >= MIRA_RPD_HB_NS)
+				rate = NULL;
+		}
 		skb = pop_slot(s32);
 		if (!skb) {
 			__u32 c = slot_cnt[s], pr = slot_prio[s] & (MIRA_NPRIO - 1);

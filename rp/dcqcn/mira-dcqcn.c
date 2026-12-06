@@ -25,6 +25,7 @@
 
 #define SOCK "/run/mira/rpd.sock"
 #define MAX_REPLY (1 << 20)
+#define REQ_MAX 230 /* 255 - " config" - " json" - newline, with margin */
 
 static void usage(int code)
 {
@@ -62,7 +63,7 @@ static int connect_sock(void)
 
 int main(int argc, char **argv)
 {
-	char req[256], *buf;
+	char req[256], *buf; /* the agent's limit is 255 bytes; every append below is bounded by REQ_MAX */
 	size_t n = 0, off = 0;
 	int i = 1, json = 0, s, change, rp_cmd = 0;
 
@@ -84,18 +85,26 @@ int main(int argc, char **argv)
 	change = strcmp(argv[i], "show") != 0;
 	rp_cmd = !strcmp(argv[i], "rp");
 	for (int j = i; j < argc; j++) {
-		int k = snprintf(req + off, sizeof(req) - off, "%s%s", j > i ? " " : "", argv[j]);
-		if (k < 0 || (size_t)k >= sizeof(req) - off) {
+		size_t l = strlen(argv[j]);
+		if (off + (j > i) + l > REQ_MAX) {
 			fprintf(stderr, "mira-dcqcn: arguments too long\n");
 			return 2;
 		}
-		off += (size_t)k;
+		if (j > i)
+			req[off++] = ' ';
+		memcpy(req + off, argv[j], l);
+		off += l;
 	}
-	if (!change && i + 1 >= argc)
-		off += (size_t)snprintf(req + off, sizeof(req) - off, " config");
-	if (json)
-		off += (size_t)snprintf(req + off, sizeof(req) - off, " json");
-	snprintf(req + off, sizeof(req) - off, "\n");
+	if (!change && i + 1 >= argc) {
+		memcpy(req + off, " config", 7); /* REQ_MAX leaves room for this, " json" and the newline */
+		off += 7;
+	}
+	if (json) {
+		memcpy(req + off, " json", 5);
+		off += 5;
+	}
+	req[off++] = '\n';
+	req[off] = 0;
 
 	s = connect_sock();
 	if (s < 0 && change) {
@@ -155,6 +164,16 @@ int main(int argc, char **argv)
 			const char *err = mira_sync_qdisc("mira-dcqcn", dev);
 			if (err) {
 				fprintf(stderr, "mira-dcqcn: %s\n", err);
+				if (!strncmp(argv[i + 1], "enable", 6) && i + 2 < argc && strlen(argv[i + 2]) < 3) {
+					/* roll back: no qdisc, so no priority may stay enabled */
+					char rb[32];
+					int fd = connect_sock();
+					snprintf(rb, sizeof(rb), "rp disable %s\n", argv[i + 2]);
+					if (fd >= 0) {
+						if (write(fd, rb, strlen(rb)) < 0) { /* best effort */ }
+						close(fd);
+					}
+				}
 				return 1;
 			}
 		}

@@ -15,7 +15,10 @@
  * A timerfd tick (only while flows exist) drives the alpha timer, the rate-increase timer and the byte counter.
  * Control: /run/mira/rpd.sock, one request line, one reply (OK/ERR first line); mira-dcqcn is the client.
  *
- * The attachments are tcx links held by this process: if it dies they vanish (nothing stale on the datapath).
+ * The tcx links are held by this process and vanish with it (no more ECT marking, CNP consumption or byte counting).
+ * What a crash leaves behind is state in the shared maps: rp_enable, flow_slot, flow_rate. A heartbeat (rpd_heartbeat,
+ * bpf ktime written every tick while flows exist) lets the host qdisc and classifier ignore those entries when it is
+ * older than MIRA_RPD_HB_NS: slots are not assigned and a slot's rate counts as unlimited, so QPs are not paced forever.
  * Never fatal to the container: it is started by mira-host-init (MIRA_DCQCN=on) or on demand by mira-dcqcn.
  */
 #define _GNU_SOURCE
@@ -32,7 +35,9 @@
 #include <string.h>
 #include <dirent.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/epoll.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/signalfd.h>
@@ -47,6 +52,7 @@
 #include "../pfc/pfc.h"
 #include "../pfc/flow.h"
 #include "../pfc/qid.h"
+#include "../pfc/qdisc.h"
 #include "dcqcn_bpf.h"
 #include "dcqcn.h"
 #include "cnp.h"
@@ -65,9 +71,12 @@
 #define RPD_MAX_REPLY (1u << 20)
 #define RPD_NPQ 256
 #define RPD_ACK_TIMEOUT_NS 268000000ULL /* perftest -u 16 (D39), for the R_min floor */
+#define RPD_MAX_TICK_NS 100000000ULL /* heartbeat bound is 500 ms (MIRA_RPD_HB_NS) */
 #define RPD_RELEASE_PERIODS 8           /* back at line and no CNP for this many alpha periods: release the slot */
 #define RPD_QPT_MAX_AGE_NS 1000000000ULL
 #define RPD_QPT_MIN_GAP_NS 20000000ULL
+
+enum { FLOW_FREE = 0, FLOW_ACTIVE = 1, FLOW_DRAINING = 2 }; /* draining: key deleted, waiting for the slot's queue to empty */
 
 struct flow {
 	int used;
@@ -87,8 +96,6 @@ struct rpd {
 	const char *dev;
 	int ifindex;
 	uint8_t mac[6];
-	uint32_t ip; /* network order, the port's first IPv4 address */
-	uint64_t ip_ns;
 	char rdma_dev[QPT_DEVNAME_MAX];
 	uint64_t speed_mbps;
 	uint32_t scale;
@@ -97,7 +104,7 @@ struct rpd {
 	struct dcqcn *skel;
 	struct bpf_link *l_in, *l_eg;
 	struct ring_buffer *rb;
-	int fd_qlen, fd_slot, fd_rate, fd_rp, fd_np, fd_cfg, fd_cnt, fd_bytes, fd_dscp;
+	int fd_hb, fd_qlen, fd_slot, fd_rate, fd_rp, fd_np, fd_cfg, fd_cnt, fd_bytes, fd_dscp;
 	int ep, tfd, lfd, sfd, pktfd, ncpu;
 	uint64_t *pc;
 	uint64_t tick_ns;
@@ -204,23 +211,6 @@ static int any_rp(struct rpd *r)
 
 /* ---- device info ---- */
 
-static void refresh_ip(struct rpd *r)
-{
-	struct ifaddrs *ifa, *a;
-	uint64_t t = now_ns();
-	if (r->ip && t - r->ip_ns < 1000000000ULL)
-		return;
-	r->ip_ns = t;
-	if (getifaddrs(&ifa))
-		return;
-	for (a = ifa; a; a = a->ifa_next)
-		if (a->ifa_addr && a->ifa_addr->sa_family == AF_INET && !strcmp(a->ifa_name, r->dev)) {
-			r->ip = ((struct sockaddr_in *)(void *)a->ifa_addr)->sin_addr.s_addr;
-			break;
-		}
-	freeifaddrs(ifa);
-}
-
 static void find_rdma_dev(struct rpd *r)
 {
 	FILE *f = fopen(RPD_RDMA_DEV_FILE, "r");
@@ -232,7 +222,7 @@ static void find_rdma_dev(struct rpd *r)
 	if (r->rdma_dev[0])
 		return;
 	/* No hint: use the only device bound to the netdev name (devices are visible in every netns, so a name can be
-	 * ambiguous in a multi-host VM: then leave it empty and accept every device). */
+	 * ambiguous in a multi-host VM: then leave it empty, and lookups fail closed). */
 	DIR *d = opendir("/sys/class/infiniband");
 	struct dirent *de;
 	int n = 0;
@@ -255,7 +245,7 @@ static void find_rdma_dev(struct rpd *r)
 	}
 	if (d)
 		closedir(d);
-	if (n == 1)
+	if (n == 1) /* ambiguous (several hosts share the netdev name) stays empty: lookups then fail closed */
 		snprintf(r->rdma_dev, sizeof(r->rdma_dev), "%s", found);
 }
 
@@ -265,7 +255,7 @@ static int qp_find(struct rpd *r, uint32_t lqpn, struct qp_entry *out)
 {
 	for (size_t i = 0; i < r->qpt.n; i++) {
 		const struct qp_entry *e = &r->qpt.e[i];
-		if (e->lqpn == lqpn && (!r->rdma_dev[0] || !strcmp(e->dev, r->rdma_dev))) {
+		if (e->lqpn == lqpn && r->rdma_dev[0] && !strcmp(e->dev, r->rdma_dev)) { /* no device known: fail closed */
 			*out = *e;
 			return 1;
 		}
@@ -325,14 +315,30 @@ static void write_rate(struct rpd *r, struct flow *f, uint32_t slot, const struc
 		f->written = v;
 }
 
-static void flow_release(struct rpd *r, uint32_t slot)
+/* Phase 1: delete the key so no new packet is slotted; the slot keeps its rate while it drains. */
+static void flow_unslot(struct rpd *r, uint32_t slot)
 {
 	struct flow *f = &r->flows[slot];
 	struct mira_flow_key k = { .daddr = f->peer, .dqpn = f->dqpn };
+	bpf_map_delete_elem(r->fd_slot, &k);
+	f->used = FLOW_DRAINING;
+}
+
+/* Phase 2 (a later tick, slot_qlen == 0): clear the rate and free the slot. */
+static void flow_free(struct rpd *r, uint32_t slot)
+{
 	uint64_t z = 0;
-	bpf_map_delete_elem(r->fd_slot, &k); /* unslot first, then clear the rate */
 	bpf_map_update_elem(r->fd_rate, &slot, &z, BPF_ANY);
-	memset(f, 0, sizeof(*f));
+	memset(&r->flows[slot], 0, sizeof(r->flows[slot]));
+}
+
+/* Heartbeat for the qdisc and classifier (flow.h): they stop pacing and slotting when it is stale. */
+static void heartbeat(struct rpd *r)
+{
+	uint32_t k = 0;
+	uint64_t v = now_ns();
+	if (r->fd_hb >= 0)
+		bpf_map_update_elem(r->fd_hb, &k, &v, BPF_ANY);
 }
 
 static void timer_set(struct rpd *r, int on)
@@ -351,6 +357,8 @@ static void retick(struct rpd *r)
 	const struct dcqcn_params *p = eff_params(r, r->fd_rp);
 	uint64_t t = p->t_alpha_ns < p->t_inc_ns ? p->t_alpha_ns : p->t_inc_ns;
 	r->tick_ns = t < 1000000ULL ? 1000000ULL : t; /* >= 1 ms granularity */
+	if (r->tick_ns > RPD_MAX_TICK_NS)
+		r->tick_ns = RPD_MAX_TICK_NS; /* the heartbeat rides on the tick */
 	if (r->timer_on)
 		timer_set(r, 1);
 }
@@ -368,11 +376,22 @@ static void on_rp_cnp(struct rpd *r, const struct dcqcn_event *ev)
 		return;
 	}
 	for (slot = 0; slot < MIRA_FLOW_SLOTS; slot++)
-		if (r->flows[slot].used && r->flows[slot].peer == ev->saddr && r->flows[slot].dqpn == e.rqpn)
+		if (r->flows[slot].used && r->flows[slot].peer == ev->saddr && r->flows[slot].dqpn == e.rqpn) {
 			f = &r->flows[slot];
+			break; /* keep `slot`: it is the index write_rate() below uses */
+		}
+	if (f && f->used == FLOW_DRAINING) { /* the flow is back while its old slot drains: reuse that slot, restart the machine */
+		struct mira_flow_key k = { .daddr = f->peer, .dqpn = f->dqpn };
+		if (bpf_map_update_elem(r->fd_slot, &k, &slot, BPF_ANY)) {
+			logf_("flow_slot update failed: %s", strerror(errno));
+			return;
+		}
+		f->used = FLOW_ACTIVE;
+		dcqcn_init(&f->st, p, t);
+	}
 	if (!f) {
 		struct mira_flow_key k = { .daddr = ev->saddr, .dqpn = e.rqpn };
-		for (slot = 0; slot < MIRA_FLOW_SLOTS && r->flows[slot].used; slot++)
+		for (slot = 0; slot < MIRA_FLOW_SLOTS && r->flows[slot].used != FLOW_FREE; slot++)
 			;
 		if (slot == MIRA_FLOW_SLOTS) {
 			r->rp_slots_full++;
@@ -380,7 +399,7 @@ static void on_rp_cnp(struct rpd *r, const struct dcqcn_event *ev)
 		}
 		f = &r->flows[slot];
 		memset(f, 0, sizeof(*f));
-		f->used = 1;
+		f->used = FLOW_ACTIVE;
 		f->peer = ev->saddr;
 		f->lqpn = ev->qpn;
 		f->dqpn = e.rqpn;
@@ -398,6 +417,7 @@ static void on_rp_cnp(struct rpd *r, const struct dcqcn_event *ev)
 		if (!r->timer_on)
 			timer_set(r, 1);
 	}
+	heartbeat(r); /* before the first rate takes effect */
 	f->cnps++;
 	f->last_cnp_ns = t;
 	if (dcqcn_on_cnp(&f->st, p, t)) {
@@ -413,13 +433,24 @@ static void on_tick(struct rpd *r)
 	uint64_t t = now_ns(), hold = (p->t_alpha_ns > p->t_inc_ns ? p->t_alpha_ns : p->t_inc_ns) * RPD_RELEASE_PERIODS;
 	int active = 0, rp = any_rp(r);
 
+	heartbeat(r);
 	for (uint32_t s = 0; s < MIRA_FLOW_SLOTS; s++) {
 		struct flow *f = &r->flows[s];
 		uint64_t b;
-		if (!f->used)
+		if (f->used == FLOW_FREE)
 			continue;
-		if (!rp) {
-			flow_release(r, s);
+		if (f->used == FLOW_DRAINING) {
+			if (slot_idle(r, s))
+				flow_free(r, s);
+			else
+				active++;
+			continue;
+		}
+		if (!rp) { /* RP switched off: unslot; the slot drains unpaced and is freed when empty */
+			uint64_t z = 0;
+			flow_unslot(r, s);
+			bpf_map_update_elem(r->fd_rate, &s, &z, BPF_ANY);
+			active++;
 			continue;
 		}
 		b = slot_bytes(r, s);
@@ -428,10 +459,10 @@ static void on_tick(struct rpd *r)
 		f->last_bytes = b;
 		dcqcn_on_tick(&f->st, p, t);
 		write_rate(r, f, s, p);
-		if (dcqcn_at_line(&f->st, p) && t - f->last_cnp_ns >= hold && slot_idle(r, s))
-			flow_release(r, s);
-		else
-			active++; /* still queued in the qdisc: stay at line rate and retry on the next tick */
+		if (dcqcn_at_line(&f->st, p) && t - f->last_cnp_ns >= hold) {
+			flow_unslot(r, s); /* at line rate the draining slot is unpaced; freed once its queue is empty */
+		}
+		active++;
 	}
 	if (!active && r->timer_on)
 		timer_set(r, 0);
@@ -452,11 +483,14 @@ static void on_np_ce(struct rpd *r, const struct dcqcn_event *ev)
 		r->np_unmapped++;
 		return;
 	}
-	refresh_ip(r);
+	if (!ev->daddr) { /* the CE packet's destination is this host's address: the CNP's source */
+		r->send_err++;
+		return;
+	}
 	memset(&cp, 0, sizeof(cp));
 	memcpy(cp.dst_mac, ev->smac, 6);
 	memcpy(cp.src_mac, r->mac, 6);
-	cp.saddr = ntohl(r->ip);
+	cp.saddr = ntohl(ev->daddr);
 	cp.daddr = ntohl(ev->saddr);
 	cp.dscp = r->cnp_dscp;
 	cp.ttl = 64;
@@ -647,7 +681,7 @@ static void show_flows(struct rpd *r, struct sb *o, int json)
 		struct flow *f = &r->flows[s];
 		char ip[INET_ADDRSTRLEN];
 		double alpha;
-		if (!f->used)
+		if (f->used != FLOW_ACTIVE)
 			continue;
 		ip_str(f->peer, ip, sizeof(ip));
 		alpha = (double)f->st.alpha / (double)DCQCN_ONE;
@@ -665,6 +699,15 @@ static void show_flows(struct rpd *r, struct sb *o, int json)
 		sbf(o, "]}\n");
 }
 
+/* The CNP leaves in priority 6 (strict on the switch): map its DSCP on the host unless the user did (stored prio + 1). */
+static void map_cnp_dscp(struct rpd *r)
+{
+	uint32_t d = r->cnp_dscp, cur = 0, six = 7;
+	bpf_map_lookup_elem(r->fd_dscp, &d, &cur);
+	if (!cur)
+		bpf_map_update_elem(r->fd_dscp, &d, &six, BPF_ANY);
+}
+
 static int set_param(struct rpd *r, int prio, const char *name, const char *val, const char **err)
 {
 	struct dcqcn_params cand = r->pp[prio], *p = &cand;
@@ -679,6 +722,7 @@ static int set_param(struct rpd *r, int prio, const char *name, const char *val,
 			return -1;
 		}
 		r->cnp_dscp = (uint8_t)v;
+		map_cnp_dscp(r);
 		return 0;
 	}
 #define US(field) do { if (v > 1000000000ULL) { *err = "time values must be 0-1000000000 us"; return -1; } p->field = v * 1000; } while (0)
@@ -724,8 +768,14 @@ static int set_param(struct rpd *r, int prio, const char *name, const char *val,
 		KBPS(rai_kbps, 1);
 	else if (!strcmp(name, "r_hai"))
 		KBPS(rhai_kbps, 1);
-	else if (!strcmp(name, "r_min"))
+	else if (!strcmp(name, "r_min")) {
+		uint64_t floor = dcqcn_rmin_floor_kbps(1500, RPD_ACK_TIMEOUT_NS);
+		if (v < floor) {
+			*err = "r_min is below the floor that keeps a QP's in-flight packets inside the RC ACK timeout (see show config)";
+			return -1;
+		}
 		KBPS(rmin_kbps, 1);
+	}
 	else {
 		*err = "unknown parameter (k t_alpha t_i b f g r_ai r_hai r_min reduce_gap cnp_dscp)";
 		return -1;
@@ -740,11 +790,16 @@ static int set_param(struct rpd *r, int prio, const char *name, const char *val,
 	return 0;
 }
 
+/* RP switched off or the agent stops: delete the keys and clear every rate at once. The qdisc then drains whatever a
+ * slot still holds at the unlimited rate (rate 0), so nothing is paced any more. */
 static void release_all(struct rpd *r)
 {
-	for (uint32_t s = 0; s < MIRA_FLOW_SLOTS; s++)
+	for (uint32_t s = 0; s < MIRA_FLOW_SLOTS; s++) {
+		if (r->flows[s].used == FLOW_ACTIVE)
+			flow_unslot(r, s);
 		if (r->flows[s].used)
-			flow_release(r, s);
+			flow_free(r, s);
+	}
 	if (r->timer_on)
 		timer_set(r, 0);
 }
@@ -759,12 +814,8 @@ static int set_enable(struct rpd *r, int rp, int prio, int on, struct sb *o, con
 	}
 	if (rp && !on && !any_rp(r))
 		release_all(r);
-	if (!rp && on) { /* the CNP leaves in priority 6 (strict on the switch): map its DSCP on the host unless the user did */
-		uint32_t d = r->cnp_dscp, cur = 0, six = 7; /* stored as priority + 1 */
-		bpf_map_lookup_elem(r->fd_dscp, &d, &cur);
-		if (!cur)
-			bpf_map_update_elem(r->fd_dscp, &d, &six, BPF_ANY);
-	}
+	if (!rp && on)
+		map_cnp_dscp(r);
 	apply_np_cfg(r);
 	retick(r);
 	if (rp)
@@ -843,16 +894,22 @@ static void serve(struct rpd *r)
 	struct timeval tv = { 0, 200000 };
 	struct sb o = { 0 };
 	size_t got = 0;
-	int c = accept4(r->lfd, NULL, NULL, SOCK_CLOEXEC);
+	uint64_t deadline = now_ns() + 200000000ULL; /* one budget for the whole request, however slowly it arrives */
+	int c = accept4(r->lfd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
 	if (c < 0)
 		return;
-	setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 	setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 	while (got < RPD_MAX_REQ) {
-		ssize_t k = read(c, line + got, RPD_MAX_REQ - got);
-		if (k <= 0)
+		struct pollfd pfd = { .fd = c, .events = POLLIN };
+		uint64_t t = now_ns();
+		ssize_t k;
+		if (t >= deadline || poll(&pfd, 1, (int)((deadline - t) / 1000000ULL) + 1) <= 0)
 			break;
-		got += (size_t)k;
+		k = read(c, line + got, RPD_MAX_REQ - got);
+		if (k == 0 || (k < 0 && errno != EAGAIN && errno != EINTR))
+			break;
+		if (k > 0)
+			got += (size_t)k;
 		if (memchr(line, '\n', got))
 			break;
 	}
@@ -863,6 +920,12 @@ static void serve(struct rpd *r)
 		handle_line(r, line, &o);
 	for (size_t off = 0; off < o.n;) {
 		ssize_t k = write(c, o.p + off, o.n - off);
+		if (k < 0 && errno == EAGAIN) {
+			struct pollfd pfd = { .fd = c, .events = POLLOUT };
+			if (poll(&pfd, 1, 200) <= 0)
+				break;
+			continue;
+		}
 		if (k <= 0)
 			break;
 		off += (size_t)k;
@@ -898,6 +961,8 @@ static void cleanup(struct rpd *r)
 			uint32_t z = 0;
 			bpf_map_update_elem(r->fd_rp, &i, &z, BPF_ANY);
 		}
+	if (r->fd_rp >= 0 && r->dev) /* rp_enable is zero now: remove the qdisc if PFC does not need it either */
+		mira_sync_qdisc("mira-rpd", r->dev);
 	bpf_link__destroy(r->l_in);
 	bpf_link__destroy(r->l_eg);
 	ring_buffer__free(r->rb);
@@ -924,12 +989,6 @@ static int sock_alive(void)
 	if (s >= 0)
 		close(s);
 	return ok;
-}
-
-static void on_signal(int sig)
-{
-	(void)sig;
-	R.stop = 1;
 }
 
 /* Alive and not a zombie (the container's PID 1 is `sleep`, which never reaps its orphans). */
@@ -959,6 +1018,18 @@ static int cmd_stop(void)
 			pid = 0;
 		fclose(f);
 	}
+	if (pid > 1) { /* the pid file may be stale: only signal a process that is really mira-rpd */
+		char p[64], comm[32] = "";
+		FILE *c;
+		snprintf(p, sizeof(p), "/proc/%ld/comm", pid);
+		if ((c = fopen(p, "r"))) {
+			if (fgets(comm, sizeof(comm), c))
+				comm[strcspn(comm, "\n")] = 0;
+			fclose(c);
+		}
+		if (strcmp(comm, "mira-rpd"))
+			pid = 0;
+	}
 	if (pid <= 1 || kill((pid_t)pid, SIGTERM)) {
 		fprintf(stderr, "mira-rpd: not running\n");
 		return 0;
@@ -982,11 +1053,25 @@ static int setup(struct rpd *r, const char *dev)
 	struct sockaddr_un ua = { .sun_family = AF_UNIX };
 	int s, err;
 
-	r->fd_qlen = r->fd_slot = r->fd_rate = r->fd_rp = r->fd_np = r->fd_cfg = r->fd_cnt = r->fd_bytes = r->fd_dscp = -1;
+	r->fd_hb = r->fd_qlen = r->fd_slot = r->fd_rate = r->fd_rp = r->fd_np = r->fd_cfg = r->fd_cnt = r->fd_bytes = r->fd_dscp = -1;
 	r->ep = r->tfd = r->lfd = r->sfd = r->pktfd = -1;
 	r->dev = dev;
-	r->speed_mbps = sp && *sp ? strtoull(sp, NULL, 10) : 1000;
-	r->scale = ts && *ts ? (uint32_t)strtoul(ts, NULL, 10) : RPD_DEFAULT_TIME_SCALE;
+	{
+		uint64_t v;
+		r->speed_mbps = 1000;
+		r->scale = RPD_DEFAULT_TIME_SCALE;
+		if (sp && *sp && (parse_u64(sp, &r->speed_mbps) || r->speed_mbps > 1000000)) {
+			logf_("MIRA_PORT_SPEED must be a positive integer (Mb/s), got '%s'", sp);
+			return -1;
+		}
+		if (ts && *ts) {
+			if (parse_u64(ts, &v) || v > 100000) {
+				logf_("MIRA_DCQCN_TIME_SCALE must be a positive integer, got '%s'", ts);
+				return -1;
+			}
+			r->scale = (uint32_t)v;
+		}
+	}
 	r->cnp_dscp = RPD_DEFAULT_CNP_DSCP;
 	if (!r->speed_mbps || !r->scale || r->speed_mbps > 1000000) {
 		logf_("MIRA_PORT_SPEED and MIRA_DCQCN_TIME_SCALE must be positive integers");
@@ -1057,6 +1142,7 @@ static int setup(struct rpd *r, const char *dev)
 	r->fd_cnt = bpf_map__fd(r->skel->maps.counters);
 	r->fd_bytes = bpf_map__fd(r->skel->maps.flow_bytes);
 	r->fd_qlen = open_pin(dev, "slot_qlen"); /* optional */
+	r->fd_hb = open_pin(dev, "rpd_heartbeat"); /* optional (older mira-pfcd): no crash protection then */
 	r->fd_rate = open_pin(dev, "flow_rate");
 	if (r->fd_rate < 0) {
 		logf_("cannot open the pinned flow_rate: %s", strerror(errno));
@@ -1110,7 +1196,6 @@ static int setup(struct rpd *r, const char *dev)
 	}
 	memcpy(r->mac, ifr.ifr_hwaddr.sa_data, 6);
 	close(s);
-	refresh_ip(r);
 	r->pktfd = socket(AF_PACKET, SOCK_RAW | SOCK_CLOEXEC, 0);
 	if (r->pktfd < 0) {
 		logf_("socket(AF_PACKET) failed: %s", strerror(errno));
@@ -1202,6 +1287,19 @@ int main(int argc, char **argv)
 	dev = i < argc ? argv[i] : getenv("MIRA_RDMA_NETDEV");
 	if (!dev || !*dev)
 		dev = "eth1";
+	{ /* single instance: the lock is held across fork() by the daemon child and dies with it */
+		int lk;
+		mkdir("/run/mira", 0755);
+		lk = open("/run/mira/rpd.lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+		if (lk < 0 || flock(lk, LOCK_EX | LOCK_NB)) {
+			if (lk >= 0 && errno == EWOULDBLOCK) {
+				fprintf(stderr, "mira-rpd: already running (or starting)\n");
+				return 0;
+			}
+			fprintf(stderr, "mira-rpd: cannot take /run/mira/rpd.lock: %s\n", strerror(errno));
+			return 1;
+		}
+	}
 	if (sock_alive()) {
 		fprintf(stderr, "mira-rpd: already running\n");
 		return 0;
@@ -1257,7 +1355,6 @@ int main(int argc, char **argv)
 		fprintf(pf, "%d\n", (int)getpid());
 		fclose(pf);
 	}
-	(void)on_signal;
 	logf_("DCQCN agent on %s (%llu Mb/s, time scale %u, rdma device '%s')", dev, (unsigned long long)R.speed_mbps, R.scale,
 	      R.rdma_dev);
 	loop(&R);

@@ -194,6 +194,7 @@ static __always_inline int emit(struct roce *r, __u32 type)
 	e->ts = bpf_ktime_get_ns();
 	e->type = type;
 	e->saddr = r->ip->saddr;
+	e->daddr = r->ip->daddr;
 	e->qpn = r->qpn;
 	e->sport = r->sport;
 	e->prio = r->prio;

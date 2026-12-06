@@ -44,3 +44,11 @@ Rate decrease (section 3.2): `Rt = Rc; Rc = Rc (1 - alpha/2); alpha = (1-g) alph
 
 - Sim parameters: rates keep their fraction of line; timers and N x S; `B_sim = B_real x (sim/real) x S` (spec section 3).
 - R_min floor: `2 x 64 x (MTU + 58) x 8 / T_ack` (`dcqcn_rmin_floor_kbps`; 1500 B, 268 ms gives 5.95 Mb/s).
+
+## Modelled, not real (host agent)
+
+- **Byte counter timing:** the byte counter B counts bytes at tcx egress (when rxe hands the packet to the host stack),
+  not at dequeue from the rate-limiting qdisc. While a paced flow's FIFO is non-empty the counter therefore runs ahead
+  of what has left the port, so byte-counter increase stages come slightly early at low rates. A NIC counts at the wire.
+- **Parameter scope:** the CNP path does not know the data flow's priority, so all flows use the lowest RP-enabled
+  priority's parameter set (NP's interval K likewise, one global slot in BPF).

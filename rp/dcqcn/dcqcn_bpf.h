@@ -40,7 +40,7 @@ enum dcqcn_event_type {
 };
 
 /* Fields by event type (all values host order unless noted):
- *   NP_CE:  saddr = data sender (network order), qpn = local (receiver) QPN = BTH DestQP of the data packet,
+ *   NP_CE:  saddr = data sender (network order), daddr = this host, qpn = local (receiver) QPN = BTH DestQP of the data packet,
  *           sport = UDP source port of the data packet, smac = its Ethernet source (next hop towards the sender).
  *   RP_CNP: saddr = CNP sender = our flow's peer (network order), qpn = BTH DestQP = our local QPN,
  *           sport/smac = of the CNP.
@@ -49,6 +49,7 @@ struct dcqcn_event {
 	__u64 ts;    /* bpf_ktime_get_ns() (CLOCK_MONOTONIC) */
 	__u32 type;  /* enum dcqcn_event_type */
 	__u32 saddr; /* IPv4, network order */
+	__u32 daddr; /* IPv4, network order: the packet's destination (NP: this host, the CNP's source address) */
 	__u32 qpn;   /* 24 bits */
 	__u16 sport; /* UDP source port */
 	__u8 prio;   /* 0..7 */
