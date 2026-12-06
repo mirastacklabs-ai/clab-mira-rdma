@@ -13,7 +13,7 @@ Updated 2026-12-06 06:40. ETAs at the observed pace (P0–P3 took 6.5 days again
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | 11-30 | `main` |
 | P2 | Switch v1: `mira-swd`, QoS, WRED/ECN, `mira-cli`, `/metrics`, M2 | Done, `v0.2.0-alpha.1` | 12-03 | `main` |
 | P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4, golden g1/g4 | Done, `v0.3.0-alpha.1` | 12-05 | `main` |
-| P4 | DCQCN `mira-rpd`, CNP path; M5, g2/g3 → `v0.4.0-alpha.1` | **In progress** (see below) | 12-06 ~12:30 | `p4-dcqcn` |
+| P4 | DCQCN `mira-rpd`, CNP path; M5, g2/g3 → `v0.4.0-alpha.1` | **In progress** (see below) | 12-06 13:00–14:00 | `p4-dcqcn` |
 | P5 | TopoViewer pack, Grafana, lab panel, host `/metrics` (D47) | Queued | 12-08 | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | 12-12 | — |
 | B | Prebuilt `mira` binaries (release workflow) | Queued (with P6) | 12-12 | — |
@@ -22,25 +22,28 @@ Updated 2026-12-06 06:40. ETAs at the observed pace (P0–P3 took 6.5 days again
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
 | P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — | — |
 
-P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8):
+P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), updated 2026-12-06 07:30:
 
 | # | Task | Status | ETA (12-06) |
 |---|---|---|---|
 | — | Spec, D40–D54, rxe finding ([findings/p4-rxe-cnp.md](findings/p4-rxe-cnp.md)) | Done | — |
 | T1/T2 | DCQCN math, NP filter, CNP + ICRC, QP table, `make rp-test` | Done, QA R1 fixed | — |
-| T3 | Per-QP rate slots in the `sch_bpf` host qdisc | Done, QA R1b fixed; arm64 verified | amd64 07:05–07:40 |
-| T4 | `dcqcn.bpf.c` tcx NP/RP/ECT | Done, QA fixed; arm64 PASS | amd64 07:05–07:15 |
-| T5 | Calibration: S, ECN floors/caps, R_min per arch | Running | 07:05 |
-| T6 | `mira-rpd`, `mira-dcqcn`, image wiring | Code done; arm64 end-to-end test running | 08:00 |
-| T7 | Switch derived `ROCE_LOSSLESS` profile, `show wred` | Done; caps from T5 | 07:15 |
-| R2 | QA: tcx + `mira-rpd` | Queued | 08:20 |
-| T8 | `rp-it` component test in `smoke-all` | Queued | 09:00 |
-| T9 | Lab M5 in `mira lab verify` | Queued | 10:00 |
-| T10 | Golden g2, g3 + per-arch references | Queued | 10:30 |
-| R3 | QA: M5/g2/g3 criteria | Queued | 10:50 |
-| T11 | Docs, handoff, status lines | Queued | 10:45 |
-| Gate | `caffeinate -i make smoke-all`, both VMs | Queued | 11:30 |
-| Rel | PR, CI, merge, tag `v0.4.0-alpha.1`, publish check | Queued | 12:30 |
+| T3 | Per-QP rate slots in the `sch_bpf` host qdisc | Done, QA R1b fixed, verified on both VMs | — |
+| T4 | `dcqcn.bpf.c` tcx NP/RP/ECT | Done, `test_bpf` PASS on both VMs | — |
+| T5 | Calibration ([findings/p4-calibration.md](findings/p4-calibration.md)): S = 4 / 32 | Done | — |
+| T6 | `mira-rpd`, `mira-dcqcn`, image wiring | Done, QA R2 fixed, end-to-end verified on arm64 | — |
+| T7 | Switch derived `ROCE_LOSSLESS` profile, `show wred` | Done | — |
+| T8 | `rp-it` component test in `smoke-all` | Passes on arm64 (0 rxe retries); amd64 pending | 10:00 |
+| T9 | Lab M5 in `mira lab verify` | Mechanics done (2:13 on amd64); dynamics fail | 10:30 |
+| T10 | Golden g2, g3 | Run end to end on arm64; dynamics fail | 11:00 |
+| Tune | DCQCN tuning (Opus): ECN profile, params, S; under-utilisation and multi-hop unfairness | Running | 09:00 first report |
+| R3 | QA: M5/g2/g3 criteria | Queued | 11:20 |
+| T11 | Docs, handoff, status lines | Queued | 11:30 |
+| Gate | `caffeinate -i make smoke-all`, both VMs | Queued | 12:00 |
+| Rel | PR, CI, merge, tag `v0.4.0-alpha.1`, publish check | Queued | 13:00–14:00 |
+
+Known (P4): restarting `mira-rpd` mid-run can reorder a slotted flow's queued packets (crash/restart only); a `mira-pfcd`
+restart interrupts running flows (as in P3).
 
 Phase cadence (D23): plan → build → gate → merge → tag, then report and continue. WIP pushes on a phase branch skip
 the hook (`--no-verify`, approved 2026-12-01); `caffeinate -i make smoke-all` must pass before a phase merges.
