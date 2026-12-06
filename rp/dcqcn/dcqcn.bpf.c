@@ -133,12 +133,22 @@ static __always_inline int parse_roce(struct __sk_buff *skb, struct roce *r)
 {
 	void *data = (void *)(long)skb->data;
 	void *end = (void *)(long)skb->data_end;
-	struct ethhdr *eth = data;
+	struct ethhdr *eth;
 	struct iphdr *ip;
 	struct udphdr *udp;
 	struct bth *bth;
 	__u32 ihl, dscp, *m;
 
+	/* Eth + max IPv4 + UDP + BTH = 94 bytes. A non-linear skb may keep part of them in frags: pull them in (the
+	 * pulled length never exceeds skb->len), then reload the packet pointers. */
+	if (end - data < 94) {
+		__u32 want = skb->len < 94 ? skb->len : 94;
+		if (bpf_skb_pull_data(skb, want))
+			return -1;
+		data = (void *)(long)skb->data;
+		end = (void *)(long)skb->data_end;
+	}
+	eth = data;
 	if ((void *)(eth + 1) > end || eth->h_proto != bpf_htons(ETH_P_IP))
 		return -1;
 	ip = (void *)(eth + 1);

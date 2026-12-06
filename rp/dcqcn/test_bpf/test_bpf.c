@@ -229,6 +229,41 @@ int main(void)
 		CHECK(e == -EINVAL || (!e && ret == TC_ACT_OK), "truncated frame not passed (err %d ret %d)", e, ret);
 	}
 
+
+	/* Q11 extras */
+	/* CE on an ACK opcode (0x11) produces an NP event (ACKs carry the QP's traffic class) */
+	{
+		int before = n_ev;
+		n = mkpkt(in, 5, (26 << 2) | 3, 4791, 0x11, 0x000130, 49160);
+		run(in_fd, in, n, out, &ret);
+		ring_buffer__poll(rb, 0);
+		CHECK(ret == TC_ACT_OK && n_ev == before + 1 && last_ev.type == DCQCN_EV_NP_CE && last_ev.qpn == 0x130,
+		      "CE on ACK opcode: no NP event");
+		/* CNP with IHL 6 is detected and shot */
+		before = n_ev;
+		n = mkpkt(in, 6, 48 << 2, 4791, MIRA_BTH_OP_CNP, 0x000201, 49152);
+		run(in_fd, in, n, out, &ret);
+		ring_buffer__poll(rb, 0);
+		CHECK(ret == TC_ACT_SHOT && n_ev == before + 1 && last_ev.type == DCQCN_EV_RP_CNP && last_ev.qpn == 0x201,
+		      "IHL 6 CNP not consumed (ret %d)", ret);
+		/* truncated ingress frame passes */
+		memset(in, 0, 20);
+		in[12] = 8;
+		int e = run(in_fd, in, 20, out, &ret);
+		CHECK(e == -EINVAL || (!e && ret == TC_ACT_OK && n_ev == before + 1), "truncated ingress frame not passed");
+		/* egress: CNP (prio 3 even) skips ECT and byte counting */
+		unsigned long long b5 = fbytes(s, 5), ect = counter(s, DCQCN_C_ECT_SET), uns = counter(s, DCQCN_C_RP_UNSLOTTED);
+		n = mkpkt(in, 5, 26 << 2, 4791, MIRA_BTH_OP_CNP, 0x000300, 49152);
+		run(eg_fd, in, n, out, &ret);
+		CHECK(ret == TC_ACT_OK && !memcmp(in, out, n) && fbytes(s, 5) == b5 && counter(s, DCQCN_C_ECT_SET) == ect &&
+			      counter(s, DCQCN_C_RP_UNSLOTTED) == uns,
+		      "egress CNP touched or counted");
+		/* egress: Not-ECT -> ECT(0) with IHL 6: valid checksum over 24 bytes */
+		n = mkpkt(in, 6, 26 << 2, 4791, 0x04, 0x000300, 49152);
+		run(eg_fd, in, n, out, &ret);
+		CHECK((out[15] & 3) == MIRA_ECN_ECT0 && csum(out + 14, 24) == 0, "IHL 6 ECT(0)/checksum wrong (tos %02x)", out[15]);
+	}
+
 	ring_buffer__free(rb);
 	dcqcn__destroy(s);
 	rmtree(root);
