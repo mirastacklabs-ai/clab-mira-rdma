@@ -47,7 +47,7 @@ checks:
     expect:
       number: {regex: '^(\d+)', op: ">", value: 0}
     hints:
-      - "Save mira-cli show pfc counters --json to /root/results/t1_pfc.json right after the incast (counters cleared before it)."
+      - "Save mira-cli show pfc counters --json to /root/results/t1_pfc0.json with the first window snapshot and to /root/results/t1_pfc.json with the second (counters cleared before the incast)."
       - "XOFF goes out of the ports where the traffic comes in (Ethernet0 and Ethernet4). The marks alone change nothing: nobody reacts to them yet."
   - id: t1-lossless
     task: t1
@@ -180,14 +180,17 @@ checks:
     desc: "DCQCN cut the PFC load: XOFF on Ethernet0 and Ethernet4 at most 50% of task 1 (percent of task 1)"
     node: leaf1
     cmd: |-
-      xoff() { jq -r '[.ports[] | select(.port == "Ethernet0" or .port == "Ethernet4") | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0' "$1" 2>/dev/null || echo 0; }
-          a=/root/results/t2_pfc.json; b=/root/results/t1_pfc.json; [ -s $a ] && [ -s $b ] || { echo 999; exit 0; }
-          awk -v a="$(xoff $a)" -v b="$(xoff $b)" 'BEGIN{ if (b > 0) printf "%.1f", 100 * a / b; else print 999 }'
+      xoff() { jq -r '[.ports[] | select(.port == "Ethernet0" or .port == "Ethernet4") | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0' "$1"; }
+      # XOFF frames per second inside the measurement window (PFC snapshots taken with the w0/w1 byte snapshots)
+      rate() { local d=/root/results; for f in $d/$1_pfc0.json $d/$1_pfc.json $d/$1_w0.json $d/$1_w1.json; do [ -s $f ] || return 1; done
+        awk -v a="$(xoff $d/$1_pfc0.json)" -v b="$(xoff $d/$1_pfc.json)" -v t0="$(jq .t $d/$1_w0.json)" -v t1="$(jq .t $d/$1_w1.json)" 'BEGIN{ if (t1 > t0) printf "%.3f", (b - a) / (t1 - t0); else exit 1 }'; }
+      ra=$(rate t2) && rb=$(rate t1) || { echo 999; exit 0; }
+      awk -v a="$ra" -v b="$rb" 'BEGIN{ if (b > 0) printf "%.1f", 100 * a / b; else print 999 }'
 
     expect:
       number: {regex: '^([0-9.]+)', op: "<=", value: 50}
     hints:
-      - "Compare pfc_tx_xoff (summed over Ethernet0 and Ethernet4, priority 3) of the two runs: /root/results/t1_pfc.json and /root/results/t2_pfc.json. Both runs must have the same length and start from cleared counters."
+      - "Compare the XOFF rate (pfc_tx_xoff summed over Ethernet0 and Ethernet4, priority 3, per second) inside the measurement window of the two runs: save show pfc counters --json with each window snapshot (t1_pfc0.json with t1_w0.json, t1_pfc.json with t1_w1.json; the same for t2)."
       - "If the XOFF count did not fall, check that the RP is on for the senders, that CNPs arrive (cnp_rx) and that rate_cuts grow."
   - id: t3-paced-h1
     task: t3
@@ -261,6 +264,23 @@ checks:
     hints:
       - "Same snapshots as the Jain check: the fair share is one third of the bytes the three ingress ports received in the window."
       - "A sender far below its share has not converged yet (wait longer before the first snapshot) or has no RP (mira-dcqcn rp enable 3 on h4)."
+  - id: t3-xoff-less
+    task: t3
+    desc: "fair AND few pauses: XOFF per second (all ports) in the task 3 window at most 50% of task 1's (percent of task 1)"
+    node: leaf1
+    cmd: |-
+      xoff() { jq -r '[.ports[] | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0' "$1"; }
+      # XOFF frames per second inside the measurement window (PFC snapshots taken with the w0/w1 byte snapshots)
+      rate() { local d=/root/results; for f in $d/$1_pfc0.json $d/$1_pfc.json $d/$1_w0.json $d/$1_w1.json; do [ -s $f ] || return 1; done
+        awk -v a="$(xoff $d/$1_pfc0.json)" -v b="$(xoff $d/$1_pfc.json)" -v t0="$(jq .t $d/$1_w0.json)" -v t1="$(jq .t $d/$1_w1.json)" 'BEGIN{ if (t1 > t0) printf "%.3f", (b - a) / (t1 - t0); else exit 1 }'; }
+      ra=$(rate t3) && rb=$(rate t1) || { echo 999; exit 0; }
+      awk -v a="$ra" -v b="$rb" 'BEGIN{ if (b > 0) printf "%.1f", 100 * a / b; else print 999 }'
+
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 50}
+    hints:
+      - "On one bottleneck PFC alone already shares the port fairly; DCQCN's value here is reaching that share with few pauses. Save show pfc counters --json with each task 3 window snapshot (t3_pfc0.json, t3_pfc.json)."
+      - "If pauses did not fall, check that the RP is on for h1, h2 and h4 and that their rate_cuts grow."
   - id: t3-util
     task: t3
     desc: "the bottleneck stayed busy: Ethernet8 rate in the window at least 80% of task 1's rate (percent)"
@@ -311,14 +331,17 @@ checks:
     desc: "after the fix the PFC load is at most 50% of the run with the given profile (percent of the before run)"
     node: leaf1
     cmd: |-
-      xoff() { jq -r '[.ports[] | select(.port == "Ethernet0" or .port == "Ethernet4") | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0' "$1" 2>/dev/null || echo 0; }
-          a=/root/results/t4b_pfc.json; b=/root/results/t4a_pfc.json; [ -s $a ] && [ -s $b ] || { echo 999; exit 0; }
-          awk -v a="$(xoff $a)" -v b="$(xoff $b)" 'BEGIN{ if (b > 0) printf "%.1f", 100 * a / b; else print 999 }'
+      xoff() { jq -r '[.ports[] | select(.port == "Ethernet0" or .port == "Ethernet4") | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0' "$1"; }
+      # XOFF frames per second inside the measurement window (PFC snapshots taken with the w0/w1 byte snapshots)
+      rate() { local d=/root/results; for f in $d/$1_pfc0.json $d/$1_pfc.json $d/$1_w0.json $d/$1_w1.json; do [ -s $f ] || return 1; done
+        awk -v a="$(xoff $d/$1_pfc0.json)" -v b="$(xoff $d/$1_pfc.json)" -v t0="$(jq .t $d/$1_w0.json)" -v t1="$(jq .t $d/$1_w1.json)" 'BEGIN{ if (t1 > t0) printf "%.3f", (b - a) / (t1 - t0); else exit 1 }'; }
+      ra=$(rate t4b) && rb=$(rate t4a) || { echo 999; exit 0; }
+      awk -v a="$ra" -v b="$rb" 'BEGIN{ if (b > 0) printf "%.1f", 100 * a / b; else print 999 }'
 
     expect:
       number: {regex: '^([0-9.]+)', op: "<=", value: 50}
     hints:
-      - "Run the incast twice with the same procedure (counters cleared, same length): first with the given profile ROCE_BAD on queue 3 of Ethernet8 (files t4a_*), then after your fix (files t4b_*)."
+      - "Run the incast twice with the same procedure: first with the given profile ROCE_BAD on queue 3 of Ethernet8 (files t4a_*), then after your fix (files t4b_*). Save show pfc counters --json with each window snapshot (t4a_pfc0.json / t4a_pfc.json, likewise t4b); the check compares XOFF per second inside the windows."
       - "Given profile: mira-cli config wred ROCE_BAD --min 100000 --max 300000 --prob 1 --ecn on --wred off, then mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_BAD. NP and RP stay on."
   - id: t4-marks
     task: t4
@@ -398,11 +421,12 @@ solution:
       snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
       sleep 3
       snap > /root/results/t1_w0.json
+      mira-cli show pfc counters --json > /root/results/t1_pfc0.json
       sleep 6
       snap > /root/results/t1_w1.json
+      mira-cli show pfc counters --json > /root/results/t1_pfc.json
       mira-cli show queue counters Ethernet8 --json > /root/results/t1_q8.json
       mira-cli show queue counters --json > /root/results/t1_qall.json
-      mira-cli show pfc counters --json > /root/results/t1_pfc.json
       mira-cli show priority-group watermark --json > /root/results/t1_pg.json
       mira-cli show queue watermark --json > /root/results/t1_wm.json
 
@@ -478,11 +502,12 @@ solution:
       snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
       sleep 3
       snap > /root/results/t2_w0.json
+      mira-cli show pfc counters --json > /root/results/t2_pfc0.json
       sleep 6
       snap > /root/results/t2_w1.json
+      mira-cli show pfc counters --json > /root/results/t2_pfc.json
       mira-cli show queue counters Ethernet8 --json > /root/results/t2_q8.json
       mira-cli show queue counters --json > /root/results/t2_qall.json
-      mira-cli show pfc counters --json > /root/results/t2_pfc.json
       mira-cli show priority-group watermark --json > /root/results/t2_pg.json
       mira-cli show queue watermark --json > /root/results/t2_wm.json
 
@@ -574,11 +599,12 @@ solution:
       snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
       sleep 12
       snap > /root/results/t3_w0.json
+      mira-cli show pfc counters --json > /root/results/t3_pfc0.json
       sleep 8
       snap > /root/results/t3_w1.json
+      mira-cli show pfc counters --json > /root/results/t3_pfc.json
       mira-cli show queue counters Ethernet8 --json > /root/results/t3_q8.json
       mira-cli show queue counters --json > /root/results/t3_qall.json
-      mira-cli show pfc counters --json > /root/results/t3_pfc.json
       mira-cli show priority-group watermark --json > /root/results/t3_pg.json
       mira-cli show queue watermark --json > /root/results/t3_wm.json
 
@@ -662,11 +688,12 @@ solution:
       snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
       sleep 3
       snap > /root/results/t4a_w0.json
+      mira-cli show pfc counters --json > /root/results/t4a_pfc0.json
       sleep 6
       snap > /root/results/t4a_w1.json
+      mira-cli show pfc counters --json > /root/results/t4a_pfc.json
       mira-cli show queue counters Ethernet8 --json > /root/results/t4a_q8.json
       mira-cli show queue counters --json > /root/results/t4a_qall.json
-      mira-cli show pfc counters --json > /root/results/t4a_pfc.json
       mira-cli show priority-group watermark --json > /root/results/t4a_pg.json
       mira-cli show queue watermark --json > /root/results/t4a_wm.json
 
@@ -730,11 +757,12 @@ solution:
       snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
       sleep 3
       snap > /root/results/t4b_w0.json
+      mira-cli show pfc counters --json > /root/results/t4b_pfc0.json
       sleep 6
       snap > /root/results/t4b_w1.json
+      mira-cli show pfc counters --json > /root/results/t4b_pfc.json
       mira-cli show queue counters Ethernet8 --json > /root/results/t4b_q8.json
       mira-cli show queue counters --json > /root/results/t4b_qall.json
-      mira-cli show pfc counters --json > /root/results/t4b_pfc.json
       mira-cli show priority-group watermark --json > /root/results/t4b_pg.json
       mira-cli show queue watermark --json > /root/results/t4b_wm.json
 
