@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# Golden scenario 3: 3:1 incast on one leaf. h1, h2, h3 send to h4 through leaf1; the bottleneck is leaf1 Ethernet12 (h4).
+# leaf1 ports: eth1 = Ethernet0 (h1), eth2 = Ethernet4 (h2), eth3 = Ethernet8 (h3), eth4 = Ethernet12 (h4). Link MTU 1500.
+name: ${G3_NAME:-g3-incast-ecn}
+
+topology:
+  defaults:
+    kind: linux
+  nodes:
+    h1:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}", MIRA_DCQCN: "${MIRA_DCQCN:-off}", MIRA_DCQCN_TIME_SCALE: "${MIRA_DCQCN_TIME_SCALE:-}"}
+      exec:
+        - ip addr add 10.0.1.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.1.254
+    h2:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}", MIRA_DCQCN: "${MIRA_DCQCN:-off}", MIRA_DCQCN_TIME_SCALE: "${MIRA_DCQCN_TIME_SCALE:-}"}
+      exec:
+        - ip addr add 10.0.2.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.2.254
+    h3:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}", MIRA_DCQCN: "${MIRA_DCQCN:-off}", MIRA_DCQCN_TIME_SCALE: "${MIRA_DCQCN_TIME_SCALE:-}"}
+      exec:
+        - ip addr add 10.0.3.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.3.254
+    h4:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env: {MIRA_RDMA: rxe, MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}", MIRA_DCQCN: "${MIRA_DCQCN:-off}", MIRA_DCQCN_TIME_SCALE: "${MIRA_DCQCN_TIME_SCALE:-}"}
+      exec:
+        - ip addr add 10.0.4.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.4.254
+    leaf1:
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:dev}
+      env: {MIRA_PORTS: "eth1,eth2,eth3,eth4", MIRA_PORT_MTU: "1500", MIRA_PORT_SPEED: "${MIRA_PORT_SPEED:-1000}"}
+      exec:
+        - ip addr add 10.0.1.254/24 dev eth1
+        - ip addr add 10.0.2.254/24 dev eth2
+        - ip addr add 10.0.3.254/24 dev eth3
+        - ip addr add 10.0.4.254/24 dev eth4
+  links:
+    - endpoints: ["hth1", "leaf1:eth1"]
+      mtu: 1500
+    - endpoints: ["hth1", "leaf1:eth2"]
+      mtu: 1500
+    - endpoints: ["hth1", "leaf1:eth3"]
+      mtu: 1500
+    - endpoints: ["hth1", "leaf1:eth4"]
+      mtu: 1500

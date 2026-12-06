@@ -1,4 +1,4 @@
-# Golden scenarios (P3: scenarios 1 and 4)
+# Golden scenarios (P3: scenarios 1 and 4; P4: scenarios 2 and 3)
 
 Golden scenarios are end-to-end runs with a known qualitative result (plan section 9). Each script deploys a throwaway
 lab, runs the scenario, prints the measured values and `PASS` or `FAIL` against relative criteria (ratios and
@@ -8,6 +8,7 @@ orderings, never absolute rates), and destroys the lab on exit, pass or fail. Th
 ```sh
 MIRA_ARCH=aarch64 validation/golden/g1-parking-lot.sh    # docker context colima-mira, 1000 Mb/s sim
 MIRA_ARCH=x86_64  validation/golden/g4-deadlock.sh       # docker context colima-mira-amd64, 200 Mb/s sim
+MIRA_ARCH=aarch64 validation/golden/g2-dcqcn-fairness.sh # and g3-incast-ecn.sh; both need the P4 images (mira-rpd, ROCE_LOSSLESS)
 ```
 
 Environment: `MIRA_ARCH`, `DOCKER`, `MIRA_PORT_SPEED`, `MIRA_HOST_IMAGE`, `MIRA_SWITCH_IMAGE` (default `:dev`),
@@ -72,8 +73,54 @@ The check itself has no retry or tolerance. Waits are
 polls with caps: the deadlock sample starts when `sw1` has stopped sending, the watchdog sample 4 s after the storm is
 detected, and in phase C h1 (the only flow on `sw1` `Ethernet4` then) starts last with a 20 s run.
 
+## g2: DCQCN repairs the parking-lot unfairness
+
+Topology: g1's (`g1-parking-lot.clab.yml`; its hosts also take `MIRA_DCQCN` and `MIRA_DCQCN_TIME_SCALE`, default off, so g1
+is unchanged). One script run, two phases on the same lab, clients started one at a time (as g1), shares from the
+ingress-port byte counters over one common window (`WIN`, default 10 s, after `SETTLE`, default 12 s, from the last flow start):
+
+- **A: PFC only** (the g1 configuration). Must reproduce g1: h3 at least 1.4 times max(h1, h2), Jain below 0.95.
+- **B: DCQCN.** `ROCE_LOSSLESS` (derived ECN profile, D46) on queue 3 of every switch port, NP on h4, RP on h1..h3
+  (`mira-dcqcn np|rp enable 3`; the RP sets ECT itself, D44).
+
+Criteria for B (same on both arches, ratios only, D36/D53):
+
+- all flows progress (each above 5% of the sum);
+- 0 queue 3 drops at the bottleneck and 0 PG headroom overflow, in A and in B (the calibration saw a small non-zero
+  overflow under PFC-only incast; if it fails on a VM it is a finding to record, not to hide);
+- h4 sent CNPs; h1, h2 and h3 each received CNPs and cut their rate (`cnp_sent`, `cnp_rx`, `rate_cuts`);
+- Jain index at least 0.95 **and** every flow within +-20% of the fair share (D53: the strictest per-flow reading, the
+  share must lie between 26.7% and 40% of the total);
+- h3 / max(h1, h2) at most 1.25 (spec section 7; g1 has at least 1.4, and +-20% alone would allow 1.5);
+- sw3 PFC XOFF frames in the window in B at most 50% of A's (ECN acts before PFC: the repair).
+
+Per-arch handling as D35: on x86_64 the QEMU senders offer only about 96 Mb/s in total, so `sw3` `Ethernet4` (the bottleneck)
+runs at `SPEED/4` (`BOTTLE`, default 50 Mb/s there; none on aarch64) to be overloaded at least 1.5 times. The DCQCN time scale S is
+`MIRA_DCQCN_TIME_SCALE` (default 4 on aarch64, 32 on x86_64, from `docs/findings/p4-calibration.md`, D49).
+The run prints the per-flow `mira-dcqcn show flows` (information) and the PG 3 headroom peaks.
+
+## g3: incast with and without ECN
+
+Topology `g3-incast.clab.yml`: `h1`, `h2`, `h3` and `h4` on one `leaf1` (M3 shape); h1..h3 send to h4, so `leaf1` `Ethernet12`
+is a 3:1 bottleneck. PFC on. Same phases and measurement discipline as g2: A is PFC only, B adds `ROCE_LOSSLESS` on
+leaf1 queue 3 and NP/RP. Criteria (both arches):
+
+- 0 queue 3 drops and 0 PG headroom overflow in A and in B; PFC active in A; CNPs sent and received in B;
+- B's pause of the senders at most 25% of A's. The pause measure is the PFC XOFF frames `leaf1` sent on the three sender
+  ports in the window, because the switch only accumulates `pause_duration_us` for its own egress being paused (zero here;
+  printed as information). Frame counts follow the pause cycles the senders see;
+- B's bottleneck throughput (`Ethernet12` `tx_bytes` in the window) at least 85% of A's;
+- B's queue 3 high-water mark (`show queue watermark`, cleared at the window start) below A's.
+
+The bottleneck is shaped to `SPEED/4` on x86_64 as in g2.
+
+Both scripts share `lib-dcqcn.sh` (deploy and destroy with `-t`, readers, the staggered-start phase runner). Environment as
+g1 plus `BOTTLE` (bottleneck port speed in Mb/s; `BOTTLE=` turns shaping off), `SETTLE`, `MIRA_DCQCN_TIME_SCALE`.
+Expected runtime: about 5 to 8 minutes per script and arch (deploy and settle about 1 min; each phase about 1 to 2 min
+with staggered starts; two phases).
+
 ## reference/
 
 `reference/` holds recorded results of accepted runs, one file per scenario and architecture
-(`g1-aarch64.txt`, `g1-x86_64.txt`, `g4-aarch64.txt`, `g4-x86_64.txt`): the full script output plus the date,
-the git commit and the image tags. `g4-aarch64.txt` and `g4-x86_64.txt` are recorded (P3); g1 follows when its P3 re-run lands.
+(`g1-aarch64.txt`, `g1-x86_64.txt`, `g4-aarch64.txt`, `g4-x86_64.txt`, and for P4 `g2-*.txt`, `g3-*.txt`): the full script output plus the date,
+the git commit and the image tags. `g4-aarch64.txt` and `g4-x86_64.txt` are recorded (P3); g1 follows when its P3 re-run lands, g2 and g3 when their first accepted P4 runs land.
