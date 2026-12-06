@@ -72,11 +72,12 @@
 #define RPD_NPQ 256
 #define RPD_ACK_TIMEOUT_NS 268000000ULL /* perftest -u 16 (D39), for the R_min floor */
 #define RPD_MAX_TICK_NS 100000000ULL /* heartbeat bound is 500 ms (MIRA_RPD_HB_NS) */
-#define RPD_RELEASE_PERIODS 8           /* back at line and no CNP for this many alpha periods: release the slot */
+#define RPD_MIN_HOLD_NS 50000000ULL /* never release a slot sooner than this after the last CNP */
+#define RPD_RELEASE_PERIODS 64           /* back at line and no CNP for this many alpha periods: release the slot */
 #define RPD_QPT_MAX_AGE_NS 1000000000ULL
 #define RPD_QPT_MIN_GAP_NS 20000000ULL
 
-enum { FLOW_FREE = 0, FLOW_ACTIVE = 1, FLOW_DRAINING = 2 }; /* draining: key deleted, waiting for the slot's queue to empty */
+enum { FLOW_FREE = 0, FLOW_ACTIVE = 1 };
 
 struct flow {
 	int used;
@@ -116,7 +117,7 @@ struct rpd {
 	struct npq nq[RPD_NPQ];
 	unsigned nq_next;
 	uint16_t ip_id;
-	uint64_t np_unmapped, rp_unmapped, cnp_sent, send_err, rp_slots_full, rate_cuts;
+	uint64_t slot_assign, slot_release, min_rc_kbps, np_unmapped, rp_unmapped, cnp_sent, send_err, rp_slots_full, rate_cuts;
 	volatile sig_atomic_t stop;
 };
 
@@ -309,27 +310,36 @@ static int slot_idle(struct rpd *r, uint32_t slot)
 static void write_rate(struct rpd *r, struct flow *f, uint32_t slot, const struct dcqcn_params *p)
 {
 	uint64_t v = f->st.rc >= p->line_kbps ? 0 : f->st.rc;
+	if (v && (!r->min_rc_kbps || v < r->min_rc_kbps))
+		r->min_rc_kbps = v;
 	if (v == f->written)
 		return;
 	if (!bpf_map_update_elem(r->fd_rate, &slot, &v, BPF_ANY))
 		f->written = v;
 }
 
-/* Phase 1: delete the key so no new packet is slotted; the slot keeps its rate while it drains. */
-static void flow_unslot(struct rpd *r, uint32_t slot)
+/* Release a slot. A slot key must never be deleted while the slot still queues packets: later packets of the QP
+ * would then take the unslotted path and overtake the queued ones (reorder -> go-back-N). So a normal release needs
+ * slot_qlen == 0 before AND after the key is deleted (a packet may have been enqueued in between: then the key goes
+ * back and the release is retried on a later tick). `force` (RP switched off, agent stopping) deletes at once; the qdisc
+ * drains the slot unpaced. Returns 1 if the slot was released. */
+static int flow_release(struct rpd *r, uint32_t slot, int force)
 {
 	struct flow *f = &r->flows[slot];
 	struct mira_flow_key k = { .daddr = f->peer, .dqpn = f->dqpn };
-	bpf_map_delete_elem(r->fd_slot, &k);
-	f->used = FLOW_DRAINING;
-}
-
-/* Phase 2 (a later tick, slot_qlen == 0): clear the rate and free the slot. */
-static void flow_free(struct rpd *r, uint32_t slot)
-{
 	uint64_t z = 0;
+
+	if (!force && !slot_idle(r, slot))
+		return 0;
+	bpf_map_delete_elem(r->fd_slot, &k);
+	if (!force && !slot_idle(r, slot)) {
+		bpf_map_update_elem(r->fd_slot, &k, &slot, BPF_ANY);
+		return 0;
+	}
 	bpf_map_update_elem(r->fd_rate, &slot, &z, BPF_ANY);
-	memset(&r->flows[slot], 0, sizeof(r->flows[slot]));
+	memset(f, 0, sizeof(*f));
+	r->slot_release++;
+	return 1;
 }
 
 /* Heartbeat for the qdisc and classifier (flow.h): they stop pacing and slotting when it is stale. */
@@ -380,15 +390,6 @@ static void on_rp_cnp(struct rpd *r, const struct dcqcn_event *ev)
 			f = &r->flows[slot];
 			break; /* keep `slot`: it is the index write_rate() below uses */
 		}
-	if (f && f->used == FLOW_DRAINING) { /* the flow is back while its old slot drains: reuse that slot, restart the machine */
-		struct mira_flow_key k = { .daddr = f->peer, .dqpn = f->dqpn };
-		if (bpf_map_update_elem(r->fd_slot, &k, &slot, BPF_ANY)) {
-			logf_("flow_slot update failed: %s", strerror(errno));
-			return;
-		}
-		f->used = FLOW_ACTIVE;
-		dcqcn_init(&f->st, p, t);
-	}
 	if (!f) {
 		struct mira_flow_key k = { .daddr = ev->saddr, .dqpn = e.rqpn };
 		for (slot = 0; slot < MIRA_FLOW_SLOTS && r->flows[slot].used != FLOW_FREE; slot++)
@@ -400,6 +401,7 @@ static void on_rp_cnp(struct rpd *r, const struct dcqcn_event *ev)
 		f = &r->flows[slot];
 		memset(f, 0, sizeof(*f));
 		f->used = FLOW_ACTIVE;
+		r->slot_assign++;
 		f->peer = ev->saddr;
 		f->lqpn = ev->qpn;
 		f->dqpn = e.rqpn;
@@ -433,24 +435,16 @@ static void on_tick(struct rpd *r)
 	uint64_t t = now_ns(), hold = (p->t_alpha_ns > p->t_inc_ns ? p->t_alpha_ns : p->t_inc_ns) * RPD_RELEASE_PERIODS;
 	int active = 0, rp = any_rp(r);
 
+	if (hold < RPD_MIN_HOLD_NS)
+		hold = RPD_MIN_HOLD_NS;
 	heartbeat(r);
 	for (uint32_t s = 0; s < MIRA_FLOW_SLOTS; s++) {
 		struct flow *f = &r->flows[s];
 		uint64_t b;
-		if (f->used == FLOW_FREE)
+		if (!f->used)
 			continue;
-		if (f->used == FLOW_DRAINING) {
-			if (slot_idle(r, s))
-				flow_free(r, s);
-			else
-				active++;
-			continue;
-		}
-		if (!rp) { /* RP switched off: unslot; the slot drains unpaced and is freed when empty */
-			uint64_t z = 0;
-			flow_unslot(r, s);
-			bpf_map_update_elem(r->fd_rate, &s, &z, BPF_ANY);
-			active++;
+		if (!rp) { /* RP switched off: the qdisc drains the slot unpaced */
+			flow_release(r, s, 1);
 			continue;
 		}
 		b = slot_bytes(r, s);
@@ -459,9 +453,9 @@ static void on_tick(struct rpd *r)
 		f->last_bytes = b;
 		dcqcn_on_tick(&f->st, p, t);
 		write_rate(r, f, s, p);
-		if (dcqcn_at_line(&f->st, p) && t - f->last_cnp_ns >= hold) {
-			flow_unslot(r, s); /* at line rate the draining slot is unpaced; freed once its queue is empty */
-		}
+		/* idle: back at line rate, no CNP for a long hold, nothing queued in the slot */
+		if (dcqcn_at_line(&f->st, p) && t - f->last_cnp_ns >= hold && flow_release(r, s, 0))
+			continue;
 		active++;
 	}
 	if (!active && r->timer_on)
@@ -636,7 +630,8 @@ static void show_counters(struct rpd *r, struct sb *o, int json)
 		{ "np_unmapped", r->np_unmapped }, { "np_ce", counter(r, DCQCN_C_NP_CE) },
 		{ "np_cnp_requests", counter(r, DCQCN_C_NP_CNP_REQ) }, { "cnp_send_errors", r->send_err },
 		{ "cnp_rx", counter(r, DCQCN_C_CNP_RX) }, { "rate_cuts", r->rate_cuts }, { "rp_slots_full", r->rp_slots_full },
-		{ "rp_unmapped", r->rp_unmapped }, { "rp_unslotted", counter(r, DCQCN_C_RP_UNSLOTTED) },
+		{ "rp_unmapped", r->rp_unmapped }, { "slot_assign", r->slot_assign }, { "slot_release", r->slot_release },
+		{ "min_rc_kbps", r->min_rc_kbps }, { "rp_unslotted", counter(r, DCQCN_C_RP_UNSLOTTED) },
 		{ "ect_set", counter(r, DCQCN_C_ECT_SET) }, { "ringbuf_full", counter(r, DCQCN_C_RINGBUF_FULL) },
 	};
 	int first = 1;
@@ -794,12 +789,9 @@ static int set_param(struct rpd *r, int prio, const char *name, const char *val,
  * slot still holds at the unlimited rate (rate 0), so nothing is paced any more. */
 static void release_all(struct rpd *r)
 {
-	for (uint32_t s = 0; s < MIRA_FLOW_SLOTS; s++) {
-		if (r->flows[s].used == FLOW_ACTIVE)
-			flow_unslot(r, s);
+	for (uint32_t s = 0; s < MIRA_FLOW_SLOTS; s++)
 		if (r->flows[s].used)
-			flow_free(r, s);
-	}
+			flow_release(r, s, 1);
 	if (r->timer_on)
 		timer_set(r, 0);
 }
