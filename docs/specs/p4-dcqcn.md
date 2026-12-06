@@ -4,14 +4,10 @@ Status: **agreed 2026-12-06**; decisions D40–D54 in
 [plan §14](../plan.md#14-decisions-decided-2026-11-29) (§10, §11). Exit criterion (plan §8): flows converge to fair share; lab M5
 passes `verify` on arm64 (1000 Mb/s) and on the QEMU amd64 VM (200 Mb/s, D26). Release: tag `v0.4.0-alpha.1`.
 
-**Dependency:** what rxe does with ECN and CNPs on 7.3.6 is being measured on both VMs
-([findings/p4-rxe-cnp.md](../findings/p4-rxe-cnp.md), pending). This spec assumes the outcome read from the rxe
-source (master, 2026-12): rxe copies the QP's traffic class into the IPv4 ToS, so ECN bits are whatever the app set
-(`-T 104` = Not-ECT, `-T 106` = ECT(0)); it never generates CNPs (no CE inspection anywhere in `rxe_recv.c`); it has
-no `rxe_opcode[]` entry for opcode 0x81 and drops it unseen ("Reject unknown opcodes before ICRC processing",
-v7.1-rc, Cc stable). The design is valid either way: the host agent consumes CNPs before rxe (§3.2), so an rxe that
-did react would never see one. If the findings show rxe *does* set ECT or emit CNPs, D44/D41 switch off the agent's
-duplicate function per priority; nothing else changes.
+**rxe on 7.3.6** ([findings/p4-rxe-cnp.md](../findings/p4-rxe-cnp.md), source v7.3 + both VMs): rxe copies the
+QP's traffic class into the IPv4 ToS and never sets ECT itself; it never generates CNPs (0 opcode 0x81, 0 FECN/BECN
+with 100% CE-marked data); CE marking doesn't change its rate; it has no DCQCN/ECN knobs or counters. The host agent
+therefore provides NP, RP and ECT (D44), and consumes CNPs before rxe (§2.2).
 
 ## 1. Scope
 
