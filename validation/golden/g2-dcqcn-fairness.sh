@@ -42,7 +42,8 @@ check "DCQCN agent (mira-rpd) answers on h1..h4" "$ag" "S=$MIRA_DCQCN_TIME_SCALE
 ((ag == 0)) || exit 1
 
 # D58: same pool in both phases (stated here and in the README); BOTTLE shapes sw3 toward h4
-setup_switch sw1 Ethernet0 "" "$POOL"; setup_switch sw2 Ethernet0 "" "$POOL"; setup_switch sw3 "$SW3_BN" "$BOTTLE" "$POOL"; sr=$?
+sr=0
+setup_switch sw1 Ethernet0 "" "$POOL" || sr=1; setup_switch sw2 Ethernet0 "" "$POOL" || sr=1; setup_switch sw3 "$SW3_BN" "$BOTTLE" "$POOL" || sr=1
 check "switch setup: bottleneck ${BOTTLE:-unchanged} Mb/s, ingress lossless pool ${POOL:-default} B on sw1..sw3 (both phases)" "$sr" "D58"
 for p in Ethernet0 Ethernet4; do nd sw1 mira-cli config interface pfc priority $p 3 on >/dev/null; done
 for sw in sw2 sw3; do
@@ -64,12 +65,12 @@ measure() { # measure <tag>
   eval "${t}_sh=\"$(awk -v a="$b1" -v b="$b2" -v c="$b3" -v s="$sum" 'BEGIN{ if (s > 0) printf "h1=%.1f%% h2=%.1f%% h3=%.1f%%", 100*a/s, 100*b/s, 100*c/s; else print "none" }')\""
   eval "${t}_min=$(awk -v a="$b1" -v b="$b2" -v c="$b3" -v s="$sum" 'BEGIN{ m = a; if (b < m) m = b; if (c < m) m = c; if (s > 0) printf "%.1f", 100 * m / s; else print 0 }')"
   eval "${t}_xoff=$((X1 - X0))"
-  eval "${t}_drops=$(qdrops sw3 "$SW3_BN")"
+  eval "${t}_drops=$(( $(qdrops sw1 Ethernet4) + $(qdrops sw2 Ethernet4) + $(qdrops sw3 "$SW3_BN") ))" # every queue-3 hop toward h4 (R3 Q05)
   eval "${t}_ovf=$(( $(overflow_sum sw1) + $(overflow_sum sw2) + $(overflow_sum sw3) ))"
   echo "[$t] window ${WIN}s ingress bytes: h1=${WB[0]} h2=${WB[1]} h3=${WB[2]}"
   echo "[$t] measured: h1(3 hops)=$b1 h2(2 hops)=$b2 h3(1 hop)=$b3 MB/s (ingress counters, common window)"
   echo "[$t] shares: $(eval echo "\$${t}_sh") (fair 33.3%), Jain $(eval echo "\$${t}_jfi"), max deviation from fair $(eval echo "\$${t}_dev")%, h3 / max(h1,h2) = $(eval echo "\$${t}_ratio")"
-  echo "[$t] switch: sw3 $SW3_BN queue 3 drops=$(eval echo "\$${t}_drops") headroom_overflow(all)=$(eval echo "\$${t}_ovf") sw3 pfc_tx_xoff in window=$((X1 - X0)) queue 0 drops sw1/sw2/sw3=$(q0d sw1)/$(q0d sw2)/$(q0d sw3)"
+  echo "[$t] switch: queue 3 drops on the h4 path (sw1/sw2 Ethernet4, sw3 $SW3_BN)=$(eval echo "\$${t}_drops") headroom_overflow(all)=$(eval echo "\$${t}_ovf") sw3 pfc_tx_xoff in window=$((X1 - X0)) queue 0 drops sw1/sw2/sw3=$(q0d sw1)/$(q0d sw2)/$(q0d sw3)"
   for s in sw1 sw2 sw3; do echo "[$t] headroom $s (pg 3 peak/overflow per port): $(headroom_ports $s)"; done
 }
 
@@ -122,4 +123,5 @@ if ((FAILS == 0)); then echo "g2-dcqcn-fairness ($ARCH): PASS"; else echo "g2-dc
 destroy
 left=$(dk ps -a --filter "label=containerlab=$LAB" -q | wc -l | tr -d ' ')
 [[ "$left" == 0 ]] || { echo "WARN: $left containers left for $LAB"; FAILS=$((FAILS + 1)); }
+numeric_check
 exit $((FAILS > 0))

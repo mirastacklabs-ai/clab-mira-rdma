@@ -63,14 +63,18 @@ check() { # check <name> <0 = ok, else fail> <detail>
 
 # --- switch readers (mira-cli JSON, jq runs in the switch) ---
 # qdrops <sw> <port>: queue 3 drops (tail + WRED) of an egress port
-qdrops() { nd "$1" sh -c "mira-cli show queue counters $2 --json | jq -r '[.ports[0].queues[] | select(.queue == 3)][0] | (.drops.tail + .drops.wred)'"; }
+# num <what>: pass a counter read through if it is a non-negative integer; otherwise print 0 and flag a read error,
+# which numeric_check turns into a FAIL (a failed read must never make a "fewer than" check pass vacuously).
+num() { local v; read -r v || true; if [[ "$v" =~ ^[0-9]+$ ]]; then echo "$v"; else echo "read error: $1 -> '$v'" >&2; touch "$OUT/read_error"; echo 0; fi; }
+numeric_check() { local e=0; [[ -e "$OUT/read_error" ]] && e=1; check "all counter reads numeric" "$e" "a failed read counts as FAIL"; }
+qdrops() { nd "$1" sh -c "mira-cli show queue counters $2 --json | jq -r '[.ports[0].queues[] | select(.queue == 3)][0] | (.drops.tail + .drops.wred)'" | num qdrops; }
 # qmarks <sw> <port>: queue 3 ECN-marked packets
 qmarks() { nd "$1" sh -c "mira-cli show queue counters $2 --json | jq -r '[.ports[0].queues[] | select(.queue == 3)][0].ecn_marked'"; }
 # xoff_port <sw> <port>: PFC XOFF frames sent on a port for priority 3
-xoff_port() { nd "$1" sh -c "mira-cli show pfc counters --json | jq -r '[.ports[] | select(.port == \"$2\") | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0'"; }
+xoff_port() { nd "$1" sh -c "mira-cli show pfc counters --json | jq -r '[.ports[] | select(.port == \"$2\") | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0'" | num xoff_port; }
 # xoff_sum <sw>: PFC XOFF frames sent on all ports for priority 3
-xoff_sum() { nd "$1" sh -c "mira-cli show pfc counters --json | jq -r '[.ports[].priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0'"; }
-overflow_sum() { nd "$1" sh -c "mira-cli show priority-group watermark --json | jq -r '[.ports[].priority_groups[]? | select(.pg == 3) | .headroom_overflow] | add // 0'"; }
+xoff_sum() { nd "$1" sh -c "mira-cli show pfc counters --json | jq -r '[.ports[].priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0'" | num xoff_sum; }
+overflow_sum() { nd "$1" sh -c "mira-cli show priority-group watermark --json | jq -r '[.ports[].priority_groups[]? | select(.pg == 3) | .headroom_overflow] | add // 0'" | num overflow_sum; }
 # per ingress port: pg 3 headroom peak bytes and overflow, as "Ethernet0=peakB/ovfN ..."
 headroom_ports() { nd "$1" sh -c "mira-cli show priority-group watermark --json | jq -r '[.ports[] | .port as \$p | .priority_groups[]? | select(.pg == 3) | \"\(\$p)=\(.headroom_peak_bytes)B/ovf\(.headroom_overflow)\"] | join(\" \")'"; }
 rxb() { nd "$1" sh -c "mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == \"$2\")][0].rx_bytes'"; }

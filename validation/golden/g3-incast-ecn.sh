@@ -111,4 +111,5 @@ if ((FAILS == 0)); then echo "g3-incast-ecn ($ARCH): PASS"; else echo "g3-incast
 destroy
 left=$(dk ps -a --filter "label=containerlab=$LAB" -q | wc -l | tr -d ' ')
 [[ "$left" == 0 ]] || { echo "WARN: $left containers left for $LAB"; FAILS=$((FAILS + 1)); }
+numeric_check
 exit $((FAILS > 0))

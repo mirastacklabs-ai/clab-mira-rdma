@@ -12,12 +12,14 @@ cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 HERE="$PWD"
 ARCH="${MIRA_ARCH:-aarch64}"
 case "$ARCH" in
-  aarch64) DEF_DOCKER="docker --context colima-mira"; DEF_SPEED=1000 ;;
-  x86_64) DEF_DOCKER="docker --context colima-mira-amd64"; DEF_SPEED=200 ;;
+  aarch64) DEF_DOCKER="docker --context colima-mira"; DEF_SPEED=1000; DEF_S=4; DEF_STALL=0 ;;
+  x86_64) DEF_DOCKER="docker --context colima-mira-amd64"; DEF_SPEED=200; DEF_S=32; DEF_STALL=185 ;;
   *) echo "rp-it: unknown MIRA_ARCH $ARCH" >&2; exit 2 ;;
 esac
 DOCKER="${DOCKER:-$DEF_DOCKER}"
 SPEED="${MIRA_PORT_SPEED:-$DEF_SPEED}"
+# D49/D58: per-arch DCQCN timer scale and ACK-stall allowance of the R_min floor, as `mira` and lib-dcqcn.sh set them
+export MIRA_DCQCN_TIME_SCALE="${MIRA_DCQCN_TIME_SCALE:-$DEF_S}" MIRA_DCQCN_STALL_MS="${MIRA_DCQCN_STALL_MS:-$DEF_STALL}"
 QPS="${QPS:-2}"
 DUR="${DUR:-50}"
 CE_SECS="${CE_SECS:-12}"
@@ -37,7 +39,7 @@ clab() {
   local act=$1 flag=--reconfigure
   [[ "$act" == destroy ]] && flag=--cleanup
   dk run --rm --privileged --network host --pid host -e RPIT_NAME="$LAB" -e MIRA_PORT_SPEED="$SPEED" \
-    -e MIRA_HOST_IMAGE -e MIRA_SWITCH_IMAGE \
+    -e MIRA_HOST_IMAGE -e MIRA_SWITCH_IMAGE -e MIRA_DCQCN_TIME_SCALE -e MIRA_DCQCN_STALL_MS \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$HERE":"$HERE" -w "$HERE" \
     "$CLAB_IMAGE" containerlab "$act" -t rp-it.clab.yml "$flag"
 }
