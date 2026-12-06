@@ -56,12 +56,11 @@ pub const ROCE_LOSSLESS_WRED: &str = "ROCE_LOSSLESS";
 pub const REAL_ECN_KMIN_BYTES: u64 = 50_000;
 pub const REAL_ECN_KMAX_BYTES: u64 = 2_000_000;
 pub const ECN_PMAX_PCT: u32 = 1;
-/// Cap on Kmax at 200 Mb/s sim: 0.8 x the egress queue depth at PFC XOFF under 2:1 incast.
-// TODO(T5): placeholder until the calibration (docs/findings/p4-calibration.md) gives the XOFF depth.
-pub const ECN_KMAX_CAP_200_BYTES: u64 = 30_000;
-/// Same at 1000 Mb/s sim.
-// TODO(T5): placeholder until the calibration gives the XOFF depth.
-pub const ECN_KMAX_CAP_1000_BYTES: u64 = 150_000;
+/// Cap on Kmax at 200 Mb/s sim: 0.8 x the egress queue depth at PFC XOFF under 2:1 incast
+/// (6700 B measured; docs/findings/p4-calibration.md).
+pub const ECN_KMAX_CAP_200_BYTES: u64 = 6_700;
+/// Same at 1000 Mb/s sim: 0.8 x 33750 B at XOFF (27000 B; docs/findings/p4-calibration.md).
+pub const ECN_KMAX_CAP_1000_BYTES: u64 = 27_000;
 
 /// Kmax cap at a sim speed: piecewise linear through the two calibrated points, proportional to the nearest point
 /// outside them. Monotone in the speed.

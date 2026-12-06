@@ -53,12 +53,10 @@
 #include "qptable.h"
 #include "dcqcn.skel.h"
 
-/* Time scale S (spec 3, D49) used when MIRA_DCQCN_TIME_SCALE is unset. PLACEHOLDER until T5 calibrates it per arch. */
-#if defined(__aarch64__)
-#define RPD_DEFAULT_TIME_SCALE 25 /* arm64 lab VM: placeholder (T5) */
-#else
-#define RPD_DEFAULT_TIME_SCALE 25 /* x86_64 lab VM (QEMU): placeholder (T5) */
-#endif
+/* Time scale S (spec 3, D49) used when MIRA_DCQCN_TIME_SCALE is unset. Measured in
+ * docs/findings/p4-calibration.md; this is the arm64/native default (4). `mira` passes the per-arch
+ * value (amd64 lab VM = 32). */
+#define RPD_DEFAULT_TIME_SCALE 4
 #define RPD_DEFAULT_CNP_DSCP 48
 #define RPD_SOCK "/run/mira/rpd.sock"
 #define RPD_PID "/run/mira/rpd.pid"

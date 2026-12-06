@@ -99,11 +99,12 @@ func PortSpeed(dockerContext string, getenv func(string) string) string {
 	return "1000"
 }
 
-// DCQCN time scale S per lab VM (plan D49): sim base RTT / 8 us reference RTT. PLACEHOLDERS until the T5 calibration
-// (docs/findings/p4-calibration.md) measures them; override with MIRA_DCQCN_TIME_SCALE.
+// DCQCN time scale S per lab VM (plan D49): sim base RTT / 8 us reference RTT, measured in
+// docs/findings/p4-calibration.md. arm64 (1000 Mb/s ports) = 4, amd64 (200 Mb/s ports) = 32.
+// Override with MIRA_DCQCN_TIME_SCALE.
 const (
-	timeScaleArm64 = "25"
-	timeScaleAmd64 = "25"
+	timeScaleArm64 = "4"
+	timeScaleAmd64 = "32"
 )
 
 // TimeScale returns the DCQCN time scale S (plan D49): MIRA_DCQCN_TIME_SCALE if set, else the per-arch constant
