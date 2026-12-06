@@ -144,7 +144,8 @@ senders is at least 0.95, h1, h2 and h4 each stayed rate limited (`rp_unslotted`
 
 ECN must act **before** PFC. A priority group sends XOFF when its shared use reaches half of the ingress lossless pool
 `P` (one PG, alpha 1, plus the frames already on the way), so the marking thresholds must lie below the queue depth at
-that point: about 42 KB on arm64 and 8 KB on the amd64 VM (measured: about 35 KB on arm64, see the calibration finding).
+that point: about 42 KB here on both VMs (the amd64 VM uses the arm64-size pool in this lab, D58; measured: about 35 KB
+on arm64, see the calibration finding).
 Someone gave you this profile:
 
 ```sh

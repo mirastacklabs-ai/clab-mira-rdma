@@ -39,8 +39,9 @@ mira-dcqcn show flows
 ```
 
 The NP sees CE on a queue pair, sends at most one CNP per `K` for it. The RP cuts that queue pair's rate
-(`Rc = Rc x (1 - alpha/2)`), then recovers (fast recovery, then additive increase) until the next CNP. The queue stays
-around `Kmin..Kmax`, so the PG that feeds it rarely reaches XOFF: the PFC count falls to a fraction of task 1's.
+(`Rc = Rc x (1 - alpha/2)`), then recovers (fast recovery, then additive increase) until the next CNP. Marking keeps the
+queue short most of the time (sim noise still pushes it past `Kmax` in short spikes), so the PG that feeds it reaches XOFF
+much less often: the PFC count falls to a fraction of task 1's.
 
 ## Task 3
 
@@ -53,8 +54,9 @@ mira-dcqcn rp enable 3
 mira-dcqcn show flows
 ```
 
-Each queue pair is cut in proportion to its marks, so the rates converge to equal shares: about a third of the bottleneck per
-sender (Jain index at least 0.95, every sender within 20% of its share). The bottleneck stays busy because `Rc`
+The rates settle at equal shares: about a third of the bottleneck per sender (Jain index at least 0.95, every sender
+within 20% of its share). On one bottleneck PFC alone also shares the port fairly; what DCQCN adds is the same share
+with few pauses (`t3-xoff-less`: XOFF per second at most half of task 1's). The bottleneck stays busy because `Rc`
 recovers between cuts.
 
 ## Task 4
@@ -70,9 +72,9 @@ mira-cli clear counters
 # <run> again (prefix t4b_)
 ```
 
-With `Kmin` 100 KB the queue is never long enough to be marked: the PG reaches XOFF (about 42 KB on arm64, 8 KB on amd64)
+With `Kmin` 100 KB the queue is never long enough to be marked: the PG reaches XOFF (about 42 KB here)
 first, the senders are paused, and DCQCN sees almost no CNP. With `ROCE_LOSSLESS` (`Kmax` 27 KB on arm64, 6.7 KB on amd64: 0.8 x the XOFF
-depth) marking starts early, CNPs arrive in time, and the XOFF count falls to a fraction. The rule: `Kmax` below the
+depth each VM measured at its default pool) marking starts early, CNPs arrive in time, and the XOFF count falls to a fraction. The rule: `Kmax` below the
 depth at which the lossless PG pauses its sender.
 
 A last step in the solution script writes `/root/results/headroom_overflow.txt`: the PG 3 `headroom_overflow` counters of
