@@ -60,7 +60,7 @@ rc() { if test "$@"; then echo 0; else echo 1; fi; }
 jvals() { local h=$1 key=$2; shift 2; hx "$h" mira-dcqcn -j "$@" 2>/dev/null | grep -o "\"$key\":[0-9]*" | cut -d: -f2; }
 ctr() { jvals "$1" "$2" show counters | head -1; }
 rxe() { # rxe <host> <counter,...>: sum of the rxe counters over the host's devices
-  hx "$1" sh -c "rdma statistic show 2>/dev/null" | awk -v keys="$2" 'BEGIN{n=split(keys,k,",")}
+  hx "$1" sh -c "rdma statistic show link \$(mira-dev)/1 2>/dev/null" | awk -v keys="$2" 'BEGIN{n=split(keys,k,",")}
     {for(i=1;i<NF;i++)for(j=1;j<=n;j++)if($i==k[j])s+=$(i+1)} END{print s+0}'
 }
 qd() { # qd <host>: sum of "dropped N" over the host qdiscs on eth1
@@ -108,6 +108,7 @@ check "agent up (mira-rpd answers on h1 and h2)" 0 "line=${LINE} kb/s k=${K_US} 
 # baselines (after setup, before traffic)
 R1_RETRY=$(rxe h1 "$RETRY"); R2_RETRY=$(rxe h2 "$RETRY"); R1_ERR=$(rxe h1 "$ERRS"); R2_ERR=$(rxe h2 "$ERRS")
 D1=$(qd h1); D2=$(qd h2)
+for c in ${RETRY//,/ }; do echo "$(rxe h1 "$c") $(rxe h2 "$c")" >"$TMP/base.$c"; done
 
 # --- traffic: one long write_bw, QPS queue pairs, Not-ECT (tos 104 = DSCP 26) ------------------------------------------
 hx h2 sh -c "ib_write_bw -R -F -D $DUR -q $QPS -T 104 -d \$(mira-dev) --bind_source_ip=10.2.2.1 -p 18515 >/tmp/bw_srv 2>&1 &" >/dev/null
@@ -136,7 +137,7 @@ check "CNP: CE-marked RoCEv2 gets a CNP per QP (every QP sent >= 1, no send erro
   "$(rc "${NQP:-0}" -ge "$QPS" -a "${MINQP:-0}" -gt 0 -a "${SENDERR:-1}" -eq 0 -a "${NPUNM:-1}" -eq 0 -a "${NPCE:-0}" -gt 0)" \
   "qps=$NQP min_cnp_sent=$MINQP np_ce=$NPCE np_unmapped=$NPUNM send_errors=$SENDERR"
 check "CNP: interval filter holds (cnp_sent per QP <= ceil(${EL}s / K) + 1 = $BOUND)" \
-  "$(rc "${MAXQP:-0}" -gt 0 -a "${MAXQP:-0}" -le "$BOUND")" "max_per_qp=$MAXQP total=$CNPSENT suppressed=$SUPP"
+  "$(rc "${MAXQP:-0}" -gt 0 -a "${MAXQP:-0}" -le "$BOUND" -a "${SUPP:-0}" -gt 0)" "max_per_qp=$MAXQP total=$CNPSENT suppressed=$SUPP"
 check "CNP: consumed before rxe, reaches the sender (cnp_rx > 0), QPs alive (RTS) mid-run" \
   "$(rc "${CNPRX:-0}" -gt 0 -a "${QP_RTS:-0}" -ge "$QPS")" "cnp_rx=$CNPRX qps_in_RTS=$QP_RTS"
 check "RP: rate cut (rate_cuts > 0, every limited flow below line)" \
@@ -169,8 +170,10 @@ E1=$(rxe h1 "$ERRS"); E2=$(rxe h2 "$ERRS")
 check "rxe unaffected by CNPs (no send/retry-exceeded errors)" \
   "$(rc "$E1" -eq "$R1_ERR" -a "$E2" -eq "$R2_ERR")" "h1 $R1_ERR->$E1 h2 $R2_ERR->$E2"
 X1=$(rxe h1 "$RETRY"); X2=$(rxe h2 "$RETRY")
+DET=""
+for c in ${RETRY//,/ }; do read -r b1 b2 <"$TMP/base.$c"; DET="$DET $c(h1 +$(($(rxe h1 "$c") - b1)) h2 +$(($(rxe h2 "$c") - b2)))"; done
 check "no rxe retries or out-of-sequence at the reduced rate (R_min floor)" \
-  "$(rc "$X1" -eq "$R1_RETRY" -a "$X2" -eq "$R2_RETRY")" "h1 $R1_RETRY->$X1 h2 $R2_RETRY->$X2"
+  "$(rc "$X1" -eq "$R1_RETRY" -a "$X2" -eq "$R2_RETRY")" "h1 $R1_RETRY->$X1 h2 $R2_RETRY->$X2;$DET"
 Q1=$(qd h1); Q2=$(qd h2)
 check "0 host qdisc drops (the rate limiter never drops)" "$(rc "$Q1" -eq "$D1" -a "$Q2" -eq "$D2")" "h1 $D1->$Q1 h2 $D2->$Q2"
 
