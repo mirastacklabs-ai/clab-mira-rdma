@@ -133,3 +133,91 @@ bottleneck only slightly and the deeper buffer absorbs it.
 - `rp/dcqcn/dcqcn.c`: `rai_kbps = line / 200`; `test/test_dcqcn.c` scaling numbers; `rp/dcqcn/PARAMS.md`.
 - `labs/m5-ecn-dcqcn/README.md`, `solution.md`: parameter table and Kmax text.
 - Not changed (decisions above): amd64 pool for DCQCN labs, M5 `-q 1`, R_min floor per arch, g2 criteria or marking model.
+
+## Addendum (2026-12-06 09:00-10:00): g3 arm64 margin and M5 amd64 fairness
+
+Scratch harness kept in `~/mira-tune` (VMs see `$HOME`): copies of `lib-dcqcn.sh`, `g3-incast-ecn.sh`,
+`g2-dcqcn-fairness.sh` and topologies; `tune.sh` (WMIN/WMAX/WPROB via `mira-cli config wred`, `DQ="param=value ..."`
+via `mira-dcqcn set 3`, Rc/queue sampler `[TS]`, `txbt`); `run.sh <tag> <script> [ENV=...]` (images
+`mira-host:tune`/`mira-switch:tune`, removed at the end: rebuild from HEAD `rp-dist`/`swd` dist before reuse). M5 runner:
+`/private/tmp/claude-501/s/851551215996/scratchpad/tune2/m5run.sh` + `m5loop.sh <tag> <n>` (`mira lab start m5`,
+`solution --apply`, `check`, dump; `DQ=` applied with `mira-dcqcn set` after `lab start`). Logs: same `tune2/` folder.
+
+### Q01 confirmed: g3's D57 number overstates utilisation by 15-20%
+
+The scratch g3 now reads `/proc/uptime` and `tx_bytes` in one exec on leaf1 at T0 and T1 (`[U]` lines). The real window
+is 11.2-12.6 s, not 10 s (`sleep 10` plus about 15 docker execs). True utilisation of the configured 1000 Mb/s:
+
+| Arm64 g3, full runs, Mac loaded by amd64 M5 | Phase A (PFC only) | Phase B (DCQCN) | B XOFF (A 56-67 k) |
+|---|---|---|---|
+| Defaults, 5 consecutive (def1-5) | 87.9 96.6 87.7 95.2 91.2 | **78.9 73.6 73.3 66.6 74.9** | 4.5-6.2 k |
+| Defaults, paired (pd1-4) | 91.4 95.1 95.3 94.3 | 72.5 73.2 69.0 71.2 | 4.4-5.9 k |
+| K = 400 us (2x), paired (pk1-4) | 95.9 95.0 93.8 92.9 | 87.2 78.5 88.0 88.3 | 9.6-11.1 k |
+| K = 400 us, 5 consecutive (k4f1-5) | 96.4 91.8 92.2 90.4 90.9 | 69.5 74.8 66.1 73.8 74.3 | 11.9-14.6 k |
+| F = 1 (fast recovery off, 2 runs) | 80.9 79.7 | 53.0 55.9 | 9.4-12.2 k |
+
+Nominal (current gate) readings of the same default runs: 82-89%. So with the Q01 fix the default g3 B is **66-79% of
+configured (mean 73%)** and fails D57 at 85%; PFC-only A itself reaches only 88-97% on a loaded Mac. ≥ 90% with margin
+is **not reachable** in this sim; it sits above what phase A delivers in some runs.
+
+Knobs (B only, `SKIP_A`, true util; A XOFF reference 67 k, criterion B <= 25% of A = 16.7 k):
+
+| Setting | B true util | B XOFF | Verdict |
+|---|---|---|---|
+| K = 300 / 400 / 600 us (nominal readings 71-104%) | same spread as defaults | 9-23 k | K=400 looked +15 pts in 4 paired runs, then 66-75% in 5 consecutive runs: noise, not a gain |
+| Kmin 13.5 / 20 KB | nominal 77-80% | | no gain |
+| Kmax 54 KB | 82.2 75.9 86.2 | 21-28 k | util +8 pts but pause B 32-42% of A: fails the pause criterion |
+| Kmin 13.5 + Kmax 54 KB | 85.1 71.1 80.1 | 20-27 k | fails the pause criterion |
+| Kmax 40 KB | 79.2 67.3 75.5 | 9.9-14.2 k | passes pause, util no better than defaults |
+| F = 1 | 53-56% | 9-12 k | worse: without fast recovery the cut is never undone |
+
+Model: the bottleneck idles after cuts (queue below Kmin 30-60% of samples while aggregate Rc stays near line rate,
+sampled Rc means 250-310 Mb/s per sender). Each cut is driven by queue spikes from host and data-plane CPU stalls
+(statement 1), not by the fluid queue. Anything that marks less (larger Kmax, larger K) hands the queue back to PFC:
+utilisation and pause trade one for the other, and no single setting met both 85% (true) and pause <= 25% in this
+window. Sender `ib_write_bw` runs at ~100% CPU (busy poll), so the hosts are part of the noise.
+
+**Options (user decision):** (a) keep the defaults and set the D57 threshold from the true distribution, e.g. B >= 65%
+of configured, or B >= 75% of A measured in the same run (ratios cancel host load); (b) fix Q01 and keep 85%: g3 then
+fails on arm64 under load; (c) model change: mark on a short moving average or sojourn time in swd (open problem 2a), which
+targets the noise directly and is the only candidate seen that could lift B without moving work to PFC.
+
+### M5 on amd64 (t3 fairness, D53: Jain >= 0.95, every sender within 20% of fair share)
+
+Images from HEAD (rp with the escape fix, D58 stall floor). Note: the `mira` CLI embeds the labs; a CLI built before
+8f93f1d does not pass `MIRA_DCQCN_STALL_MS`, so R_min stays 5.95 Mb/s (runs "head", "head2"). `make go-build`
+fixes it; check `mira-dcqcn show config` shows `r_min 9610kbps`.
+
+| Runs | R_min | K | Jain | max share dev % | t3 ingress h1/h2/h4 Mb/s | bottleneck tx |
+|---|---|---|---|---|---|---|
+| head1-2, head2-1..3 (old CLI) | 5.95 | 1.6 ms | 0.973-0.977 | 20.5 19.5 19.8 20.8 20.2 (3/5 fail) | 14.3-15.2 / 11.8-12.6 / 9.8-10.0 | 36-38 Mb/s |
+| F = 1 image, old CLI (3) | 5.95 | 1.6 ms | 0.967-0.981 | 22.9 18.7 17.5 | 14.3-16.1 / 12.4-13.1 / 10.1-10.5 | 37-39 |
+| HEAD (hs1-6) | 9.61 | 1.6 ms | 0.977 0.993 0.985 0.977 0.997 0.979 | 20.3 10.5 15.9 20.6 7.4 19.1 (**4/6 pass**) | 13.6-15.5 / 12.2-13.1 / 10.6-11.8 | 37.9-40.0 |
+| K = 3.52 ms = 2 T_i (hk1-6) | 9.61 | 3.52 ms | 0.988 0.979 0.966 0.987 0.982 0.973 | 14.1 18.8 23.6 14.3 16.9 21.4 (**4/6 pass**) | 15.0-16.8 / 12.7-13.8 / 10.6-11.8 | 38.5-41.5 |
+
+The earlier 0.84-0.88 Jain (fdaaa2e images) is gone at HEAD: what is left is a stable order h1 > h2 > h4 (the start
+order) with share deviation at the 20% edge. Hypothesis checks:
+- **CNP cap equalises cuts:** not what the counters show. In t3 h4 (slowest) gets fewer CNPs than h1/h2 (e.g. 4.7 k vs
+  6.4-6.8 k), as expected when a flow's CNP odds scale with its packets per K; α is similar (0.31-0.41). The window-end
+  snapshot shows all three Rc at the floor in hs-1 (stage `cut`), i.e. marking is frequent but not continuous.
+- **K < T_i freezes increase:** raising K above T_i (3.52 ms, 6 runs interleaved with HEAD) changes nothing: same
+  4/6 pass rate and the same h1 > h2 > h4 order. Not the cause.
+- **Settle time:** the solution settles 12 s (375 ms real at S=32); not varied in this window.
+- **Sender CPU (QEMU):** during t3 h1/h2/h4 containers run at 130-180% CPU, receiver h3 at 250-430%, leaf1 ~95%: the
+  8-vCPU VM is saturated, so the senders' achieved rate is CPU-shared, and the start-order bias may be partly CPU
+  placement rather than DCQCN state (unverified).
+- Fair share is 12.3-12.7 Mb/s of a 37-38 Mb/s real bottleneck (the 50 Mb/s shaper delivers ~76% under this load),
+  only 1.3x the 9.61 Mb/s stall floor (Q07): the floor alone allows h4 no lower than -22%.
+
+**Status:** Jain passes in every run since the escape fix; t3-share fails 2 of 6 at HEAD (20.3, 20.6 vs 20).
+No parameter tried (F=1, K=2 T_i) improves it. Best candidate: HEAD as is (4/6). D53 >= 3/3 is not met.
+The skew looks structural (start order or host placement, see next experiments), not parametric: in every run h1 is 7-24% above fair share and h4 7-22% below; the
+failures are h1 over the edge, not h4 at the floor (h4 10.6-11.8 Mb/s > 9.61).
+
+**Next experiments:** (1) rotate the start order (h4 first) to separate start-order state from host placement;
+(2) longer settle (30 s) at HEAD; (3) M5 with the bottleneck at its real deliverable rate (shaper) so the floor-to-share
+ratio is >= 1.7 as designed; (4) per-sender `[TS]` Rc sampling in t3 to see whether h1's Rc or only its achieved rate is
+higher (CPU placement vs DCQCN state).
+
+Side effects of this session: `cli/bin/mira-darwin-arm64` rebuilt from HEAD (embeds the D58 M5 env);
+`images/mira-host/rp-dist/` rebuilt from unmodified HEAD source after a temporary F=1 build (source reverted, no diff).
