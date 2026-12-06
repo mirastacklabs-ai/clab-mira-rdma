@@ -21,6 +21,7 @@ topology:
         MIRA_PFC: "on"
         MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
         MIRA_DCQCN_TIME_SCALE: ${MIRA_DCQCN_TIME_SCALE:-4}
+        MIRA_DCQCN_STALL_MS: ${MIRA_DCQCN_STALL_MS:-0}
       exec:
         - ip addr add 10.0.1.1/24 dev eth1
         - ip link set eth1 mtu 1500 up
@@ -34,6 +35,7 @@ topology:
         MIRA_PFC: "on"
         MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
         MIRA_DCQCN_TIME_SCALE: ${MIRA_DCQCN_TIME_SCALE:-4}
+        MIRA_DCQCN_STALL_MS: ${MIRA_DCQCN_STALL_MS:-0}
       exec:
         - ip addr add 10.0.2.1/24 dev eth1
         - ip link set eth1 mtu 1500 up
@@ -47,6 +49,7 @@ topology:
         MIRA_PFC: "on"
         MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
         MIRA_DCQCN_TIME_SCALE: ${MIRA_DCQCN_TIME_SCALE:-4}
+        MIRA_DCQCN_STALL_MS: ${MIRA_DCQCN_STALL_MS:-0}
       exec:
         - ip addr add 10.0.3.1/24 dev eth1
         - ip link set eth1 mtu 1500 up
@@ -60,6 +63,7 @@ topology:
         MIRA_PFC: "on"
         MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
         MIRA_DCQCN_TIME_SCALE: ${MIRA_DCQCN_TIME_SCALE:-4}
+        MIRA_DCQCN_STALL_MS: ${MIRA_DCQCN_STALL_MS:-0}
       exec:
         - ip addr add 10.0.4.1/24 dev eth1
         - ip link set eth1 mtu 1500 up
