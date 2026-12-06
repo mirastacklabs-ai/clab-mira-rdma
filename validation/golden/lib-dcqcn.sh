@@ -198,8 +198,22 @@ rp_check() {
   local h u e bad=0
   for h in "$@"; do
     u=$(hc "$h" rp_unslotted); e=$(hc "$h" ect_set)
-    echo "[B] $h: rp_unslotted=$u ect_set=$e"
+    echo "[B] $h: rp_unslotted=$u ect_set=$e rp_rekeyed=$(hc "$h" rp_rekeyed)"
     ((e > 0 && u * 20 <= e)) || bad=1
   done
   return "$bad"
+}
+
+# cpu_ticks <host> <process name>: utime+stime (clock ticks, 100/s) summed over the processes of that name
+cpu_ticks() { nd "$1" sh -c "t=0; for p in \$(pidof $2); do set -- \$(cut -d' ' -f14,15 /proc/\$p/stat); t=\$((t + \$1 + \$2)); done; echo \$t"; }
+# cpu_snap <var prefix>: snapshot mira-rpd and ib_write_bw ticks of h1..h3 into <prefix>_<host>_<proc>
+cpu_snap() { local h; for h in h1 h2 h3; do eval "$1_${h}_rpd=$(cpu_ticks $h mira-rpd)"; eval "$1_${h}_pt=$(cpu_ticks $h ib_write_bw)"; done; }
+# cpu_report <tag>: % of one CPU over the window (needs cpu_snap c0 at the window start and c1 at its end)
+cpu_report() {
+  local h out="" r p
+  for h in h1 h2 h3; do
+    eval "r=\$((c1_${h}_rpd - c0_${h}_rpd)); p=\$((c1_${h}_pt - c0_${h}_pt))"
+    out="$out $h: mira-rpd=$(awk -v t="$r" -v w="$WIN" 'BEGIN{printf "%.1f", t / w}')% ib_write_bw=$(awk -v t="$p" -v w="$WIN" 'BEGIN{printf "%.1f", t / w}')%;"
+  done
+  echo "[$1] CPU in window (% of one core):$out"
 }

@@ -29,8 +29,8 @@ SPORTS="Ethernet0 Ethernet4 Ethernet8"
 xoff_senders() { local p t=0 v; for p in $SPORTS; do v=$(xoff_port leaf1 "$p"); t=$((t + v)); done; echo "$t"; }
 pausedur() { nd leaf1 sh -c "mira-cli show pfc counters --json | jq -r '[.ports[].priorities[] | select(.priority == 3) | .pause_duration_us] | add // 0'"; }
 hook_clear() { nd leaf1 mira-cli clear counters >/dev/null; nd leaf1 mira-cli clear watermarks >/dev/null; }
-hook_begin() { X0=$(xoff_senders); T0=$(txb leaf1 "$BN"); D0=$(pausedur); nd leaf1 mira-cli clear watermarks >/dev/null; }
-hook_end() { for h in h1 h2 h3; do nd "$h" mira-dcqcn show flows >"$OUT/flows.$h" 2>&1; done; X1=$(xoff_senders); T1=$(txb leaf1 "$BN"); D1=$(pausedur); WM=$(qwm leaf1 "$BN"); }
+hook_begin() { cpu_snap c0; X0=$(xoff_senders); T0=$(txb leaf1 "$BN"); D0=$(pausedur); nd leaf1 mira-cli clear watermarks >/dev/null; }
+hook_end() { cpu_snap c1; for h in h1 h2 h3; do nd "$h" mira-dcqcn show flows >"$OUT/flows.$h" 2>&1; done; X1=$(xoff_senders); T1=$(txb leaf1 "$BN"); D1=$(pausedur); WM=$(qwm leaf1 "$BN"); }
 
 echo "=== g3 incast with/without ECN: $ARCH via '$DOCKER', port speed ${SPEED} Mb/s${BOTTLE:+, bottleneck leaf1 $BN ${BOTTLE} Mb/s}, S=$MIRA_DCQCN_TIME_SCALE, lab $LAB ==="
 destroy
@@ -70,7 +70,7 @@ measure() { # measure <tag>
 echo "--- phase A: PFC only ---"
 run_phase A; A_up=$PHASE_UP
 check "A: all three flows are sending (each ingress moved > 50 KB in 1 s)" "$A_up" "started one at a time"
-measure A
+measure A; cpu_report A
 
 echo "--- phase B: ROCE_LOSSLESS ECN on leaf1 queue 3, NP on h4, RP on h1..h3 ---"
 wred=0
@@ -82,7 +82,7 @@ check "B: NP enabled on h4, RP on h1..h3 (priority 3)" "$on" "mira-dcqcn np|rp e
 ((on == 0)) || exit 1
 run_phase B; B_up=$PHASE_UP
 check "B: all three flows are sending (each ingress moved > 50 KB in 1 s)" "$B_up" "started one at a time"
-measure B
+measure B; cpu_report B
 cnp_sent=$(hc h4 cnp_sent); marks=$(qmarks leaf1 "$BN")
 echo "[B] DCQCN: h4 cnp_sent=$cnp_sent cnp_suppressed=$(hc h4 cnp_suppressed) np_unmapped=$(hc h4 np_unmapped); leaf1 $BN ecn_marked=$marks"
 cr_ok=0

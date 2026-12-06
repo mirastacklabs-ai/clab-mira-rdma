@@ -26,8 +26,8 @@ SENDERS=("h1 10.0.1.1 18515 sw1 Ethernet0" "h2 10.0.2.1 18516 sw2 Ethernet0" "h3
 SW3_BN=Ethernet4
 
 hook_clear() { for s in sw1 sw2 sw3; do nd "$s" mira-cli clear counters >/dev/null; nd "$s" mira-cli clear watermarks >/dev/null; done; }
-hook_begin() { X0=$(xoff_sum sw3); }
-hook_end() { for h in h1 h2 h3; do nd "$h" mira-dcqcn show flows >"$OUT/flows.$h" 2>&1; done; X1=$(xoff_sum sw3); }
+hook_begin() { cpu_snap c0; X0=$(xoff_sum sw3); }
+hook_end() { cpu_snap c1; for h in h1 h2 h3; do nd "$h" mira-dcqcn show flows >"$OUT/flows.$h" 2>&1; done; X1=$(xoff_sum sw3); }
 
 echo "=== g2 DCQCN fairness: $ARCH via '$DOCKER', port speed ${SPEED} Mb/s${BOTTLE:+, bottleneck sw3 $SW3_BN ${BOTTLE} Mb/s}, S=$MIRA_DCQCN_TIME_SCALE, lab $LAB ==="
 destroy
@@ -76,7 +76,7 @@ measure() { # measure <tag>
 echo "--- phase A: PFC only (g1 configuration) ---"
 run_phase A; A_up=$PHASE_UP
 check "A: all three flows are sending (each ingress moved > 50 KB in 1 s)" "$A_up" "started one at a time"
-measure A
+measure A; cpu_report A
 
 echo "--- phase B: ROCE_LOSSLESS ECN on every switch queue 3, NP on h4, RP on h1..h3 ---"
 wred=0
@@ -91,7 +91,7 @@ check "B: NP enabled on h4, RP on h1..h3 (priority 3)" "$on" "mira-dcqcn np|rp e
 ((on == 0)) || exit 1
 run_phase B; B_up=$PHASE_UP
 check "B: all three flows are sending (each ingress moved > 50 KB in 1 s)" "$B_up" "started one at a time"
-measure B
+measure B; cpu_report B
 cnp_sent=$(hc h4 cnp_sent); marks=$(( $(qmarks sw1 Ethernet4) + $(qmarks sw2 Ethernet4) + $(qmarks sw3 "$SW3_BN") ))
 echo "[B] DCQCN: h4 cnp_sent=$cnp_sent cnp_suppressed=$(hc h4 cnp_suppressed) np_unmapped=$(hc h4 np_unmapped); switch ecn_marked(sw1+sw2+sw3 egress)=$marks"
 cr_ok=0
