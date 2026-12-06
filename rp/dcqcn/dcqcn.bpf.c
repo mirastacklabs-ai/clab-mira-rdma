@@ -19,6 +19,11 @@
 #include <bpf/bpf_endian.h>
 #include "../pfc/pfc.h"
 
+/* tcx: TC_ACT_OK (0) is TCX_PASS and ENDS the chain, skipping the legacy tc classifier of mira-pfcd (which sets the
+ * priority and the flow slot). Pass-through must be TCX_NEXT (-1 = TC_ACT_UNSPEC). Found on the arm64 VM: with PASS
+ * no flow was ever slotted and the rate limiter never applied. */
+#define TCX_NEXT TC_ACT_UNSPEC
+
 #define IPPROTO_UDP 17
 #define IP_MF 0x2000
 #define IP_OFFSET 0x1fff
@@ -217,23 +222,23 @@ int dcqcn_ingress(struct __sk_buff *skb)
 	__u32 p;
 
 	if (parse_roce(skb, &r))
-		return TC_ACT_OK;
+		return TCX_NEXT;
 
 	if (r.bth->opcode == MIRA_BTH_OP_CNP) {
 		if (!any_rp())
-			return TC_ACT_OK;
+			return TCX_NEXT;
 		bump(DCQCN_C_CNP_RX, 1);
 		emit(&r, DCQCN_EV_RP_CNP);
 		return TC_ACT_SHOT;
 	}
 
 	if ((r.tos & MIRA_ECN_MASK) != MIRA_ECN_CE)
-		return TC_ACT_OK;
+		return TCX_NEXT;
 	p = r.prio;
 	{
 		__u32 *en = bpf_map_lookup_elem(&np_enable, &p);
 		if (!en || !*en)
-			return TC_ACT_OK;
+			return TCX_NEXT;
 	}
 	bump(DCQCN_C_NP_CE, 1);
 	{
@@ -244,7 +249,7 @@ int dcqcn_ingress(struct __sk_buff *skb)
 
 		if (last && kns && *kns && now - *last < *kns) {
 			bump(DCQCN_C_CNP_SUPPRESSED, 1);
-			return TC_ACT_OK;
+			return TCX_NEXT;
 		}
 		/* Racing CPUs may both pass: at worst one extra CNP; harmless. */
 		if (!emit(&r, DCQCN_EV_NP_CE)) {
@@ -252,7 +257,7 @@ int dcqcn_ingress(struct __sk_buff *skb)
 			bump(DCQCN_C_NP_CNP_REQ, 1);
 		}
 	}
-	return TC_ACT_OK;
+	return TCX_NEXT;
 }
 
 SEC("tcx/egress")
@@ -264,15 +269,15 @@ int dcqcn_egress(struct __sk_buff *skb)
 	__u32 *slot;
 
 	if (parse_roce(skb, &r))
-		return TC_ACT_OK;
+		return TCX_NEXT;
 	p = r.prio;
 	{
 		__u32 *en = bpf_map_lookup_elem(&rp_enable, &p);
 		if (!en || !*en)
-			return TC_ACT_OK;
+			return TCX_NEXT;
 	}
 	if (r.bth->opcode == MIRA_BTH_OP_CNP)
-		return TC_ACT_OK; /* our own CNPs: no ECT, not rate limited */
+		return TCX_NEXT; /* our own CNPs: no ECT, not rate limited */
 
 	k.daddr = r.ip->daddr;
 	k.dqpn = r.qpn;
@@ -293,12 +298,12 @@ int dcqcn_egress(struct __sk_buff *skb)
 		int off = r.ip_off; /* pointers are invalid after the helpers below */
 
 		if (bpf_skb_store_bytes(skb, off + 1, &ntos, 1, 0))
-			return TC_ACT_OK;
+			return TCX_NEXT;
 		if (bpf_l3_csum_replace(skb, off + 10, old, nw, 2))
-			return TC_ACT_OK;
+			return TCX_NEXT;
 		bump(DCQCN_C_ECT_SET, 1);
 	}
-	return TC_ACT_OK;
+	return TCX_NEXT;
 }
 
 char LICENSE[] SEC("license") = "GPL";

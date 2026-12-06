@@ -27,10 +27,10 @@ struct mira_flow_key {
 };
 #endif
 
-#ifndef TC_ACT_OK
-#define TC_ACT_OK 0
+#ifndef TC_ACT_SHOT
 #define TC_ACT_SHOT 2
 #endif
+#define TC_ACT_OK (-1) /* TCX_NEXT: continue to the next program (the legacy tc classifier of mira-pfcd) */
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf(" (line %d)\n", __LINE__); } } while (0)

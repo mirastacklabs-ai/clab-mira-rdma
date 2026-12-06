@@ -66,13 +66,18 @@ int main(int argc, char **argv)
 	size_t n = 0, off = 0;
 	int i = 1, json = 0, s, change, rp_cmd = 0;
 
-	for (; i < argc && argv[i][0] == '-'; i++) {
-		if (!strcmp(argv[i], "-j") || !strcmp(argv[i], "--json"))
+	/* -j / --json may appear anywhere (`show flows -j` as well as `-j show flows`) */
+	for (int a = 1, w = 1; a < argc; a++) {
+		if (!strcmp(argv[a], "-j") || !strcmp(argv[a], "--json"))
 			json = 1;
-		else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help"))
+		else if (!strcmp(argv[a], "-h") || !strcmp(argv[a], "--help"))
 			usage(0);
-		else
+		else if (argv[a][0] == '-' && w == 1)
 			usage(2);
+		else
+			argv[w++] = argv[a];
+		if (a == argc - 1)
+			argc = w;
 	}
 	if (i >= argc)
 		usage(2);

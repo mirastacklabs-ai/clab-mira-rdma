@@ -932,6 +932,24 @@ static void on_signal(int sig)
 	R.stop = 1;
 }
 
+/* Alive and not a zombie (the container's PID 1 is `sleep`, which never reaps its orphans). */
+static int pid_alive(long pid)
+{
+	char p[64], st[256];
+	FILE *f;
+	char *c;
+	int alive = 0;
+	if (kill((pid_t)pid, 0))
+		return 0;
+	snprintf(p, sizeof(p), "/proc/%ld/stat", pid);
+	if ((f = fopen(p, "r"))) {
+		if (fgets(st, sizeof(st), f) && (c = strrchr(st, ')')) && c[1] == ' ')
+			alive = c[2] != 'Z';
+		fclose(f);
+	}
+	return alive;
+}
+
 static int cmd_stop(void)
 {
 	FILE *f = fopen(RPD_PID, "r");
@@ -945,9 +963,9 @@ static int cmd_stop(void)
 		fprintf(stderr, "mira-rpd: not running\n");
 		return 0;
 	}
-	for (int i = 0; i < 100 && !kill((pid_t)pid, 0); i++)
+	for (int i = 0; i < 100 && pid_alive(pid); i++)
 		usleep(50000);
-	return kill((pid_t)pid, 0) ? 0 : 1;
+	return pid_alive(pid) ? 1 : 0;
 }
 
 static void make_dir(const char *p)
@@ -1216,6 +1234,23 @@ int main(int argc, char **argv)
 				dup2(fd, 1);
 				close(fd);
 			}
+		}
+	}
+	{ /* A signalfd wakes up through the sighand of the process that created it: after fork() the child's one never
+	   * fires (SIGTERM stayed pending and `mira-rpd stop` hung). Make a new one in the process that runs the loop. */
+		sigset_t m;
+		struct epoll_event ev = { .events = EPOLLIN };
+		sigemptyset(&m);
+		sigaddset(&m, SIGTERM);
+		sigaddset(&m, SIGINT);
+		epoll_ctl(R.ep, EPOLL_CTL_DEL, R.sfd, NULL);
+		close(R.sfd);
+		R.sfd = signalfd(-1, &m, SFD_CLOEXEC | SFD_NONBLOCK);
+		ev.data.fd = R.sfd;
+		if (R.sfd < 0 || epoll_ctl(R.ep, EPOLL_CTL_ADD, R.sfd, &ev)) {
+			logf_("signalfd setup failed: %s", strerror(errno));
+			cleanup(&R);
+			return 1;
 		}
 	}
 	if ((pf = fopen(RPD_PID, "w"))) {
