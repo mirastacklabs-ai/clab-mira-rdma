@@ -11,7 +11,7 @@ PR #6), tagged `v0.3.0-alpha.1`. **Next: P4 (DCQCN)**: plan first (Opus), ask th
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | `main` |
 | P2 | Switch v1: `mira-swd` (AF_XDP, own rings), QoS (DSCP→TC, strict + DWRR, shaper, WRED/ECN), `mira-cli`, `/metrics`, `mira-switch` image, `swd-it`, lab M2 | Done, `v0.2.0-alpha.1` | `main` |
 | P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; labs M3–M4, golden g1/g4 | Done, `v0.3.0-alpha.1` | `main` |
-| P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | **Next** | — |
+| P4 | DCQCN `mira-rp`, CNP path; M5 → `v0.4.0-alpha.1` | **In progress**: spec + D40–D54 done; wave 1 (math, CNP, qdisc slots, tcx) committed; T5 calibration, T6 agent running | `p4-dcqcn` |
 | P5 | TopoViewer pack, Grafana, lab panel (alongside P3–P4) | Queued | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | — |
 | K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | — |
