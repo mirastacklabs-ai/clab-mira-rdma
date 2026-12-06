@@ -11,6 +11,19 @@
  * for IPv4 UDP dport 4791 packets whose (daddr, DestQP) is in `flow_slot`. The qdisc keeps one FIFO per slot and
  * reads flow_rate[slot] (kb/s, 0 = unlimited) on every dequeue, so a new rate applies from the next packet.
  *
+ * Rules (enforced by the classifier and qdisc, relied on by mira-rpd):
+ *  - CNPs (BTH opcode 0x81) are never slotted: they travel in their own priority queue.
+ *  - A packet is slotted only if rp_enable[its priority] != 0 (pinned map, written by mira-dcqcn).
+ *  - A slot holds one priority at a time (fixed when its FIFO goes from empty to non-empty); a packet of another
+ *    priority on the same flow is queued unslotted.
+ *  - Order: when a slot's FIFO becomes non-empty, its packets wait until the priority FIFO has dequeued everything
+ *    that was enqueued before them, so assigning a slot mid-flow cannot reorder the QP.
+ *  - Release: `slot_qlen` (pinned ARRAY[64] of u32, written by the qdisc) is the number of packets queued in each slot.
+ *    mira-rpd must release a slot (delete its flow_slot entry, write flow_rate 0) only when slot_qlen[slot] == 0,
+ *    otherwise packets queued before the release would be overtaken by the flow's unslotted ones.
+ *  - Start order: mira-pfcd first, mira-rpd after. A mira-pfcd restart keeps the pins of dscp_prio, rp_enable, flow_slot,
+ *    flow_rate and slot_qlen (same maps, no new ones) and re-installs the qdisc if rp_enable still has a priority on.
+ *
  * Both maps are pinned by name under the per-device dir (/sys/fs/bpf/mira/<dev>/) by mira-pfcd. A second BPF object
  * (dcqcn.bpf.c) may declare the same maps (define MIRA_FLOW_DEFINE_MAPS) and reuse the pins with
  * bpf_map__set_pin_path() before load.

@@ -3,6 +3,8 @@
 #ifndef MIRA_QDISC_H
 #define MIRA_QDISC_H
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,8 +15,10 @@
 
 /* Install the BPF qdisc as root while any priority has PFC (pfc_enable) or the reaction point (rp_enable) enabled;
  * remove it, after it released what it held, when none has. Returns NULL on success or an error message.
- * Both pinned maps are read here, so callers only write their own map first and then call this. */
-static inline const char *mira_sync_qdisc(const char *dev)
+ * Both pinned maps are read here, so callers only write their own map first and then call this. `who` names the caller
+ * in messages ("mira-dcb", "mira-dcqcn"). The read-then-act sequence runs under flock(<pin dir>/.qdisc.lock), so two
+ * callers cannot race (one removing the qdisc while the other enables a priority). */
+static inline const char *mira_sync_qdisc_locked(const char *who, const char *dev)
 {
 	char qid[16], cmd[160], line[256], path[320];
 	int any = 0, have = 0, en, rp, pause_map;
@@ -25,7 +29,7 @@ static inline const char *mira_sync_qdisc(const char *dev)
 		snprintf(path, sizeof(path), "%s/%s/%s", MIRA_PIN_ROOT, dev, name); \
 		fd = bpf_obj_get(path); \
 		if (fd < 0) { \
-			fprintf(stderr, "mira-dcb: cannot open %s: %s (is mira-pfcd running on %s?)\n", path, strerror(errno), dev); \
+			fprintf(stderr, "%s: cannot open %s: %s (is mira-pfcd running on %s?)\n", who, path, strerror(errno), dev); \
 			exit(1); \
 		} \
 	} while (0)
@@ -92,7 +96,7 @@ static inline const char *mira_sync_qdisc(const char *dev)
 			n += left > 0 ? left : 1; /* unreadable backlog counts as at least one */
 			bpf_map_update_elem(cf, &kl, &n, BPF_ANY);
 			close(cf);
-			fprintf(stderr, "mira-dcb: warning: removing the qdisc on %s with %ld packet(s) still queued (not drained within 2 s)\n", dev, left);
+			fprintf(stderr, "%s: warning: removing the qdisc on %s with %ld packet(s) still queued (not drained within 2 s)\n", who, dev, left);
 		}
 		snprintf(cmd, sizeof(cmd), "tc qdisc del dev %s root", dev);
 		if (system(cmd)) {
@@ -103,5 +107,20 @@ static inline const char *mira_sync_qdisc(const char *dev)
 	close(pause_map);
 	return NULL;
 #undef MIRA_OPEN
+}
+
+static inline const char *mira_sync_qdisc(const char *who, const char *dev)
+{
+	char path[320];
+	const char *err;
+	int lk;
+	snprintf(path, sizeof(path), "%s/%s/.qdisc.lock", MIRA_PIN_ROOT, dev);
+	lk = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (lk >= 0)
+		flock(lk, LOCK_EX);
+	err = mira_sync_qdisc_locked(who, dev);
+	if (lk >= 0)
+		close(lk); /* releases the lock */
+	return err;
 }
 #endif

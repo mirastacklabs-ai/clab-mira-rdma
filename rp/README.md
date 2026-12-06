@@ -14,7 +14,12 @@ Host-side RDMA fabric agents. eBPF and C sources are GPL-2.0; scripts and docs a
   in `flow_rate` (kb/s, 0 = unlimited). Slotted packets go to a per-slot FIFO; dequeue picks the eligible flow with the
   earliest next departure, reads the slot's current rate (a rate change applies from the next packet), and never drops
   for rate limiting. This is the enforcement point of the DCQCN reaction point; `rp_enable` keeps the qdisc installed
-  while the reaction point is on.
+  while the reaction point is on. Rules (see `flow.h`): CNPs are never slotted; only `rp_enable` priorities are;
+  a slot has one priority; packets of a newly assigned slot wait for the earlier unslotted ones (no reordering); a
+  slot is released only when `slot_qlen[slot]` is 0. Slotted and unslotted traffic share the link as two classes
+  that alternate (modelled, not a per-priority round robin).
+- Start order: `mira-pfcd` first, then `mira-rpd`/`mira-dcqcn`. A `mira-pfcd` restart keeps the shared pins
+  (`dscp_prio`, `rp_enable`, `flow_slot`, `flow_rate`, `slot_qlen`) and reinstalls the qdisc if needed.
 - `mira-pfcd.c`: loads the programs on `${MIRA_RDMA_NETDEV:-eth1}`, registers the qdisc, pins maps and the qdisc link
   under `/sys/fs/bpf/mira/<dev>/`, then exits (the programs stay attached). `MIRA_PORT_SPEED` (Mb/s, default 1000)
   sets the length of a pause quantum (512 bit times) and the pacing rate. The qdisc is installed as the root by

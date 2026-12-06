@@ -156,7 +156,7 @@ static void pfc_set(const char *dev, char **argv, int argc, int i)
 				bpf_map_update_elem(en, &k, &val, BPF_ANY);
 	}
 	{
-		const char *err = mira_sync_qdisc(dev);
+		const char *err = mira_sync_qdisc("mira-dcb", dev);
 		if (err)
 			fail(err);
 	}

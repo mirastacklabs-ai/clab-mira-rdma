@@ -332,8 +332,8 @@ static void flow_release(struct rpd *r, uint32_t slot)
 	struct flow *f = &r->flows[slot];
 	struct mira_flow_key k = { .daddr = f->peer, .dqpn = f->dqpn };
 	uint64_t z = 0;
+	bpf_map_delete_elem(r->fd_slot, &k); /* unslot first, then clear the rate */
 	bpf_map_update_elem(r->fd_rate, &slot, &z, BPF_ANY);
-	bpf_map_delete_elem(r->fd_slot, &k);
 	memset(f, 0, sizeof(*f));
 }
 

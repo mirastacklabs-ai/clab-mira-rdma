@@ -52,6 +52,7 @@ struct {
 	__uint(max_entries, 64);
 	__type(key, __u32);
 	__type(value, __u32);
+	__uint(pinning, LIBBPF_PIN_BY_NAME);
 } dscp_prio SEC(".maps"); /* priority + 1; 0 = unset (priority 0) */
 
 struct {
@@ -80,7 +81,16 @@ struct {
 	__uint(max_entries, MIRA_NPRIO);
 	__type(key, __u32);
 	__type(value, __u32);
+	__uint(pinning, LIBBPF_PIN_BY_NAME);
 } rp_enable SEC(".maps"); /* 1 = DCQCN reaction point enabled on this priority (written by mira-dcqcn; keeps the qdisc installed) */
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, MIRA_FLOW_SLOTS);
+	__type(key, __u32);
+	__type(value, __u32);
+	__uint(pinning, LIBBPF_PIN_BY_NAME);
+} slot_qlen SEC(".maps"); /* packets queued per slot (written by the qdisc; mira-rpd releases a slot only at 0, flow.h) */
 
 struct pfc_frame {
 	struct ethhdr eth;
@@ -123,40 +133,64 @@ int mira_pfc_rx(struct xdp_md *ctx)
 SEC("tc")
 int mira_pfc_tx(struct __sk_buff *skb)
 {
-	void *data = (void *)(long)skb->data;
-	void *end = (void *)(long)skb->data_end;
-	struct ethhdr *eth = data;
-	__u32 dscp, slot1 = 0;
+	void *data, *end;
+	struct ethhdr *eth;
+	struct mira_flow_key key = {};
+	__u32 dscp, p, want = skb->len < 94 ? skb->len : 94; /* eth + max IPv4 header + UDP + BTH */
+	int rdma = 0;
 
-	if ((void *)(eth + 1) > end)
+	if ((long)skb->data_end - (long)skb->data < want)
+		bpf_skb_pull_data(skb, want); /* headers in a fragment: make them linear (invalidates pointers) */
+	data = (void *)(long)skb->data;
+	end = (void *)(long)skb->data_end;
+	eth = data;
+
+	/* Bits 8..15 carry the flow slot: never inherit them from SO_PRIORITY. */
+	if ((void *)(eth + 1) > end) {
+		skb->priority &= ~0xff00U;
 		return TC_ACT_OK;
+	}
 	if (eth->h_proto == bpf_htons(ETH_P_IP)) {
 		struct iphdr *ip = (void *)(eth + 1);
-		if ((void *)(ip + 1) > end)
+		if ((void *)(ip + 1) > end) {
+			skb->priority &= ~0xff00U;
 			return TC_ACT_OK;
+		}
 		dscp = ip->tos >> 2;
 		if (ip->protocol == IPPROTO_UDP && ip->ihl >= 5 && !(ip->frag_off & bpf_htons(0x1fff))) {
 			struct udphdr *udp = (void *)ip + ip->ihl * 4;
 			__u8 *bth = (void *)(udp + 1);
-			if ((void *)(bth + 8) <= end && udp->dest == bpf_htons(4791)) {
-				struct mira_flow_key key = { .daddr = ip->daddr,
-							     .dqpn = ((__u32)bth[5] << 16) | ((__u32)bth[6] << 8) | bth[7] };
-				__u32 *sl = bpf_map_lookup_elem(&flow_slot, &key);
-				if (sl && *sl < MIRA_FLOW_SLOTS)
-					slot1 = *sl + 1;
+			/* Never slot a CNP (opcode 0x81, sent by mira-rpd with the key of this host's own flow). */
+			if ((void *)(bth + 8) <= end && udp->dest == bpf_htons(4791) && bth[0] != 0x81) {
+				key.daddr = ip->daddr;
+				key.dqpn = ((__u32)bth[5] << 16) | ((__u32)bth[6] << 8) | bth[7];
+				rdma = 1;
 			}
 		}
 	} else if (eth->h_proto == bpf_htons(ETH_P_IPV6)) {
 		__u8 *ip6 = (void *)(eth + 1);
-		if ((void *)(ip6 + 2) > end)
+		if ((void *)(ip6 + 2) > end) {
+			skb->priority &= ~0xff00U;
 			return TC_ACT_OK;
+		}
 		dscp = (((ip6[0] & 0x0f) << 4) | (ip6[1] >> 4)) >> 2;
 	} else {
+		skb->priority &= ~0xff00U;
 		return TC_ACT_OK;
 	}
 
 	__u32 *m = bpf_map_lookup_elem(&dscp_prio, &dscp);
-	skb->priority = MIRA_PRIO_WITH_SLOT((m && *m) ? (*m - 1) & (MIRA_NPRIO - 1) : 0, slot1);
+	p = (m && *m) ? (*m - 1) & (MIRA_NPRIO - 1) : 0;
+	skb->priority = p;
+	/* Slot only on priorities where the reaction point is enabled. */
+	if (rdma) {
+		__u32 *rp = bpf_map_lookup_elem(&rp_enable, &p);
+		if (rp && *rp) {
+			__u32 *sl = bpf_map_lookup_elem(&flow_slot, &key);
+			if (sl && *sl < MIRA_FLOW_SLOTS)
+				skb->priority = MIRA_PRIO_WITH_SLOT(p, *sl + 1);
+		}
+	}
 	return TC_ACT_OK;
 }
 
@@ -243,6 +277,10 @@ struct {
 static __u32 slot_cnt[MIRA_FLOW_SLOTS];  /* packets queued per slot */
 static __u32 slot_prio[MIRA_FLOW_SLOTS]; /* priority of the slot's flow (PFC skip) */
 static __u64 slot_next[MIRA_FLOW_SLOTS]; /* earliest departure of the slot's next packet, monotonic ns */
+static __u64 slot_gate[MIRA_FLOW_SLOTS]; /* the slot's packets wait until deq_seq[prio] reaches this (order on assignment) */
+static __u32 pslot[MIRA_NPRIO];          /* slotted packets queued per priority */
+static __u64 enq_seq[MIRA_NPRIO];        /* unslotted packets ever enqueued / dequeued per priority */
+static __u64 deq_seq[MIRA_NPRIO];
 static __u32 slot_total;                 /* packets queued in all slots */
 static __u32 flip;                       /* alternates slotted / unslotted preference */
 static __u32 qcount[MIRA_NPRIO]; /* packets queued per priority (the qdisc runs under the root lock) */
@@ -324,6 +362,13 @@ static struct sk_buff *pop_slot(__u32 s)
 	return skb;
 }
 
+static __always_inline void set_qlen(__u32 s)
+{
+	__u32 k = s & (MIRA_FLOW_SLOTS - 1), *q = bpf_map_lookup_elem(&slot_qlen, &k);
+	if (q)
+		*q = slot_cnt[k];
+}
+
 static __always_inline void count(void *map, __u32 p)
 {
 	__u64 *c = bpf_map_lookup_elem(map, &p);
@@ -360,14 +405,22 @@ int BPF_PROG(mira_enqueue, struct sk_buff *skb, struct Qdisc *sch, struct bpf_sk
 		sq = bpf_map_lookup_elem(&slotq, &s);
 		if (!sq)
 			goto drop;
-		/* An idle flow earns at most one burst of credit. */
-		if (!slot_cnt[s] && speed && *speed && burst && slot_next[s] + *burst * 8000 / *speed < now)
-			slot_next[s] = now - *burst * 8000 / *speed;
-		if (slot_cnt[s] >= PRIO_LIMIT)
+		if (!slot_cnt[s]) {
+			/* The slot's priority is fixed while it holds packets, so one FIFO never mixes priorities (PFC). Its
+			 * packets wait for everything already queued in the priority FIFO: a flow that was unslotted until
+			 * now must not be reordered. An idle flow earns at most one burst of credit. */
+			slot_prio[s] = p;
+			slot_gate[s] = enq_seq[p];
+			if (speed && *speed && burst && slot_next[s] + *burst * 8000 / *speed < now)
+				slot_next[s] = now - *burst * 8000 / *speed;
+		} else if (slot_prio[s] != p) {
+			sq = NULL; /* another priority on this flow: queue it unslotted */
+		}
+		if (sq && slot_cnt[s] >= PRIO_LIMIT)
 			goto drop;
-	} else if (qcount[p] >= PRIO_LIMIT) {
-		goto drop;
 	}
+	if (!sq && qcount[p] >= PRIO_LIMIT)
+		goto drop;
 	n = new_node(struct skb_node);
 	if (!n)
 		goto drop;
@@ -378,10 +431,12 @@ int BPF_PROG(mira_enqueue, struct sk_buff *skb, struct Qdisc *sch, struct bpf_sk
 		goto drop_counted; /* the node (and its skb) was released by the failed push */
 	if (sq) {
 		slot_cnt[s]++;
-		slot_prio[s] = p;
+		pslot[p]++;
 		slot_total++;
+		set_qlen(s);
 	} else {
 		qcount[p]++;
+		enq_seq[p]++;
 	}
 	sch->q.qlen++;
 	if (paused(p, now, &until))
@@ -407,7 +462,7 @@ static long pause_cb(__u32 p, void *c)
 	p &= MIRA_NPRIO - 1;
 	if (paused(p, sc->now, &until)) {
 		sc->pmask |= 1U << p;
-		if ((qcount[p] || slot_total) && (!sc->wake || until < sc->wake))
+		if ((qcount[p] || pslot[p]) && (!sc->wake || until < sc->wake))
 			sc->wake = until;
 	}
 	return 0;
@@ -424,6 +479,12 @@ static long slot_cb(__u32 s, void *c)
 	if (sc->pmask & (1U << (slot_prio[s] & (MIRA_NPRIO - 1)))) {
 		if (sc->burst_ns && nx + sc->burst_ns < sc->now)
 			slot_next[s] = sc->now - sc->burst_ns;
+		return 0;
+	}
+	if (deq_seq[slot_prio[s] & (MIRA_NPRIO - 1)] < slot_gate[s]) {
+		/* Ordering gate: earlier packets of the priority FIFO go first; look again soon. */
+		if (!sc->sw || sc->now + POLL_NS < sc->sw)
+			sc->sw = sc->now + POLL_NS;
 		return 0;
 	}
 	if (nx <= sc->now) {
@@ -445,7 +506,8 @@ struct sk_buff *BPF_PROG(mira_dequeue, struct Qdisc *sch)
 	__u32 start = rr++, k1 = MIRA_CFG_SPEED_MBPS, k2 = MIRA_CFG_BURST_BYTES;
 	__u64 *speed = bpf_map_lookup_elem(&cfg, &k1), *burst = bpf_map_lookup_elem(&cfg, &k2);
 	__u64 burst_ns = 0;
-	__u32 pmask, best, us = MIRA_NPRIO;
+	__u32 pmask, best;
+	__u64 us = MIRA_NPRIO; /* 64-bit: survives the pop() call with its bound */
 	struct sk_buff *skb = NULL;
 
 	/* Pace at the port speed like a NIC at line rate (D32): a released pause must not burst faster than the link. */
@@ -490,20 +552,31 @@ struct sk_buff *BPF_PROG(mira_dequeue, struct Qdisc *sch)
 		__u64 *rate = bpf_map_lookup_elem(&flow_rate, &s32);
 		skb = pop_slot(s32);
 		if (!skb) {
-			sch->q.qlen -= slot_cnt[s];
-			slot_total -= slot_cnt[s];
+			__u32 c = slot_cnt[s], pr = slot_prio[s] & (MIRA_NPRIO - 1);
+			sch->q.qlen = sch->q.qlen >= c ? sch->q.qlen - c : 0;
+			slot_total = slot_total >= c ? slot_total - c : 0;
+			pslot[pr] = pslot[pr] >= c ? pslot[pr] - c : 0;
 			slot_cnt[s] = 0;
+			set_qlen(s);
+			if (sch->q.qlen)
+				bpf_qdisc_watchdog_schedule(sch, now, 0); /* counters were out of step: look again at once */
 			return NULL;
 		}
 		slot_cnt[s]--;
 		slot_total--;
+		if (pslot[slot_prio[s] & (MIRA_NPRIO - 1)])
+			pslot[slot_prio[s] & (MIRA_NPRIO - 1)]--;
+		set_qlen(s);
 		if (rate && *rate) {
 			/* The slot's current rate (kb/s): this packet's serialisation time at that rate. A late timer is
 			 * caught up, but bounded as for the port (D32). */
 			__u64 bf = burst ? *burst * 8000000 / *rate : 0, nx = slot_next[s];
 			if (nx + CREDIT_BURSTS * bf < now)
 				nx = now - CREDIT_BURSTS * bf;
-			slot_next[s] = nx + (__u64)(skb->len + MIRA_WIRE_OVERHEAD) * 8000000 / *rate;
+			__u64 dt = (__u64)(skb->len + MIRA_WIRE_OVERHEAD) * 8000000 / *rate, ns = nx + dt;
+			if (ns > now + dt)
+				ns = now + dt; /* a rate increase applies at once, not after a stale far-future stamp */
+			slot_next[s] = ns;
 		} else {
 			slot_next[s] = now; /* rate 0: unlimited (a slot that is draining after its flow ended) */
 		}
@@ -511,9 +584,13 @@ struct sk_buff *BPF_PROG(mira_dequeue, struct Qdisc *sch)
 		skb = pop(us);
 		if (!skb) {
 			qcount[us] = 0;
+			deq_seq[us] = enq_seq[us];
+			if (sch->q.qlen)
+				bpf_qdisc_watchdog_schedule(sch, now, 0); /* counters were out of step: look again at once */
 			return NULL;
 		}
 		qcount[us]--;
+		deq_seq[us]++;
 	}
 	if (skb) {
 		sch->q.qlen--;
@@ -570,8 +647,14 @@ static void drain(struct Qdisc *sch)
 		bpf_loop(PRIO_LIMIT, drain_slot_one, &ss, 0);
 		slot_cnt[s] = 0;
 		slot_next[s] = 0;
+		slot_gate[s] = 0;
+		set_qlen(s);
 	}
 	slot_total = 0;
+	for (__u32 p = 0; p < MIRA_NPRIO; p++) {
+		pslot[p] = 0;
+		enq_seq[p] = deq_seq[p] = 0;
+	}
 	for (__u32 p = 0; p < MIRA_NPRIO; p++) {
 		__u32 pp = p;
 		bpf_loop(PRIO_LIMIT, drain_one, &pp, 0);

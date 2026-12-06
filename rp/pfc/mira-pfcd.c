@@ -24,6 +24,7 @@
 #include <bpf/libbpf.h>
 #include "pfc.h"
 #include "qid.h"
+#include "qdisc.h"
 #include "flow.h"
 #include "pfc.skel.h"
 
@@ -124,9 +125,15 @@ int main(int argc, char **argv)
 
 	/* A restart in the same netns: drop the previous programs and pins first. */
 	do_detach(ifindex, dev);
-	snprintf(cmd, sizeof(cmd), "rm -f %s/*", dir);
-	if (system(cmd))
-		fprintf(stderr, "mira-pfcd: warning: cleaning old pins failed\n");
+	/* Only this agent's own pins go: the maps shared with mira-rpd (dscp_prio, flow_slot, flow_rate, rp_enable,
+	 * slot_qlen) are reused by libbpf at load, so a running mira-rpd keeps writing the live maps. */
+	{
+		static const char *own[] = { "qdisc_link", "cfg", "pause_until", "pfc_enable", "indications", "requests", "drops" };
+		for (unsigned i = 0; i < sizeof(own) / sizeof(own[0]); i++) {
+			snprintf(path, sizeof(path), "%s/%s", dir, own[i]);
+			unlink(path);
+		}
+	}
 
 	if (mira_qid(qid, sizeof(qid)))
 		return die("reading the netns id", errno);
@@ -152,6 +159,12 @@ int main(int argc, char **argv)
 		bpf_map__set_pin_path(skel->maps.flow_slot, path);
 		snprintf(path, sizeof(path), "%s/flow_rate", dir);
 		bpf_map__set_pin_path(skel->maps.flow_rate, path);
+		snprintf(path, sizeof(path), "%s/slot_qlen", dir);
+		bpf_map__set_pin_path(skel->maps.slot_qlen, path);
+		snprintf(path, sizeof(path), "%s/dscp_prio", dir);
+		bpf_map__set_pin_path(skel->maps.dscp_prio, path);
+		snprintf(path, sizeof(path), "%s/rp_enable", dir);
+		bpf_map__set_pin_path(skel->maps.rp_enable, path);
 		if (pfc__load(skel))
 			return die("loading the eBPF programs", errno);
 		link = bpf_map__attach_struct_ops(skel->maps.mira_pfc);
@@ -185,8 +198,8 @@ int main(int argc, char **argv)
 		if ((err = bpf_map__pin(skel->maps.m, path))) \
 			return die("pinning " #m, err); \
 	} while (0)
-	PIN(cfg); PIN(pause_until); PIN(pfc_enable); PIN(dscp_prio); PIN(indications); PIN(requests); PIN(drops);
-	PIN(rp_enable); /* flow_slot and flow_rate were pinned by libbpf at load (LIBBPF_PIN_BY_NAME) */
+	PIN(cfg); PIN(pause_until); PIN(pfc_enable); PIN(indications); PIN(requests); PIN(drops);
+	/* dscp_prio, rp_enable, flow_slot, flow_rate and slot_qlen are pinned by name by libbpf at load (reused if present) */
 
 	{
 		LIBBPF_OPTS(bpf_tc_hook, hook, .ifindex = ifindex, .attach_point = BPF_TC_EGRESS);
@@ -203,6 +216,20 @@ int main(int argc, char **argv)
 	if ((err = bpf_xdp_attach(ifindex, bpf_program__fd(skel->progs.mira_pfc_rx), 0, NULL)))
 		return die("attaching the XDP program", err);
 
+	{
+		/* The new qdisc starts empty: no slot holds a packet. */
+		int qf = bpf_map__fd(skel->maps.slot_qlen);
+		for (__u32 k = 0; k < MIRA_FLOW_SLOTS; k++) {
+			__u32 z = 0;
+			bpf_map_update_elem(qf, &k, &z, BPF_ANY);
+		}
+	}
+	/* A restart removed the root qdisc: put it back when a reaction-point priority was left enabled. */
+	{
+		const char *e = mira_sync_qdisc("mira-pfcd", dev);
+		if (e)
+			fprintf(stderr, "mira-pfcd: warning: %s\n", e);
+	}
 	printf("mira-pfcd: PFC agent on %s (%lu Mb/s, %.1f ns/quantum), maps in %s\n",
 	       dev, speed, 512000.0 / (double)speed, dir);
 	return 0;

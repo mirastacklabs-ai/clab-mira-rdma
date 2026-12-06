@@ -147,7 +147,7 @@ int main(int argc, char **argv)
 		char *dev = buf + 3;
 		dev[strcspn(dev, "\n")] = 0;
 		if (*dev && !mira_valid_dev(dev)) {
-			const char *err = mira_sync_qdisc(dev);
+			const char *err = mira_sync_qdisc("mira-dcqcn", dev);
 			if (err) {
 				fprintf(stderr, "mira-dcqcn: %s\n", err);
 				return 1;
