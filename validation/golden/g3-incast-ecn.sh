@@ -6,12 +6,12 @@
 #   B: the derived ROCE_LOSSLESS ECN profile on leaf1 queue 3 (all ports), NP on h4, RP on h1..h3 (priority 3).
 # Criteria (ratios only, same on both arches), over one common window per phase after a settle time:
 #   0 queue 3 drops and 0 PG headroom overflow in both phases; B's PFC pause of the senders <= 25% of A's; B's bottleneck
-#   throughput >= 85% of A's; B's queue 3 high-water mark < A's. Also: PFC active in A; CNPs generated and received in B.
+#   throughput >= 85% of the bottleneck port's CONFIGURED rate (D57); B's queue 3 high-water mark < A's. Also: PFC active in A; CNPs generated and received in B.
 # Pause measure: PFC XOFF frames leaf1 sent on the three sender-facing ports (priority 3) in the window. The switch only
 #   accumulates pause time for ITS egress being paused (never the case here), so the XOFF frame count, which grows with the
 #   time and the number of pause cycles of the senders, stands in for the pause duration. The run prints both.
 # Needs a lab VM (kernel >= 7.1). Env: MIRA_ARCH (aarch64|x86_64), DOCKER, MIRA_PORT_SPEED,
-#      BOTTLE (Mb/s of leaf1 Ethernet12; default none on aarch64, SPEED/4 on x86_64, where QEMU senders offer only ~96 Mb/s;
+#      POOL (ingress lossless pool bytes, both phases, D58; default 83886 on x86_64, none on aarch64), BOTTLE (Mb/s of leaf1 Ethernet12; default none on aarch64, SPEED/4 on x86_64, where QEMU senders offer only ~96 Mb/s;
 #      BOTTLE= disables), MIRA_DCQCN_TIME_SCALE (S; default 4 aarch64, 32 x86_64), SETTLE (default 12 s), WIN (window,
 #      default 10 s), SECS (upper bound of a client run, default 70), MIRA_HOST_IMAGE, MIRA_SWITCH_IMAGE (default :dev), CLAB_IMAGE.
 # Prints the measured values and PASS/FAIL. Exit 0 = PASS. Tears the lab down on exit.
@@ -44,7 +44,10 @@ agents_ready h1 h2 h3 h4; ag=$?
 check "DCQCN agent (mira-rpd) answers on h1..h4" "$ag" "S=$MIRA_DCQCN_TIME_SCALE"
 ((ag == 0)) || exit 1
 
-[[ -z "$BOTTLE" ]] || shape leaf1 "$BN" "$BOTTLE"
+# D58: same pool in both phases; BOTTLE shapes leaf1 toward h4
+setup_switch leaf1 "$BN" "$BOTTLE" "$POOL"; sr=$?
+check "switch setup: bottleneck ${BOTTLE:-unchanged} Mb/s, ingress lossless pool ${POOL:-default} B (both phases)" "$sr" "D58"
+CFG=$(awk -v s="${BOTTLE:-$SPEED}" -v w="$WIN" 'BEGIN{printf "%.0f", s * 1e6 / 8 * w}') # bytes the bottleneck can send in one window (D57)
 for p in $SPORTS $BN; do nd leaf1 mira-cli config interface pfc priority "$p" 3 on >/dev/null; done
 dcb_setup h1 h2 h3 h4
 
@@ -89,6 +92,7 @@ for h in h1 h2 h3; do
   ((rx > 0 && cuts > 0)) || cr_ok=1
   head -6 "$OUT/flows.$h"
 done
+rp_check h1 h2 h3; rp_bad=$?
 dcqcn_off h1 h2 h3 h4
 
 echo "--- criteria ---"
@@ -98,7 +102,8 @@ check "lossless in both phases: 0 queue 3 drops at the bottleneck and 0 PG headr
 check "PFC was active in A (leaf1 sent XOFF to the senders)" "$(rc "${A_xoff:-0}" -gt 0)" "A xoff=$A_xoff"
 check "CNPs: h4 sent CNPs; h1, h2 and h3 each received CNPs and cut their rate" "$((cr_ok + $(rc "$cnp_sent" -gt 0)))" "cnp_sent=$cnp_sent ecn_marked=$marks"
 check "B: PFC pause of the senders <= 25% of A (XOFF frames in the window)" "$(ok_awk "$B_xoff * 4 <= $A_xoff")" "A=$A_xoff B=$B_xoff"
-check "B: bottleneck throughput >= 85% of A" "$(ok_awk "$A_tp > 0 && $B_tp >= 0.85 * $A_tp")" "A=$A_tp B=$B_tp bytes in window"
+check "B: bottleneck throughput >= 85% of the port's configured rate (D57)" "$(ok_awk "$B_tp >= 0.85 * $CFG")" "B=$B_tp configured=$CFG bytes in window ($(awk -v b="$B_tp" -v c="$CFG" 'BEGIN{printf "%.0f", 100*b/c}')%; A=$A_tp, information)"
+check "RP enforced on all senders (rp_unslotted <= 5% of ect_set)" "$rp_bad" "see [B] lines"
 check "B: queue 3 high-water mark < A's" "$(ok_awk "$B_wm < $A_wm")" "A=${A_wm}B B=${B_wm}B"
 
 echo

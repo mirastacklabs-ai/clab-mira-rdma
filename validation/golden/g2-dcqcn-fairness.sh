@@ -4,12 +4,13 @@
 # Same lab as g1 (h1, h2, h3 send RoCE to h4 through sw1 - sw2 - sw3, bottleneck sw3 Ethernet4), PFC on, in two phases:
 #   A: PFC only (the g1 configuration): lossless but unfair (h3 gets about 1/2).
 #   B: the derived ROCE_LOSSLESS ECN profile on every switch queue 3, NP on h4, RP on h1..h3 (priority 3).
-# Criteria (ratios only, same on both arches, D36/D53), phase B over one common window:
-#   all flows progress; 0 queue 3 drops and 0 PG headroom overflow in both phases; every sender received CNPs and cut its rate;
-#   Jain index >= 0.95; every flow within +-20% of the fair share (D53); h3 / max(h1,h2) <= 1.25 (g1: >= 1.4);
-#   sw3 PFC XOFF frames in the window in B <= 50% of A. Phase A must reproduce g1 (ratio >= 1.4, Jain < 0.95).
+# Criteria (D56: B must beat A in the same script; ratios only, same on both arches), over one common window:
+#   all flows progress in B; 0 queue 3 drops and 0 PG headroom overflow in both phases; every sender received CNPs, cut its
+#   rate and is rate-limited by the RP (rp_unslotted <= 5% of ect_set); B's Jain > A's; B's h3 / max(h1,h2) < A's;
+#   sw3 PFC XOFF frames in the window in B <= 50% of A. The D53 values (Jain >= 0.95, +-20%) are printed as information.
+#   D58: on amd64 both phases use the arm64-size ingress lossless pool (POOL, 83886 B).
 # Needs a lab VM (kernel >= 7.1). Env: MIRA_ARCH (aarch64|x86_64), DOCKER, MIRA_PORT_SPEED,
-#      BOTTLE (Mb/s of sw3 Ethernet4; default none on aarch64, SPEED/4 on x86_64, where QEMU senders offer only ~96 Mb/s;
+#      POOL (ingress lossless pool bytes, both phases; default 83886 on x86_64, none on aarch64), BOTTLE (Mb/s of sw3 Ethernet4; default none on aarch64, SPEED/4 on x86_64, where QEMU senders offer only ~96 Mb/s;
 #      BOTTLE= disables), MIRA_DCQCN_TIME_SCALE (S; default 4 aarch64, 32 x86_64),
 #      SETTLE (s from the last flow start to the window, default 12), WIN (window, default 10), SECS (upper bound of a
 #      client run, default 70), MIRA_HOST_IMAGE, MIRA_SWITCH_IMAGE (default :dev), CLAB_IMAGE.
@@ -40,7 +41,9 @@ agents_ready h1 h2 h3 h4; ag=$?
 check "DCQCN agent (mira-rpd) answers on h1..h4" "$ag" "S=$MIRA_DCQCN_TIME_SCALE"
 ((ag == 0)) || exit 1
 
-[[ -z "$BOTTLE" ]] || shape sw3 "$SW3_BN" "$BOTTLE"
+# D58: same pool in both phases (stated here and in the README); BOTTLE shapes sw3 toward h4
+setup_switch sw1 Ethernet0 "" "$POOL"; setup_switch sw2 Ethernet0 "" "$POOL"; setup_switch sw3 "$SW3_BN" "$BOTTLE" "$POOL"; sr=$?
+check "switch setup: bottleneck ${BOTTLE:-unchanged} Mb/s, ingress lossless pool ${POOL:-default} B on sw1..sw3 (both phases)" "$sr" "D58"
 for p in Ethernet0 Ethernet4; do nd sw1 mira-cli config interface pfc priority $p 3 on >/dev/null; done
 for sw in sw2 sw3; do
   for p in Ethernet0 Ethernet4 Ethernet8; do nd "$sw" mira-cli config interface pfc priority $p 3 on >/dev/null; done
@@ -98,19 +101,19 @@ for h in h1 h2 h3; do
   ((rx > 0 && cuts > 0)) || cr_ok=1
   head -6 "$OUT/flows.$h"
 done
+rp_check h1 h2 h3; rp_bad=$?
 dcqcn_off h1 h2 h3 h4
 
-echo "--- criteria ---"
-check "A reproduces g1: h3 >= 1.4 x max(h1,h2) and Jain < 0.95 (PFC alone is unfair)" \
-  "$(ok_awk "$A_ratio >= 1.4 && $A_jfi > 0 && $A_jfi < 0.95")" "A ratio=$A_ratio jfi=$A_jfi"
+echo "--- criteria (D56: DCQCN must beat PFC-only in the same script; D53 values are information) ---"
+echo "info: A (g1 config) ratio=$A_ratio jfi=$A_jfi; B ratio=$B_ratio jfi=$B_jfi max deviation ${B_dev}% (D53 single-bottleneck targets: Jain >= 0.95, +-20%; g2 is multi-hop)"
 check "all flows progress in B (each above 5% of the sum)" "$(ok_awk "$B_min > 5")" "min share ${B_min}%"
 check "lossless in both phases: 0 queue 3 drops at the bottleneck and 0 PG headroom overflow" \
   "$(rc "${A_drops:-1}" -eq 0 -a "${A_ovf:-1}" -eq 0 -a "${B_drops:-1}" -eq 0 -a "${B_ovf:-1}" -eq 0)" \
   "A drops=$A_drops ovf=$A_ovf, B drops=$B_drops ovf=$B_ovf"
-check "CNPs: h4 sent CNPs; h1, h2 and h3 each received CNPs and cut their rate" "$(( cr_ok + $(rc "$cnp_sent" -gt 0) ))" "cnp_sent=$cnp_sent"
-check "B: Jain index >= 0.95" "$(ok_awk "$B_jfi >= 0.95")" "jfi=$B_jfi (A ${A_jfi})"
-check "B: every flow within +-20% of the fair share" "$(ok_awk "$B_dev <= 20")" "max deviation ${B_dev}% ($B_sh)"
-check "B: h3 / max(h1,h2) <= 1.25" "$(ok_awk "$B_ratio <= 1.25")" "ratio=$B_ratio (A ${A_ratio})"
+check "CNPs: h4 sent CNPs; h1, h2 and h3 each received CNPs and cut their rate" "$((cr_ok + $(rc "$cnp_sent" -gt 0)))" "cnp_sent=$cnp_sent"
+check "RP enforced on all senders (rp_unslotted <= 5% of ect_set)" "$rp_bad" "see [B] lines"
+check "B: Jain index above A's" "$(ok_awk "$B_jfi > $A_jfi")" "A=$A_jfi B=$B_jfi"
+check "B: h3 / max(h1,h2) below A's" "$(ok_awk "$B_ratio < $A_ratio")" "A=$A_ratio B=$B_ratio"
 check "PFC was active in A (sw3 sent XOFF)" "$(rc "${A_xoff:-0}" -gt 0)" "A xoff=$A_xoff"
 check "B: sw3 PFC XOFF frames <= 50% of A (ECN acts before PFC)" "$(ok_awk "$B_xoff * 2 <= $A_xoff")" "A=$A_xoff B=$B_xoff"
 

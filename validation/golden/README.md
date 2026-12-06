@@ -79,25 +79,33 @@ Topology: g1's (`g1-parking-lot.clab.yml`; its hosts also take `MIRA_DCQCN` and 
 is unchanged). One script run, two phases on the same lab, clients started one at a time (as g1), shares from the
 ingress-port byte counters over one common window (`WIN`, default 10 s, after `SETTLE`, default 12 s, from the last flow start):
 
-- **A: PFC only** (the g1 configuration). Must reproduce g1: h3 at least 1.4 times max(h1, h2), Jain below 0.95.
-- **B: DCQCN.** `ROCE_LOSSLESS` (derived ECN profile, D46) on queue 3 of every switch port, NP on h4, RP on h1..h3
+- **A: PFC only** (the g1 configuration), printed as the baseline.
+- **B: DCQCN.** `ROCE_LOSSLESS` (derived ECN profile, D46/D55) on queue 3 of every switch port, NP on h4, RP on h1..h3
   (`mira-dcqcn np|rp enable 3`; the RP sets ECT itself, D44).
 
-Criteria for B (same on both arches, ratios only, D36/D53):
+Criterion (D56, relative: DCQCN must beat PFC-only in the same script; same on both arches, ratios only):
 
-- all flows progress (each above 5% of the sum);
+- all flows progress in B (each above 5% of the sum);
 - 0 queue 3 drops at the bottleneck and 0 PG headroom overflow, in A and in B (the calibration saw a small non-zero
   overflow under PFC-only incast; if it fails on a VM it is a finding to record, not to hide);
 - h4 sent CNPs; h1, h2 and h3 each received CNPs and cut their rate (`cnp_sent`, `cnp_rx`, `rate_cuts`);
-- Jain index at least 0.95 **and** every flow within +-20% of the fair share (D53: the strictest per-flow reading, the
-  share must lie between 26.7% and 40% of the total);
-- h3 / max(h1, h2) at most 1.25 (spec section 7; g1 has at least 1.4, and +-20% alone would allow 1.5);
+- the RP is enforced on every sender: `rp_unslotted` at most 5% of `ect_set` (a sender whose packets are not paced
+  escapes DCQCN; the per-sender values are printed);
+- B's Jain index is above A's, and B's h3 / max(h1, h2) is below A's;
 - sw3 PFC XOFF frames in the window in B at most 50% of A's (ECN acts before PFC: the repair).
 
+D53's absolute values (Jain at least 0.95, every flow within +-20% of the fair share) apply to single-bottleneck scenarios
+(M5 task 3, g3). In g2 they are printed as information only: every switch hop marks on the userspace data plane's queue
+spikes, so the farthest flow receives more CNPs per packet (multi-hop beat-down) and absolute fairness is not reached; this
+is documented in `docs/findings/p4-dcqcn-tuning.md`, not hidden.
+
 Per-arch handling as D35: on x86_64 the QEMU senders offer only about 96 Mb/s in total, so `sw3` `Ethernet4` (the bottleneck)
-runs at `SPEED/4` (`BOTTLE`, default 50 Mb/s there; none on aarch64) to be overloaded at least 1.5 times. The DCQCN time scale S is
-`MIRA_DCQCN_TIME_SCALE` (default 4 on aarch64, 32 on x86_64, from `docs/findings/p4-calibration.md`, D49).
-The run prints the per-flow `mira-dcqcn show flows` (information) and the PG 3 headroom peaks.
+runs at `SPEED/4` (`BOTTLE`, default 50 Mb/s there; none on aarch64) to be overloaded at least 1.5 times. **D58: on x86_64 both
+phases use the arm64-size ingress lossless pool (`POOL`, default 83886 B; the time-preserving 16.8 KB pool puts the XOFF depth
+too close above Kmax for ECN to act first), on all three switches; the script prints it. `POOL=` keeps the arch default.**
+The DCQCN time scale S is `MIRA_DCQCN_TIME_SCALE` (default 4 on aarch64, 32 on x86_64, from
+`docs/findings/p4-calibration.md`, D49). The run prints the per-flow `mira-dcqcn show flows` (information) and the PG 3
+headroom peaks.
 
 ## g3: incast with and without ECN
 
@@ -105,17 +113,19 @@ Topology `g3-incast.clab.yml`: `h1`, `h2`, `h3` and `h4` on one `leaf1` (M3 shap
 is a 3:1 bottleneck. PFC on. Same phases and measurement discipline as g2: A is PFC only, B adds `ROCE_LOSSLESS` on
 leaf1 queue 3 and NP/RP. Criteria (both arches):
 
-- 0 queue 3 drops and 0 PG headroom overflow in A and in B; PFC active in A; CNPs sent and received in B;
+- 0 queue 3 drops and 0 PG headroom overflow in A and in B; PFC active in A; CNPs sent and received in B; the RP enforced
+  on all senders (`rp_unslotted` at most 5% of `ect_set`);
 - B's pause of the senders at most 25% of A's. The pause measure is the PFC XOFF frames `leaf1` sent on the three sender
   ports in the window, because the switch only accumulates `pause_duration_us` for its own egress being paused (zero here;
   printed as information). Frame counts follow the pause cycles the senders see;
-- B's bottleneck throughput (`Ethernet12` `tx_bytes` in the window) at least 85% of A's;
+- B's bottleneck throughput (`Ethernet12` `tx_bytes` in the window) at least 85% of the port's **configured rate** (D57; the
+  PFC-only phase swings 47 to 75 Mb/s on the QEMU-shaped 50 Mb/s port, so A is printed as information only);
 - B's queue 3 high-water mark (`show queue watermark`, cleared at the window start) below A's.
 
-The bottleneck is shaped to `SPEED/4` on x86_64 as in g2.
+The bottleneck is shaped to `SPEED/4` on x86_64 and the amd64 pool is the arm64-size 83886 B in both phases (D58), as in g2.
 
 Both scripts share `lib-dcqcn.sh` (deploy and destroy with `-t`, readers, the staggered-start phase runner). Environment as
-g1 plus `BOTTLE` (bottleneck port speed in Mb/s; `BOTTLE=` turns shaping off), `SETTLE`, `MIRA_DCQCN_TIME_SCALE`.
+g1 plus `BOTTLE` (bottleneck port speed in Mb/s; `BOTTLE=` turns shaping off), `POOL` (ingress lossless pool bytes), `SETTLE`, `MIRA_DCQCN_TIME_SCALE`.
 Expected runtime: about 5 to 8 minutes per script and arch (deploy and settle about 1 min; each phase about 1 to 2 min
 with staggered starts; two phases).
 

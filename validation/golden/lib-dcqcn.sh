@@ -9,15 +9,18 @@ cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 HERE="$PWD"
 ARCH="${MIRA_ARCH:-aarch64}"
 case "$ARCH" in
-  aarch64) DEF_DOCKER="docker --context colima-mira"; DEF_SPEED=1000; DEF_S=4; DEF_BOTTLE="" ;;
+  aarch64) DEF_DOCKER="docker --context colima-mira"; DEF_SPEED=1000; DEF_S=4; DEF_BOTTLE=""; DEF_POOL="" ;;
   # amd64: QEMU senders offer only ~96 Mb/s in total, so the bottleneck port runs at a quarter of the port speed (D35)
-  x86_64) DEF_DOCKER="docker --context colima-mira-amd64"; DEF_SPEED=200; DEF_S=32; DEF_BOTTLE=1 ;;
+  x86_64) DEF_DOCKER="docker --context colima-mira-amd64"; DEF_SPEED=200; DEF_S=32; DEF_BOTTLE=1; DEF_POOL=83886 ;;
   *) echo "$NAME: unknown MIRA_ARCH $ARCH" >&2; exit 2 ;;
 esac
 DOCKER="${DOCKER:-$DEF_DOCKER}"
 SPEED="${MIRA_PORT_SPEED:-$DEF_SPEED}"
 [[ "$DEF_BOTTLE" == 1 ]] && DEF_BOTTLE=$((SPEED / 4))
 BOTTLE="${BOTTLE-$DEF_BOTTLE}" # Mb/s of the bottleneck port ("" = unchanged); set BOTTLE= to disable
+# D58: on amd64 the DCQCN goldens use the arm64-size ingress lossless pool (83886 B) in BOTH phases, so the XOFF depth (P/2)
+# leaves room above Kmax (queue noise is in bytes, p4-dcqcn-tuning.md). POOL= (empty) keeps the arch default.
+POOL="${POOL-$DEF_POOL}"
 CLAB_IMAGE="${CLAB_IMAGE:-ghcr.io/srl-labs/clab:0.83.0}"
 export MIRA_HOST_IMAGE="${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}"
 export MIRA_SWITCH_IMAGE="${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:dev}"
@@ -76,17 +79,21 @@ qwm() { nd "$1" sh -c "mira-cli show queue watermark $2 --json | jq -r '[.ports[
 qpeak() { nd "$1" sh -c "mira-cli show queue watermark $2 --json | jq -r '[.ports[0].queues[] | select(.queue == 3)][0].peak_bytes'"; }
 q0d() { nd "$1" sh -c "for p in \$(mira-cli show interfaces counters --json | jq -r '.ports[].port'); do mira-cli show queue counters \$p --json 2>/dev/null | jq -r '[.ports[0].queues[] | select(.queue == 0)][0] | (.drops.tail + .drops.wred)'; done | awk '{s += \$1} END {print s + 0}'"; }
 
-# shape <sw> <port> <mbps>: set a port speed (config reload of the default config with one speed changed). Do this
-# before any other switch configuration: a reload replaces it.
-shape() {
-  nd "$1" sh -c "jq '.PORT.$2.speed=\"$3\"' /run/mira/config_db.default.json >/tmp/shape.json && mira-cli config reload /tmp/shape.json" >/dev/null
+# setup_switch <sw> <port> <mbps> <pool bytes>: one config reload of the default config: port speed (empty = unchanged)
+# and ingress lossless pool size (empty = default). Do this before any other switch configuration: a reload replaces it.
+setup_switch() {
+  local f='.'
+  [[ -z "$3" ]] || f="$f | .PORT.$2.speed=\"$3\""
+  [[ -z "$4" ]] || f="$f | .BUFFER_POOL.ingress_lossless_pool={type:\"ingress\",mode:\"dynamic\",size:\"$4\"}"
+  [[ "$f" != . ]] || return 0
+  nd "$1" sh -c "jq '$f' /run/mira/config_db.default.json >/tmp/shape.json && mira-cli config reload /tmp/shape.json" >/dev/null
 }
 
 # --- host DCQCN helpers (flat JSON, parsed with sed: hosts have no guaranteed jq) ---
 # hc <host> <key>: a `mira-dcqcn show counters -j` value (0 if unreadable)
 hc() {
   local v
-  v=$(nd "$1" mira-dcqcn -j show counters 2>/dev/null | sed -n "s/.*\"$2\":\([0-9][0-9]*\).*/\1/p")
+  v=$(nd "$1" mira-dcqcn -j show counters 2>/dev/null | grep -o "\"$2\":[0-9]*" | head -1 | cut -d: -f2)
   echo "${v:-0}"
 }
 dcqcn_on() { # dcqcn_on <np host> <rp host>...
@@ -183,3 +190,15 @@ run_phase() {
 }
 # mbs <bytes>: MB/s over WIN
 mbs() { awk -v w="$1" -v t="$WIN" 'BEGIN{printf "%.2f", w / t / 1048576}'; }
+
+# rp_check <host>...: prints each sender's rp_unslotted / ect_set; returns 1 if a sender is not rate-limited (RP escape:
+# rp_unslotted > 5% of ect_set, or no ECT-marked packets at all)
+rp_check() {
+  local h u e bad=0
+  for h in "$@"; do
+    u=$(hc "$h" rp_unslotted); e=$(hc "$h" ect_set)
+    echo "[B] $h: rp_unslotted=$u ect_set=$e"
+    ((e > 0 && u * 20 <= e)) || bad=1
+  done
+  return "$bad"
+}
