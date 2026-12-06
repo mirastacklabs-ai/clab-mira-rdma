@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-06 12:00. Start here when resuming. **P4 (DCQCN) is in progress** on branch `p4-dcqcn`
+Last updated 2026-12-06 12:00 (paused: no mains power). Start here when resuming. **P4 (DCQCN) is in progress** on branch `p4-dcqcn`
 (pushed, HEAD `a004cb3`; WIP pushes use `--no-verify`, re-approved 2026-12-06). Resume with "Resuming P4 (new chat)" below.
 
 ## Task list
@@ -94,8 +94,12 @@ Kickoff prompt: "Resume clab-mira-rdma P4: read CLAUDE.md and docs/handoff.md (t
 3. **rp-it amd64 flake** ([finding](findings/p4-rp-escape-devname.md) and `a004cb3`): 6/17 amd64 runs show rxe
    retries (`completer_retry_err` +1–2, `out_of_seq_request` h2 +2–4) in every phase, slots held, no counted drop;
    PFC-only 0/4 (weak). Next: tcpdump BTH PSNs on h1/h2 eth1 around a failing run (wire gap vs rxe on h1). Then decide
-   with the user: fix, or the amd64 retry check becomes a WARN known issue.
-4. **Reruns at HEAD:** arm64 (rp-it ×2, M5 ×2, g2/g3 ×3, references g{2,3}-aarch64) running; then amd64 (M5 ×3, g2/g3
+   with the user: fix, or the amd64 retry check becomes a WARN known issue. The capture round was stopped at 11:56
+   before it caught a failing run; its scripts (`caprun.sh`, `psn.py`) and partial pcaps are in
+   `~/.cache/mira-p4-reruns/rpdebug/` (also all debug logs, `debug-hbgap.patch`, `v2-idle-release.patch`).
+4. **Reruns at HEAD:** arm64 partial at 11:56 (logs `~/.cache/mira-p4-reruns/arm64-1200/`): rp-it 2/2 PASS; M5 #1
+   FAIL only `t3-util` = 67 (D61 wants ≥ 75; earlier arm64 runs 77.5–79): if it repeats, t3-util needs a look (window
+   vs t1 rate, or sim noise) before the gate. Still to run on arm64: M5 #2, g2/g3 ×3, references g{2,3}-aarch64; then amd64 (M5 ×3, g2/g3
    ×3, references g{2,3}-x86_64) and fill the `Measured:` lines in `validation/golden/README.md`; decide the g3 D53
    fairness check from g3 Jain.
 5. `caffeinate -i make smoke-all` on both VMs, PR, CI, merge (push to `main` with output redirected to a file), tag
