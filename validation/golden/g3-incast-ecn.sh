@@ -29,8 +29,10 @@ SPORTS="Ethernet0 Ethernet4 Ethernet8"
 xoff_senders() { local p t=0 v; for p in $SPORTS; do v=$(xoff_port leaf1 "$p"); t=$((t + v)); done; echo "$t"; }
 pausedur() { nd leaf1 sh -c "mira-cli show pfc counters --json | jq -r '[.ports[].priorities[] | select(.priority == 3) | .pause_duration_us] | add // 0'"; }
 hook_clear() { nd leaf1 mira-cli clear counters >/dev/null; nd leaf1 mira-cli clear watermarks >/dev/null; }
-hook_begin() { cpu_snap c0; X0=$(xoff_senders); T0=$(txb leaf1 "$BN"); D0=$(pausedur); nd leaf1 mira-cli clear watermarks >/dev/null; }
-hook_end() { cpu_snap c1; for h in h1 h2 h3; do nd "$h" mira-dcqcn show flows >"$OUT/flows.$h" 2>&1; done; X1=$(xoff_senders); T1=$(txb leaf1 "$BN"); D1=$(pausedur); WM=$(qwm leaf1 "$BN"); }
+# txbt: leaf1 $BN tx bytes and the switch's uptime from ONE exec, so throughput uses the real elapsed time (R3 Q01)
+txbt() { nd leaf1 sh -c "b=\$(mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == \"$BN\")][0].tx_bytes'); echo \"\$b \$(cut -d' ' -f1 /proc/uptime)\""; }
+hook_begin() { cpu_snap c0; X0=$(xoff_senders); read -r T0 U0 < <(txbt); D0=$(pausedur); nd leaf1 mira-cli clear watermarks >/dev/null; }
+hook_end() { cpu_snap c1; for h in h1 h2 h3; do nd "$h" mira-dcqcn show flows >"$OUT/flows.$h" 2>&1; done; X1=$(xoff_senders); read -r T1 U1 < <(txbt); D1=$(pausedur); WM=$(qwm leaf1 "$BN"); }
 
 echo "=== g3 incast with/without ECN: $ARCH via '$DOCKER', port speed ${SPEED} Mb/s${BOTTLE:+, bottleneck leaf1 $BN ${BOTTLE} Mb/s}, S=$MIRA_DCQCN_TIME_SCALE, lab $LAB ==="
 destroy
@@ -55,14 +57,16 @@ A_tp=0 A_xoff=0 A_wm=0 A_drops=1 A_ovf=1 A_jfi=0 B_tp=0 B_xoff=0 B_wm=0 B_drops=
 measure() { # measure <tag>
   local t=$1 b1 b2 b3
   b1=$(mbs "${WB[0]}"); b2=$(mbs "${WB[1]}"); b3=$(mbs "${WB[2]}")
-  eval "${t}_tp=$((T1 - T0))"
+  # bytes the port sent, normalised to WIN by the switch-measured elapsed time (docker exec latency stretches the window)
+  eval "${t}_el=$(awk -v a="$U0" -v b="$U1" 'BEGIN{printf "%.2f", b - a}')"
+  eval "${t}_tp=$(awk -v d="$((T1 - T0))" -v e="$(eval echo "\$${t}_el")" -v w="$WIN" 'BEGIN{ if (e > 0) printf "%.0f", d * w / e; else print 0 }')"
   eval "${t}_xoff=$((X1 - X0))"
   eval "${t}_wm=$WM"
   eval "${t}_drops=$(qdrops leaf1 "$BN")"
   eval "${t}_ovf=$(overflow_sum leaf1)"
   eval "${t}_jfi=$(jain "$b1" "$b2" "$b3")"
   echo "[$t] window ${WIN}s ingress bytes: h1=${WB[0]} h2=${WB[1]} h3=${WB[2]}; measured $b1 $b2 $b3 MB/s, Jain $(eval echo "\$${t}_jfi") (information)"
-  echo "[$t] leaf1 $BN: tx bytes in window=$((T1 - T0)) ($(mbs $((T1 - T0))) MB/s), queue 3 high-water mark in window=${WM} B (persistent peak $(qpeak leaf1 "$BN") B)"
+  echo "[$t] leaf1 $BN: tx bytes in window=$((T1 - T0)) over $(eval echo "\$${t}_el") s switch time (normalised to ${WIN} s: $(eval echo "\$${t}_tp") B, $(mbs "$(eval echo "\$${t}_tp")") MB/s), queue 3 high-water mark in window=${WM} B (persistent peak $(qpeak leaf1 "$BN") B)"
   echo "[$t] leaf1: queue 3 drops=$(eval echo "\$${t}_drops") headroom_overflow=$(eval echo "\$${t}_ovf") sender-port pfc_tx_xoff in window=$((X1 - X0)) pause_duration_us in window (switch egress, information)=$((D1 - D0)) queue 0 drops=$(q0d leaf1)"
   echo "[$t] headroom (pg 3 peak/overflow per port): $(headroom_ports leaf1)"
 }
