@@ -1,0 +1,686 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m5-ecn-dcqcn
+module: M5
+title: ECN and DCQCN
+summary: Close the congestion-control loop on a lossless fabric. ECN marks at the switch, CNPs from the receiver, rate cuts at the senders, a fair share, and ECN thresholds that fire before PFC.
+topology: m5-ecn-dcqcn.clab.yml
+ready:
+  timeout: 150s
+  probes:
+    - {node: h1, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev && command -v mira-dcb && command -v mira-dcqcn"}
+    - {node: h2, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev && command -v mira-dcb && command -v mira-dcqcn"}
+    - {node: h3, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev && command -v mira-dcb && command -v mira-dcqcn"}
+    - {node: h4, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev && command -v mira-dcb && command -v mira-dcqcn"}
+    - {node: leaf1, cmd: "test -d /root/results && mira-cli show version >/dev/null && ip -o link show eth4 && mira-cli show buffer information --json | jq -e '[.ports[] | select(.pfc_enable | index(3))] | length == 4' >/dev/null && mira-cli show interfaces status --json | jq -e --argjson s ${MIRA_PORT_SPEED:-1000} '[.[] | select(.interface == \"Ethernet8\" and .speed_mbps * 4 <= $s)] | length == 1' >/dev/null"}
+tasks:
+  - id: t1
+    title: "Marks without reaction: PFC carries the load"
+  - id: t2
+    title: "Close the loop: NP, CNPs, RP"
+  - id: t3
+    title: "Convergence and fairness"
+  - id: t4
+    title: "Tuning: ECN before PFC"
+checks:
+  - id: t1-marks
+    task: t1
+    desc: "queue 3 of Ethernet8 ECN-marked packets during the incast with the ROCE_LOSSLESS profile and no DCQCN"
+    node: leaf1
+    cmd: |-
+      f=/root/results/t1_q8.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.ports[0].queues[] | select(.queue == 3)][0].ecn_marked // 0' $f 2>/dev/null || echo 0
+
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Apply the derived ROCE_LOSSLESS profile to queue 3 toward h3, then repeat the incast with ECT-capable packets (-T 106). Only ECT packets get marked."
+      - "leaf1: mira-cli show wred, then mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_LOSSLESS. Run the incast at priority 3 with ECT: h3 serves ports 18515 and 18516; h1 and h2 each send ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=<own ip> -p <port> 10.0.3.1. Start the clients one at a time and wait until each flow moves data on its leaf1 ingress port before the next. Stop them once the counters are saved. leaf1: after both flows ran for a few seconds, save mira-cli show queue counters Ethernet8 --json > /root/results/t1_q8.json, mira-cli show queue counters --json > /root/results/t1_qall.json, mira-cli show pfc counters --json > /root/results/t1_pfc.json, and the window snapshots t1_w0.json and t1_w1.json (see the README). Clear the counters before the run."
+  - id: t1-xoff
+    task: t1
+    desc: "without DCQCN the load is carried by PFC: leaf1 sent XOFF for priority 3 toward h1 and h2"
+    node: leaf1
+    cmd: |-
+      xoff() { jq -r '[.ports[] | select(.port == "Ethernet0" or .port == "Ethernet4") | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0' "$1" 2>/dev/null || echo 0; }
+          f=/root/results/t1_pfc.json; [ -s $f ] || { echo 0; exit 0; }
+          xoff $f
+
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Save mira-cli show pfc counters --json to /root/results/t1_pfc.json right after the incast (counters cleared before it)."
+      - "XOFF goes out of the ports where the traffic comes in (Ethernet0 and Ethernet4). The marks alone change nothing: nobody reacts to them yet."
+  - id: t1-lossless
+    task: t1
+    desc: "queue 3 of Ethernet8 dropped nothing while carrying the incast (more than 1000 packets)"
+    node: leaf1
+    cmd: |-
+      q3() { jq -r --arg f "$2" '[.ports[0].queues[] | select(.queue == 3)][0] | if $f == "drops" then ((.drops.tail // 0) + (.drops.wred // 0)) else (.[$f] // 0) end' "$1" 2>/dev/null || echo 0; }
+          f=/root/results/t1_q8.json; [ -s $f ] || { echo 999999; exit 0; }
+          if [ "$(q3 $f tx_packets)" -gt 1000 ]; then q3 $f drops; else echo 999999; fi
+
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 0}
+    hints:
+      - "PFC is already on at start (M3's end state). The queue counters of the incast are in /root/results/t1_q8.json."
+      - "If drops show up, check that the hosts have mira-dcb enabled for priority 3 (mira-dcb pfc show dev eth1) and that the clients use -T 106."
+  - id: t1-no-cnp
+    task: t1
+    desc: "no CNP crossed the switch: queue 6 of Ethernet0 and Ethernet4 sent 0 packets while queue 3 of Ethernet8 carried the incast"
+    node: leaf1
+    cmd: |-
+      f=/root/results/t1_qall.json; [ -s $f ] || { echo 999999; exit 0; }
+      p=$(jq -r '[.ports[] | select(.port == "Ethernet8") | .queues[] | select(.queue == 3) | .tx_packets] | add // 0' $f 2>/dev/null || echo 0)
+      if [ "${p:-0}" -gt 1000 ]; then jq -r '[.ports[] | select(.port == "Ethernet0" or .port == "Ethernet4") | .queues[] | select(.queue == 6) | .tx_packets] | add // 0' $f; else echo 999999; fi
+
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 0}
+    hints:
+      - "CNPs travel in DSCP 48, traffic class 6, back to the sender. The switch counts them in queue 6 of the ports toward h1 and h2. Save mira-cli show queue counters --json (all ports) to /root/results/t1_qall.json."
+      - "NP and RP are off in this task, so nothing should generate or consume a CNP."
+  - id: t1-np-off
+    task: t1
+    desc: "h3 sent no CNP (cnp_sent is 0, the DCQCN agent is not running yet)"
+    node: h3
+    cmd: |-
+      f=/root/results/t1_cnp.json; [ -s $f ] || { echo 999999; exit 0; }
+      jq -r '.cnp_sent // 0' $f 2>/dev/null || echo 999999
+
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 0}
+    hints:
+      - "On h3: mira-dcqcn -j show counters > /root/results/t1_cnp.json. Without a running agent the command fails: then save {\"cnp_sent\": 0}."
+      - "mira-rpd starts on demand with the first mira-dcqcn np enable or rp enable (DCQCN is off by default)."
+  - id: t2-cnp-h3
+    task: t2
+    desc: "h3 (notification point) generated CNPs (cnp_sent above 0)"
+    node: h3
+    cmd: |-
+      f=/root/results/t2_cnp.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '.cnp_sent // 0' $f 2>/dev/null || echo 0
+
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Enable the NP on h3 for priority 3 before the incast: mira-dcqcn np enable 3. After the run: mira-dcqcn -j show counters > /root/results/t2_cnp.json"
+      - "np_ce counts the CE-marked packets the NP saw, cnp_sent the CNPs it built (at most one per QP per interval K, the rest is cnp_suppressed)."
+  - id: t2-rp-h1
+    task: t2
+    desc: "h1 (reaction point) received CNPs and cut its rate (cnp_rx and rate_cuts above 0)"
+    node: h1
+    cmd: |-
+      f=/root/results/t2_cnt.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.cnp_rx // 0, .rate_cuts // 0] | min' $f 2>/dev/null || echo 0
+
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Enable the RP on h1 for priority 3 before the incast: mira-dcqcn rp enable 3. After the run: mira-dcqcn -j show counters > /root/results/t2_cnt.json (on h1)."
+      - "mira-dcqcn show flows lists one line per queue pair with its current rate Rc, target Rt and alpha."
+  - id: t2-rp-h2
+    task: t2
+    desc: "h2 (reaction point) received CNPs and cut its rate (cnp_rx and rate_cuts above 0)"
+    node: h2
+    cmd: |-
+      f=/root/results/t2_cnt.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.cnp_rx // 0, .rate_cuts // 0] | min' $f 2>/dev/null || echo 0
+
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Enable the RP on h2 for priority 3 before the incast: mira-dcqcn rp enable 3. After the run: mira-dcqcn -j show counters > /root/results/t2_cnt.json (on h2)."
+      - "mira-dcqcn show flows lists one line per queue pair with its current rate Rc, target Rt and alpha."
+  - id: t2-nodrop
+    task: t2
+    desc: "with DCQCN on, queue 3 of Ethernet8 dropped nothing (more than 1000 packets carried)"
+    node: leaf1
+    cmd: |-
+      q3() { jq -r --arg f "$2" '[.ports[0].queues[] | select(.queue == 3)][0] | if $f == "drops" then ((.drops.tail // 0) + (.drops.wred // 0)) else (.[$f] // 0) end' "$1" 2>/dev/null || echo 0; }
+          f=/root/results/t2_q8.json; [ -s $f ] || { echo 999999; exit 0; }
+          if [ "$(q3 $f tx_packets)" -gt 1000 ]; then q3 $f drops; else echo 999999; fi
+
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 0}
+    hints:
+      - "Repeat the incast of task 1 with NP on h3 and RP on h1 and h2, counters cleared first, and save the counters with the t2_ prefix."
+      - "DCQCN sits on top of PFC: PFC stays the safety net, so the drops stay 0."
+  - id: t2-xoff-less
+    task: t2
+    desc: "DCQCN cut the PFC load: XOFF on Ethernet0 and Ethernet4 at most 50% of task 1 (percent of task 1)"
+    node: leaf1
+    cmd: |-
+      xoff() { jq -r '[.ports[] | select(.port == "Ethernet0" or .port == "Ethernet4") | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0' "$1" 2>/dev/null || echo 0; }
+          a=/root/results/t2_pfc.json; b=/root/results/t1_pfc.json; [ -s $a ] && [ -s $b ] || { echo 999; exit 0; }
+          awk -v a="$(xoff $a)" -v b="$(xoff $b)" 'BEGIN{ if (b > 0) printf "%.1f", 100 * a / b; else print 999 }'
+
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 50}
+    hints:
+      - "Compare pfc_tx_xoff (summed over Ethernet0 and Ethernet4, priority 3) of the two runs: /root/results/t1_pfc.json and /root/results/t2_pfc.json. Both runs must have the same length and start from cleared counters."
+      - "If the XOFF count did not fall, check that the RP is on for the senders, that CNPs arrive (cnp_rx) and that rate_cuts grow."
+  - id: t3-jain
+    task: t3
+    desc: "the three senders share the bottleneck fairly: Jain index of the per-sender ingress bytes in one common window"
+    node: leaf1
+    cmd: |-
+      dl() { jq -r --arg p "$1" '[.ports[] | select(.port == $p)][0].rx_bytes // 0' "$3" 2>/dev/null; }
+      d() { echo $(( $(dl $1 x /root/results/t3_w1.json) - $(dl $1 x /root/results/t3_w0.json) )); }
+      [ -s /root/results/t3_w0.json ] && [ -s /root/results/t3_w1.json ] || { echo 0; exit 0; }
+      awk -v a="$(d Ethernet0)" -v b="$(d Ethernet4)" -v c="$(d Ethernet12)" 'BEGIN{ s = a + b + c; q = a*a + b*b + c*c; if (q > 0) printf "%.3f", s * s / (3 * q); else print 0 }'
+
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">=", value: 0.95}
+    hints:
+      - "h1, h2 and h4 all send to h3 (servers on h3 ports 18515, 18516, 18517). Start h1, wait until its flow moves data, then h2, then h4. Enable the RP on h4 too (mira-dcqcn rp enable 3). Let it settle 12 s, then take two snapshots 8 s apart on leaf1: /root/results/t3_w0.json and t3_w1.json (format in the README)."
+      - "Per-sender bytes come from the leaf1 ingress ports Ethernet0 (h1), Ethernet4 (h2), Ethernet12 (h4), taken over one common window, not from the clients' own averages."
+  - id: t3-share
+    task: t3
+    desc: "every sender is within 20% of its fair share (largest deviation in percent)"
+    node: leaf1
+    cmd: |-
+      dl() { jq -r --arg p "$1" '[.ports[] | select(.port == $p)][0].rx_bytes // 0' "$3" 2>/dev/null; }
+      d() { echo $(( $(dl $1 x /root/results/t3_w1.json) - $(dl $1 x /root/results/t3_w0.json) )); }
+      [ -s /root/results/t3_w0.json ] && [ -s /root/results/t3_w1.json ] || { echo 999; exit 0; }
+      awk -v a="$(d Ethernet0)" -v b="$(d Ethernet4)" -v c="$(d Ethernet12)" 'BEGIN{ m = (a + b + c) / 3; if (m <= 0) { print 999; exit } x = 0; split(a " " b " " c, v, " "); for (i = 1; i <= 3; i++) { e = (v[i] > m) ? v[i] - m : m - v[i]; if (e > x) x = e } printf "%.1f", 100 * x / m }'
+
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 20}
+    hints:
+      - "Same snapshots as the Jain check: the fair share is one third of the bytes the three ingress ports received in the window."
+      - "A sender far below its share has not converged yet (wait longer before the first snapshot) or has no RP (mira-dcqcn rp enable 3 on h4)."
+  - id: t3-util
+    task: t3
+    desc: "the bottleneck stayed busy: Ethernet8 rate in the window at least 80% of task 1's rate (percent)"
+    node: leaf1
+    cmd: |-
+      r() { a=/root/results/$1_w0.json; b=/root/results/$1_w1.json; [ -s $a ] && [ -s $b ] || { echo 0; return; }
+        x=$(jq -r '[.ports[] | select(.port == "Ethernet8")][0].tx_bytes // 0' $a); y=$(jq -r '[.ports[] | select(.port == "Ethernet8")][0].tx_bytes // 0' $b)
+        s=$(jq -r '.t' $a); e=$(jq -r '.t' $b); awk -v x="$x" -v y="$y" -v s="$s" -v e="$e" 'BEGIN{ if (e > s) printf "%.0f", (y - x) / (e - s); else print 0 }'; }
+      awk -v a="$(r t3)" -v b="$(r t1)" 'BEGIN{ if (b > 0) printf "%.1f", 100 * a / b; else print 0 }'
+
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">=", value: 80}
+    hints:
+      - "Utilisation is the egress byte rate of Ethernet8 (tx_bytes delta over the time between the two snapshots) in task 3, divided by the same rate in task 1 (t1_w0.json, t1_w1.json)."
+      - "Keep the t1 snapshots: the check needs them. DCQCN should leave the link busy; a rate that collapsed after the cuts shows up here."
+  - id: t3-nodrop
+    task: t3
+    desc: "queue 3 of Ethernet8 dropped nothing in the three-sender run (more than 1000 packets carried)"
+    node: leaf1
+    cmd: |-
+      q3() { jq -r --arg f "$2" '[.ports[0].queues[] | select(.queue == 3)][0] | if $f == "drops" then ((.drops.tail // 0) + (.drops.wred // 0)) else (.[$f] // 0) end' "$1" 2>/dev/null || echo 0; }
+          f=/root/results/t3_q8.json; [ -s $f ] || { echo 999999; exit 0; }
+          if [ "$(q3 $f tx_packets)" -gt 1000 ]; then q3 $f drops; else echo 999999; fi
+
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 0}
+    hints:
+      - "Save mira-cli show queue counters Ethernet8 --json to /root/results/t3_q8.json at the end of the window."
+      - "Zero drops stays the rule: DCQCN only moves the work from PFC to ECN."
+  - id: t4-kmax
+    task: t4
+    desc: "the profile on queue 3 of Ethernet8 has ECN on and Kmax below the XOFF depth (percent of half the ingress lossless pool: one PG XOFFs at P/2)"
+    node: leaf1
+    cmd: |-
+      p=$(mira-cli show scheduler --json | jq -r '[.queues[] | select(.port == "Ethernet8" and .queue == 3)][0].wred_profile // empty')
+      [ -n "$p" ] || { echo 999; exit 0; }
+      k=$(mira-cli show wred --json | jq -r --arg p "$p" '[.profiles[] | select(.name == $p and .ecn == "ecn_all")][0].max_bytes // 0')
+      pool=$(mira-cli show buffer information --json | jq -r '[.pools[] | select(.name == "ingress_lossless_pool")][0].size // 0')
+      awk -v k="$k" -v p="$pool" 'BEGIN{ if (k > 0 && p > 0) printf "%.1f", 100 * k / (p / 2); else print 999 }'
+
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<", value: 100}
+    hints:
+      - "A priority group sends XOFF when its shared use reaches half of the ingress lossless pool P (alpha 1, one PG): mira-cli show buffer information --json, pool ingress_lossless_pool. Kmax must stay below that depth, or the PG pauses before ECN marks anything."
+      - "Either edit ROCE_BAD (mira-cli config wred ROCE_BAD --min ... --max ...) or attach ROCE_LOSSLESS again: mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_LOSSLESS. mira-cli show wred lists both."
+  - id: t4-xoff
+    task: t4
+    desc: "after the fix the PFC load is at most 50% of the run with the given profile (percent of the before run)"
+    node: leaf1
+    cmd: |-
+      xoff() { jq -r '[.ports[] | select(.port == "Ethernet0" or .port == "Ethernet4") | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0' "$1" 2>/dev/null || echo 0; }
+          a=/root/results/t4b_pfc.json; b=/root/results/t4a_pfc.json; [ -s $a ] && [ -s $b ] || { echo 999; exit 0; }
+          awk -v a="$(xoff $a)" -v b="$(xoff $b)" 'BEGIN{ if (b > 0) printf "%.1f", 100 * a / b; else print 999 }'
+
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 50}
+    hints:
+      - "Run the incast twice with the same procedure (counters cleared, same length): first with the given profile ROCE_BAD on queue 3 of Ethernet8 (files t4a_*), then after your fix (files t4b_*)."
+      - "Given profile: mira-cli config wred ROCE_BAD --min 100000 --max 300000 --prob 1 --ecn on --wred off, then mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_BAD. NP and RP stay on."
+  - id: t4-marks
+    task: t4
+    desc: "the fix made the switch mark more: ECN marks in queue 3 of Ethernet8 after the fix minus before"
+    node: leaf1
+    cmd: |-
+      q3() { jq -r --arg f "$2" '[.ports[0].queues[] | select(.queue == 3)][0] | if $f == "drops" then ((.drops.tail // 0) + (.drops.wred // 0)) else (.[$f] // 0) end' "$1" 2>/dev/null || echo 0; }
+          a=/root/results/t4a_q8.json; b=/root/results/t4b_q8.json; [ -s $a ] && [ -s $b ] || { echo 0; exit 0; }
+          echo $(( $(q3 $b ecn_marked) - $(q3 $a ecn_marked) ))
+
+    expect:
+      number: {regex: '^(-?\d+)', op: ">", value: 0}
+    hints:
+      - "Marks are the signal that makes the sender slow down before PFC acts. Compare ecn_marked of the two runs in t4a_q8.json and t4b_q8.json."
+      - "With Kmin above where the queue ever sits, the switch marks (almost) nothing, so almost no CNP exists and PFC does all the work."
+  - id: t4-nodrop
+    task: t4
+    desc: "queue 3 of Ethernet8 dropped nothing in both runs (more than 1000 packets each)"
+    node: leaf1
+    cmd: |-
+      q3() { jq -r --arg f "$2" '[.ports[0].queues[] | select(.queue == 3)][0] | if $f == "drops" then ((.drops.tail // 0) + (.drops.wred // 0)) else (.[$f] // 0) end' "$1" 2>/dev/null || echo 0; }
+          a=/root/results/t4a_q8.json; b=/root/results/t4b_q8.json; [ -s $a ] && [ -s $b ] || { echo 999999; exit 0; }
+          if [ "$(q3 $a tx_packets)" -gt 1000 ] && [ "$(q3 $b tx_packets)" -gt 1000 ]; then echo $(( $(q3 $a drops) + $(q3 $b drops) )); else echo 999999; fi
+
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 0}
+    hints:
+      - "Save the queue counters of both runs: /root/results/t4a_q8.json and /root/results/t4b_q8.json."
+      - "A bad ECN profile does not drop packets with PFC on; it only moves the work to PFC."
+solution:
+  - node: leaf1
+    cmd: |-
+      mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_LOSSLESS
+      mira-cli show wred > /root/results/t1_wred.txt
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 2 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      rm -f /root/results/t1_h1.txt
+      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t1_h1.txt 2>&1 </dev/null &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet0
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 50000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+
+  - node: h2
+    cmd: |-
+      rm -f /root/results/t1_h2.txt
+      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t1_h2.txt 2>&1 </dev/null &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet4
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 50000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+
+  - node: leaf1
+    timeout: 90s
+    cmd: |-
+      snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
+      sleep 3
+      snap > /root/results/t1_w0.json
+      sleep 6
+      snap > /root/results/t1_w1.json
+      mira-cli show queue counters Ethernet8 --json > /root/results/t1_q8.json
+      mira-cli show queue counters --json > /root/results/t1_qall.json
+      mira-cli show pfc counters --json > /root/results/t1_pfc.json
+      mira-cli show priority-group watermark --json > /root/results/t1_pg.json
+      mira-cli show queue watermark --json > /root/results/t1_wm.json
+
+  - node: h3
+    cmd: |-
+      mira-dcqcn -j show counters > /root/results/t1_cnp.json 2>/dev/null || echo '{"cnp_sent": 0, "agent": "off"}' > /root/results/t1_cnp.json
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h3
+    cmd: |-
+      mira-dcqcn np enable 3
+
+  - node: h1
+    cmd: |-
+      mira-dcqcn rp enable 3
+
+  - node: h2
+    cmd: |-
+      mira-dcqcn rp enable 3
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 2 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      rm -f /root/results/t2_h1.txt
+      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t2_h1.txt 2>&1 </dev/null &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet0
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 50000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+
+  - node: h2
+    cmd: |-
+      rm -f /root/results/t2_h2.txt
+      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t2_h2.txt 2>&1 </dev/null &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet4
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 50000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+
+  - node: leaf1
+    timeout: 90s
+    cmd: |-
+      snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
+      sleep 3
+      snap > /root/results/t2_w0.json
+      sleep 6
+      snap > /root/results/t2_w1.json
+      mira-cli show queue counters Ethernet8 --json > /root/results/t2_q8.json
+      mira-cli show queue counters --json > /root/results/t2_qall.json
+      mira-cli show pfc counters --json > /root/results/t2_pfc.json
+      mira-cli show priority-group watermark --json > /root/results/t2_pg.json
+      mira-cli show queue watermark --json > /root/results/t2_wm.json
+
+  - node: h3
+    cmd: |-
+      mira-dcqcn -j show counters > /root/results/t2_cnp.json
+
+  - node: h1
+    cmd: |-
+      mira-dcqcn -j show counters > /root/results/t2_cnt.json
+      mira-dcqcn -j show flows > /root/results/t2_flows.json
+
+  - node: h2
+    cmd: |-
+      mira-dcqcn -j show counters > /root/results/t2_cnt.json
+      mira-dcqcn -j show flows > /root/results/t2_flows.json
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h4
+    cmd: |-
+      mira-dcqcn rp enable 3
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 2 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      rm -f /root/results/t3_h1.txt
+      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t3_h1.txt 2>&1 </dev/null &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet0
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 50000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+
+  - node: h2
+    cmd: |-
+      rm -f /root/results/t3_h2.txt
+      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t3_h2.txt 2>&1 </dev/null &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet4
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 50000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+
+  - node: h4
+    cmd: |-
+      rm -f /root/results/t3_h4.txt
+      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.4.1 -p 18517 10.0.3.1 > /root/results/t3_h4.txt 2>&1 </dev/null &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet12
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 50000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+
+  - node: leaf1
+    timeout: 90s
+    cmd: |-
+      snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
+      sleep 12
+      snap > /root/results/t3_w0.json
+      sleep 8
+      snap > /root/results/t3_w1.json
+      mira-cli show queue counters Ethernet8 --json > /root/results/t3_q8.json
+      mira-cli show queue counters --json > /root/results/t3_qall.json
+      mira-cli show pfc counters --json > /root/results/t3_pfc.json
+      mira-cli show priority-group watermark --json > /root/results/t3_pg.json
+      mira-cli show queue watermark --json > /root/results/t3_wm.json
+
+  - node: h1
+    cmd: |-
+      mira-dcqcn -j show counters > /root/results/t3_cnt.json
+      mira-dcqcn -j show flows > /root/results/t3_flows.json
+
+  - node: h2
+    cmd: |-
+      mira-dcqcn -j show counters > /root/results/t3_cnt.json
+      mira-dcqcn -j show flows > /root/results/t3_flows.json
+
+  - node: h4
+    cmd: |-
+      mira-dcqcn -j show counters > /root/results/t3_cnt.json
+      mira-dcqcn -j show flows > /root/results/t3_flows.json
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: leaf1
+    cmd: |-
+      mira-cli config wred ROCE_BAD --min 100000 --max 300000 --prob 1 --ecn on --wred off
+      mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_BAD
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 2 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      rm -f /root/results/t4a_h1.txt
+      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t4a_h1.txt 2>&1 </dev/null &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet0
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 50000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+
+  - node: h2
+    cmd: |-
+      rm -f /root/results/t4a_h2.txt
+      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t4a_h2.txt 2>&1 </dev/null &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet4
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 50000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+
+  - node: leaf1
+    timeout: 90s
+    cmd: |-
+      snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
+      sleep 3
+      snap > /root/results/t4a_w0.json
+      sleep 6
+      snap > /root/results/t4a_w1.json
+      mira-cli show queue counters Ethernet8 --json > /root/results/t4a_q8.json
+      mira-cli show queue counters --json > /root/results/t4a_qall.json
+      mira-cli show pfc counters --json > /root/results/t4a_pfc.json
+      mira-cli show priority-group watermark --json > /root/results/t4a_pg.json
+      mira-cli show queue watermark --json > /root/results/t4a_wm.json
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: leaf1
+    cmd: |-
+      mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_LOSSLESS
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 2 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      rm -f /root/results/t4b_h1.txt
+      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t4b_h1.txt 2>&1 </dev/null &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet0
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 50000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+
+  - node: h2
+    cmd: |-
+      rm -f /root/results/t4b_h2.txt
+      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t4b_h2.txt 2>&1 </dev/null &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet4
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 50000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+
+  - node: leaf1
+    timeout: 90s
+    cmd: |-
+      snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
+      sleep 3
+      snap > /root/results/t4b_w0.json
+      sleep 6
+      snap > /root/results/t4b_w1.json
+      mira-cli show queue counters Ethernet8 --json > /root/results/t4b_q8.json
+      mira-cli show queue counters --json > /root/results/t4b_qall.json
+      mira-cli show pfc counters --json > /root/results/t4b_pfc.json
+      mira-cli show priority-group watermark --json > /root/results/t4b_pg.json
+      mira-cli show queue watermark --json > /root/results/t4b_wm.json
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: leaf1
+    cmd: |-
+      : > /root/results/headroom_overflow.txt
+      for t in t1 t2 t3 t4a t4b; do
+        echo "$t $(jq -r '[.ports[].priority_groups[]? | select(.pg == 3) | .headroom_overflow] | add // 0' /root/results/${t}_pg.json)" >> /root/results/headroom_overflow.txt
+      done
+      cat /root/results/headroom_overflow.txt
+

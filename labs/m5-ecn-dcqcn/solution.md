@@ -1,0 +1,80 @@
+# M5 solution
+
+The numbered blocks match the tasks. Steps on `leaf1` are in the leaf1 shell, the others on the host named in the comment.
+`<run>` below means the incast procedure from the README: servers on h3 (`-q 2 -u 16`), one client at a time with
+`-T 106`, wait for each flow to move data on its ingress port, then the window and the saved files.
+
+## Task 1
+
+```sh
+# leaf1
+mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_LOSSLESS
+mira-cli clear counters
+# <run> with h1 and h2, 3 s settle, 6 s window (t1_w0.json, t1_w1.json), then on leaf1:
+mira-cli show queue counters Ethernet8 --json > /root/results/t1_q8.json
+mira-cli show queue counters --json > /root/results/t1_qall.json
+mira-cli show pfc counters --json > /root/results/t1_pfc.json
+# h3
+mira-dcqcn -j show counters > /root/results/t1_cnp.json 2>/dev/null || echo '{"cnp_sent": 0}' > /root/results/t1_cnp.json
+# stop clients and servers: pkill -x ib_write_bw
+```
+
+Two senders overload a quarter-speed port. Queue 3 sits above `Kmin` (about 3 KB) nearly all the time, so the
+switch marks (`ecn_marked`), but the hosts ignore CE: rxe never sends a CNP. The queue grows to the PFC threshold and
+`leaf1` pauses the senders (`pfc_tx_xoff`). PFC alone carries the load: no drop, but pause after pause.
+
+## Task 2
+
+```sh
+# h3
+mira-dcqcn np enable 3
+# h1, h2
+mira-dcqcn rp enable 3
+# leaf1: mira-cli clear counters, <run> as in task 1 (prefix t2_), then the same saves, and
+# h3
+mira-dcqcn -j show counters > /root/results/t2_cnp.json
+# h1, h2
+mira-dcqcn -j show counters > /root/results/t2_cnt.json
+mira-dcqcn show flows
+```
+
+The NP sees CE on a queue pair, sends at most one CNP per `K` for it. The RP cuts that queue pair's rate
+(`Rc = Rc x (1 - alpha/2)`), then recovers (fast recovery, then additive increase) until the next CNP. The queue stays
+around `Kmin..Kmax`, so the PG that feeds it rarely reaches XOFF: the PFC count falls to a fraction of task 1's.
+
+## Task 3
+
+```sh
+# h4
+mira-dcqcn rp enable 3
+# leaf1: mira-cli clear counters; start h1, wait for its flow, h2, wait, h4, wait;
+# sleep 12; snapshots t3_w0.json and t3_w1.json 8 s apart; mira-cli show queue counters Ethernet8 --json > /root/results/t3_q8.json
+# h1, h2, h4
+mira-dcqcn show flows
+```
+
+Each queue pair is cut in proportion to its marks, so the rates converge to equal shares: about a third of the bottleneck per
+sender (Jain index at least 0.95, every sender within 20% of its share). The bottleneck stays busy because `Rc`
+recovers between cuts.
+
+## Task 4
+
+```sh
+# leaf1
+mira-cli config wred ROCE_BAD --min 100000 --max 300000 --prob 1 --ecn on --wred off
+mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_BAD
+mira-cli clear counters
+# <run> with h1 and h2 (prefix t4a_), stop, then the fix:
+mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_LOSSLESS
+mira-cli clear counters
+# <run> again (prefix t4b_)
+```
+
+With `Kmin` 100 KB the queue is never long enough to be marked: the PG reaches XOFF (about 42 KB on arm64, 8 KB on amd64)
+first, the senders are paused, and DCQCN sees almost no CNP. With `ROCE_LOSSLESS` (`Kmax` about 6 KB, well below the XOFF
+depth) marking starts early, CNPs arrive in time, and the XOFF count falls to a fraction. The rule: `Kmax` below the
+depth at which the lossless PG pauses its sender.
+
+A last step in the solution script writes `/root/results/headroom_overflow.txt`: the PG 3 `headroom_overflow` counters of
+every run. They are not asserted. The PFC headroom is the M3 formula, and a few overflow drops (about 0.01% of the frames) were
+seen with PFC alone on the VMs: if you see them, that is a finding about the userspace data plane, not about DCQCN.
