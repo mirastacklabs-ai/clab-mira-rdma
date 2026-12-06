@@ -49,7 +49,7 @@ much less often: the PFC count falls to a fraction of task 1's.
 # h4
 mira-dcqcn rp enable 3
 # leaf1: mira-cli clear counters; start h1, wait for its flow, h2, wait, h4, wait;
-# sleep 12; snapshots t3_w0.json and t3_w1.json 8 s apart; mira-cli show queue counters Ethernet8 --json > /root/results/t3_q8.json
+# sleep 30; snapshots t3_w0.json and t3_w1.json 8 s apart; mira-cli show queue counters Ethernet8 --json > /root/results/t3_q8.json
 # h1, h2, h4
 mira-dcqcn show flows
 ```

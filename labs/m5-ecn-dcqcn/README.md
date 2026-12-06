@@ -132,7 +132,7 @@ plus `Ethernet4`, counted over the same-length runs).
 ## Task 3: Convergence and fairness
 
 Add h4 as a third sender (`mira-dcqcn rp enable 3` on h4) and start the flows one after the other: h1, then h2, then h4,
-each only after the previous one moves data. Wait 12 s after h4 joined, then take the 8 s window `t3_w0.json`, `t3_w1.json`,
+each only after the previous one moves data. Wait 30 s after h4 joined, then take the 8 s window `t3_w0.json`, `t3_w1.json`,
 and the queue counters of `Ethernet8` as `t3_q8.json`. Look at `mira-dcqcn show flows` on the three senders at that
 moment: the sum of the rates of one host's queue pairs should sit near a third of the bottleneck. This is not checked.
 

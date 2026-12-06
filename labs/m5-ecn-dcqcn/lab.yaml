@@ -253,7 +253,7 @@ checks:
     expect:
       number: {regex: '^([0-9.]+)', op: ">=", value: 0.95}
     hints:
-      - "h1, h2 and h4 all send to h3 (servers on h3 ports 18515, 18516, 18517). Start h1, wait until its flow moves data, then h2, then h4. Enable the RP on h4 too (mira-dcqcn rp enable 3). Let it settle 12 s, then take two snapshots 8 s apart on leaf1: /root/results/t3_w0.json and t3_w1.json (format in the README)."
+      - "h1, h2 and h4 all send to h3 (servers on h3 ports 18515, 18516, 18517). Start h1, wait until its flow moves data, then h2, then h4. Enable the RP on h4 too (mira-dcqcn rp enable 3). Let it settle 30 s, then take two snapshots 8 s apart on leaf1: /root/results/t3_w0.json and t3_w1.json (format in the README)."
       - "Per-sender bytes come from the leaf1 ingress ports Ethernet0 (h1), Ethernet4 (h2), Ethernet12 (h4), taken over one common window, not from the clients' own averages."
   - id: t3-share
     task: t3
@@ -603,7 +603,7 @@ solution:
     timeout: 90s
     cmd: |-
       snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
-      sleep 12
+      sleep 30
       snap > /root/results/t3_w0.json
       mira-cli show pfc counters --json > /root/results/t3_pfc0.json
       sleep 8

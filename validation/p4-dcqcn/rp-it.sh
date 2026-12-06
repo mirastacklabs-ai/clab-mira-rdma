@@ -152,6 +152,8 @@ check "CNP: CE-marked RoCEv2 gets a CNP per QP (every QP sent >= 1, no send erro
   "qps=$NQP min_cnp_sent=$MINQP np_ce=$NPCE np_unmapped=$NPUNM send_errors=$SENDERR"
 check "CNP: interval filter holds (cnp_sent per QP <= ceil(${EL}s / K) + 1 = $BOUND)" \
   "$(rc "${MAXQP:-0}" -gt 0 -a "${MAXQP:-0}" -le "$BOUND" -a "${SUPP:-0}" -gt 0)" "max_per_qp=$MAXQP total=$CNPSENT suppressed=$SUPP"
+# cnp_rx is bumped only on the TC_ACT_SHOT path of dcqcn_ingress (rp/dcqcn/dcqcn.bpf.c), so it counts CNPs dropped
+# before rxe, not CNPs merely seen (R3 Q09).
 check "CNP: consumed before rxe, reaches the sender (cnp_rx > 0), QPs alive (RTS) mid-run" \
   "$(rc "${CNPRX:-0}" -gt 0 -a "${QP_RTS:-0}" -ge "$QPS")" "cnp_rx=$CNPRX qps_in_RTS=$QP_RTS"
 check "RP: rate cut (rate_cuts > 0, every limited flow below line)" \
