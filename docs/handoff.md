@@ -1,11 +1,11 @@
 # Handoff
 
-Last updated 2026-12-05 17:30. Start here when resuming. **P3 is complete**: merged to `main` (fast-forward,
-PR #6), tagged `v0.3.0-alpha.1`. **Next: P4 (DCQCN)**: plan first (Opus), ask the open questions in one round.
+Last updated 2026-12-06 09:10. Start here when resuming. **P4 (DCQCN) is in progress** on branch `p4-dcqcn`
+(pushed, HEAD `8f93f1d`). Resume with "Resuming P4 (new chat)" below.
 
 ## Task list
 
-Updated 2026-12-06 06:40. ETAs at the observed pace (P0–P3 took 6.5 days against about 7 planned weeks).
+Updated 2026-12-06 09:10. ETAs at the observed pace (P0–P3 took 6.5 days against about 7 planned weeks).
 
 | # | Task | Status | Done / ETA | Where |
 |---|---|---|---|---|
@@ -13,7 +13,7 @@ Updated 2026-12-06 06:40. ETAs at the observed pace (P0–P3 took 6.5 days again
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | 11-30 | `main` |
 | P2 | Switch v1: `mira-swd`, QoS, WRED/ECN, `mira-cli`, `/metrics`, M2 | Done, `v0.2.0-alpha.1` | 12-03 | `main` |
 | P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4, golden g1/g4 | Done, `v0.3.0-alpha.1` | 12-05 | `main` |
-| P4 | DCQCN `mira-rpd`, CNP path; M5, g2/g3 → `v0.4.0-alpha.1` | **In progress** (see below) | 12-06 13:00–14:00 | `p4-dcqcn` |
+| P4 | DCQCN `mira-rpd`, CNP path; M5, g2/g3 → `v0.4.0-alpha.1` | **In progress** (see below) | 12-06 afternoon (~15:00–16:00) | `p4-dcqcn` |
 | P5 | TopoViewer pack, Grafana, lab panel, host `/metrics` (D47) | Queued | 12-08 | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | 12-12 | — |
 | B | Prebuilt `mira` binaries (release workflow) | Queued (with P6) | 12-12 | — |
@@ -22,28 +22,29 @@ Updated 2026-12-06 06:40. ETAs at the observed pace (P0–P3 took 6.5 days again
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
 | P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — | — |
 
-P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), updated 2026-12-06 07:30:
+P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), updated 2026-12-06 09:10:
 
 | # | Task | Status | ETA (12-06) |
 |---|---|---|---|
-| — | Spec, D40–D54, rxe finding ([findings/p4-rxe-cnp.md](findings/p4-rxe-cnp.md)) | Done | — |
-| T1/T2 | DCQCN math, NP filter, CNP + ICRC, QP table, `make rp-test` | Done, QA R1 fixed | — |
-| T3 | Per-QP rate slots in the `sch_bpf` host qdisc | Done, QA R1b fixed, verified on both VMs | — |
-| T4 | `dcqcn.bpf.c` tcx NP/RP/ECT | Done, `test_bpf` PASS on both VMs | — |
-| T5 | Calibration ([findings/p4-calibration.md](findings/p4-calibration.md)): S = 4 / 32 | Done | — |
-| T6 | `mira-rpd`, `mira-dcqcn`, image wiring | Done, QA R2 fixed, end-to-end verified on arm64 | — |
-| T7 | Switch derived `ROCE_LOSSLESS` profile, `show wred` | Done | — |
-| T8 | `rp-it` component test in `smoke-all` | Passes on arm64 (0 rxe retries); amd64 pending | 10:00 |
-| T9 | Lab M5 in `mira lab verify` | Mechanics done (2:13 on amd64); dynamics fail | 10:30 |
-| T10 | Golden g2, g3 | Run end to end on arm64; dynamics fail | 11:00 |
-| Tune | DCQCN tuning (Opus): ECN profile, params, S; under-utilisation and multi-hop unfairness | Running | 09:00 first report |
-| R3 | QA: M5/g2/g3 criteria | Queued | 11:20 |
-| T11 | Docs, handoff, status lines | Queued | 11:30 |
-| Gate | `caffeinate -i make smoke-all`, both VMs | Queued | 12:00 |
-| Rel | PR, CI, merge, tag `v0.4.0-alpha.1`, publish check | Queued | 13:00–14:00 |
+| — | Spec, D40–D58 (plan §14), findings: [rxe](findings/p4-rxe-cnp.md), [calibration](findings/p4-calibration.md), [tuning](findings/p4-dcqcn-tuning.md) | Done | — |
+| T1–T4 | DCQCN math, NP/CNP+ICRC, QP table, `sch_bpf` rate slots, tcx NP/RP/ECT | Done, QA R1/R1b fixed, both VMs | — |
+| T5 | Calibration: S = 4 arm64 / 32 amd64 (D49) | Done | — |
+| T6 | `mira-rpd`, `mira-dcqcn`; RP-escape fix (QP lookup only via own rdma device, slot re-key, `rp_rekeyed`); D58 stall-aware R_min floor (`MIRA_DCQCN_STALL_MS`, amd64 185 → 9.6 Mb/s) | Done (`ebb2ecb`); fix confirmed on arm64 (rp_unslotted ≤ 0.15%, 7 runs) | — |
+| T7 | Switch derived `ROCE_LOSSLESS`; D55 Kmax = calibrated cap (27 KB / 6.7 KB) | Done | — |
+| T8 | `rp-it` in `smoke-all` | arm64 2/2; amd64 1/2 before the D58 floor — rerun | gate |
+| T9 | Lab M5 (`-q 1`, amd64 84 KB pool, paced checks, `-T 104` from t2) | amd64 3/3 fail only `t3-jain` 0.84–0.88 / `t3-share` 49–58% (late joiner starved, images pre-escape-fix); arm64 not yet run at HEAD | after Tune2 |
+| T10 | Golden g2/g3 (D56 relative, D57 vs configured rate, D58 pool, RP-enforced check) | arm64 at `ebb2ecb`: g3 3/3 (89%), g2 2/2. Then at `1e92f9e`: g2 PASS, **g3 FAIL 84%/79%** (edge of 85%). amd64: g3 2/2, g2 1/2 (escape, pre-fix) | after Tune2 |
+| Tune2 | Opus tuning lead (running at handoff): (a) arm64 g3 ≥ 90% of configured rate over 5 runs; (b) amd64 M5 t3 D53 fairness | Running, both VMs until 10:15 (10:45 for b); writes an addendum to findings/p4-dcqcn-tuning.md, does not commit | 10:45 |
+| R3 | QA (read-only): M5/g2/g3/rp-it criteria | Done: [findings/p4-qa-r3.md](findings/p4-qa-r3.md), 1 P1 (Q01 g3 window timing), 6 P2, 5 P3 — all open | fix 11:30 |
+| T11 | Docs: M5 real-vs-modelled (Q08 α timer, Q10 byte counter at tcx egress, restart reorder), `rp/README.md`, status lines, docs-build | Queued | 12:00 |
+| Ref | References `validation/golden/reference/g{2,3}-{aarch64,x86_64}.txt` | arm64 drafts uncommitted (g3 one is a FAIL run) — redo after Tune2 | 12:30 |
+| Gate | `caffeinate -i make smoke-all`, both VMs | Queued | 13:30 |
+| Rel | PR, CI, merge, tag `v0.4.0-alpha.1`, publish check, handoff | Queued | 15:00–16:00 |
 
 Known (P4): restarting `mira-rpd` mid-run can reorder a slotted flow's queued packets (crash/restart only); a `mira-pfcd`
-restart interrupts running flows (as in P3).
+restart interrupts running flows (as in P3). Sim queue noise (CPU descheduling) biases multi-hop fairness (why D56 is
+relative). Open inconsistency: D56 says D53 applies to g3, but g3 has no fairness check (amd64 g3 Jain 0.90, arm64 1.00):
+decide after Tune2 whether g3 gets a D53 check or D56's wording is corrected.
 
 Phase cadence (D23): plan → build → gate → merge → tag, then report and continue. WIP pushes on a phase branch skip
 the hook (`--no-verify`, approved 2026-12-01); `caffeinate -i make smoke-all` must pass before a phase merges.
@@ -75,26 +76,29 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 
 ## Next, in order
 
-1. **P4 DCQCN** (plan §4.1 `mira-rp`, §8, §12 risk): reaction point in `rp/` (eBPF, GPL), CNP path on the receiver,
-   switch ECN marking already exists (P2); lab M5; golden scenarios as in plan §9. Plan first (Opus), spec in
-   `docs/specs/p4-dcqcn.md`, open questions in one round, decisions from D40.
+1. **Finish P4** (below), then tag `v0.4.0-alpha.1`.
 2. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.
-3. P5 alongside P4 → P6 → prebuilt binaries → close-out diagrams → v1.0.
+3. P5 → P6 → prebuilt binaries → close-out diagrams → v1.0.
 
-## Starting P4 (new chat)
+## Resuming P4 (new chat)
 
-Kickoff prompt: "Resume clab-mira-rdma: read CLAUDE.md and docs/handoff.md, then plan P4 (DCQCN)."
+Kickoff prompt: "Resume clab-mira-rdma P4: read CLAUDE.md and docs/handoff.md (top, 'Resuming P4'), then continue."
 
-1. **Preflight** (ask all missing items at once): `main` clean and in sync; both lab VMs up (`mira-vm.sh status`,
-   `MIRA_ARCH=x86_64 ...`; they were left running on 2026-12-05 at the user's request); docker context `colima`;
-   toolchain images build (`images/dev/bpf-c` for `rp/`, `images/dev/rust-bpf` for `swd/`).
-2. **Plan (Opus, read-only first):** plan §4.1 (`mira-rp`: tc-ingress eBPF detects CNPs by BTH opcode, per-flow rate
-   state, EDT pacing, DCQCN algorithm in userspace), §8 P4 row (exit: flows converge to fair share; lab M5), §9
-   golden scenarios, §12 risk (verify what rxe does: does it send CNPs on CE-marked RoCE and react to them?), D28
-   (host PFC shares machinery with DCQCN pacing: `rp/pfc` `sch_bpf` qdisc already paces). Reuse: switch WRED/ECN
-   marking (P2, `swd-qos`), host pacing (D32). Write `docs/specs/p4-dcqcn.md`; branch `p4-dcqcn` off `main`.
-3. **Open questions** in one AskUserQuestion round; record answers as D40+ in plan §14.
-4. Then implement with Sonnet subagents, gate with `smoke-all` (add M5 to `verify`), PR, merge, tag `v0.4.0-alpha.1`.
+1. **State check:** `git status` on `p4-dcqcn`. Expect uncommitted: `validation/golden/reference/g2-aarch64.txt`,
+   `g3-aarch64.txt` (drafts; redo), and Tune2's addendum in `docs/findings/p4-dcqcn-tuning.md` plus any param
+   proposals (review, then commit). `docker ps` on both lab contexts must be empty (a dead agent can leave a lab:
+   `containerlab destroy --cleanup`). No worktrees in `~/.cache/mira-wt-*` should remain (remove stale ones).
+   Old-chat scratch data (may be gone): `/private/tmp/claude-501/s/851551215996/scratchpad/` (M5 amd64 `v1-3.log`,
+   `m5-amd64-data.md`, `tune/`).
+2. **Act on Tune2:** apply its proposed defaults/lab settings if defensible; if arm64 g3 can't hold ≥ 90%, or amd64
+   M5 can't meet D53, ask the user (threshold / per-arch criterion options), record as D59+ in plan §14.
+3. **Fix R3** ([findings/p4-qa-r3.md](findings/p4-qa-r3.md)): Q01 (P1) before any g3 rerun; Q02–Q07 (P2) before the
+   reruns too (Q06/Q07 change what rp-it and M5 test); P3s if cheap. Q01 may explain the arm64 g3 79–84%.
+4. **Reruns at HEAD, both arches** (fresh images; arches sequential for `rp-build`, private worktrees for image
+   builds): `rp-it` ×2, M5 `mira lab verify` ×3 amd64 / ×2 arm64, g2/g3 ×3 each; then record the four references.
+5. **T11 docs**, then `caffeinate -i make smoke-all` on both VMs, PR, CI, merge (push to `main` with output
+   redirected to a file), tag, verify the image publish, update this handoff, clean the workspace; leave the VMs up.
+
 
 ## P3 notes (history)
 
