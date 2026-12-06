@@ -201,12 +201,30 @@ would oscillate. `mira-dcqcn show config` prints the dilated values.
   the CNP is built by software (tens of microseconds, not sub-microsecond) and the per-queue-pair rate limit is a BPF
   qdisc. rxe has no ECN or DCQCN of its own and ignores CE marks, so the agent plays the NIC. The marking thresholds are
   **floored at packet sizes** (a scaled real `Kmin` would be smaller than one packet), `R_min` is floored at about 6 Mb/s
-  (about 9.6 Mb/s on amd64, which allows for QEMU ACK stalls; a slower queue pair would hold its in-flight packets past the ACK timeout and rxe would retransmit), the alpha timer
-  runs on a fixed grid (alpha starts to decay one or two periods after the last CNP), and the DCQCN timers are dilated by
+  (about 9.6 Mb/s on amd64, which allows for QEMU ACK stalls; a slower queue pair would hold its in-flight packets past the ACK timeout and rxe would retransmit), and the DCQCN timers are dilated by
   `S`. The bottleneck runs at a quarter of the port speed so that two or three slow senders overload it, and the amd64 VM uses
   the arm64-size lossless pool (see above). Each sender is **one queue pair** (`-q 1`), so one sender is one DCQCN flow:
   with several queue pairs per host on the slow VM the rate floor `R_min` (modelled, about 9.6 Mb/s there) would exceed
   the fair share of a flow and the floor, not DCQCN, would set the shares.
+- **Alpha timer (differs from a real NIC):** the agent updates alpha on a fixed period grid (`T_alpha` x S), so after the
+  last CNP alpha starts to decay one or two periods later. The paper's text restarts the alpha timer on every CNP. The
+  decay and the cuts are the paper's formulas; only the timer phase differs.
+- **Byte counter at tcx egress, not at the wire:** the byte counter `B` counts bytes where rxe hands the packet to the
+  host stack (tcx egress), before the rate-limiting qdisc. While a paced flow's queue is not empty, the counter runs
+  ahead of what has left the port, so byte-counter increase stages come slightly early at low rates. A NIC counts at the
+  wire.
+- **Restarting the agent mid-run is not clean:** `mira-rpd` holds the tcx programs and the flow slots. If you stop or
+  restart it while a flow is slotted, the slot is released at once and its queued packets drain unpaced; later packets of
+  that queue pair can overtake them. rxe treats reordering as loss (go-back-N), so a flow can stall or die. Start the
+  agent before the clients and leave it running; NIC firmware does not restart under a flow.
+- **Implementation:** DCQCN runs as eBPF programs plus a userspace agent (`mira-rpd`) in each host, not in NIC
+  firmware. Timing, CNP generation latency and rate-limiter precision are those of software.
+- **Scale:** 1 Gb/s of simulated port speed stands for 400G on arm64; the amd64 VM (QEMU) runs at 200 Mb/s. Task 3 waits
+  30 s after the last sender joined before its window (D60), so the loop can settle on the slow VM.
+- **Throughput cost (D59):** with DCQCN the bottleneck runs at about 66-79% of its configured rate on arm64 (golden g3,
+  phase B against phase A of the same run; PFC alone reaches 88-97%). The sim's queue noise adds marks beyond the real
+  congestion signal, and no ECN or DCQCN setting we tried raised the throughput without bringing pauses back (see the
+  tuning finding). Do not read this number as DCQCN's cost on real hardware.
 - **So:** absolute convergence times, queue depths and rates are **not** 400G numbers. The trends are: marks come before
   pauses, the PFC load drops, the senders converge to a fair share, and thresholds above the PFC point make ECN useless.
 - **Not modelled:** NIC rate-limiter precision, per-flow CNP generation in hardware, HPCC/TIMELY/Swift, IPv6, iWARP

@@ -107,6 +107,8 @@ The DCQCN time scale S is `MIRA_DCQCN_TIME_SCALE` (default 4 on aarch64, 32 on x
 `docs/findings/p4-calibration.md`, D49). The run prints the per-flow `mira-dcqcn show flows` (information) and the PG 3
 headroom peaks.
 
+Measured: (pending reruns at HEAD)
+
 ## g3: incast with and without ECN
 
 Topology `g3-incast.clab.yml`: `h1`, `h2`, `h3` and `h4` on one `leaf1` (M3 shape); h1..h3 send to h4, so `leaf1` `Ethernet12`
@@ -123,6 +125,13 @@ leaf1 queue 3 and NP/RP. Criteria (both arches):
   arm64, PFC-only 88-97%; sim queue noise makes the marking cost throughput. The share of the configured rate is printed
   as information);
 - B's queue 3 high-water mark (`show queue watermark`, cleared at the window start) below A's.
+
+**Throughput cost (D59):** with DCQCN the bottleneck runs at about 66-79% of its configured rate on arm64 (PFC alone:
+88-97%). No ECN or DCQCN knob we swept raised it without bringing pauses back (Tune2 in
+`docs/findings/p4-dcqcn-tuning.md`). The 75% floor is relative to A of the same run: it catches a loop that stalls
+without pretending the sim keeps hardware throughput.
+
+Measured: (pending reruns at HEAD)
 
 The bottleneck is shaped to `SPEED/4` on x86_64 and the amd64 pool is the arm64-size 83886 B in both phases (D58), as in g2.
 

@@ -6,15 +6,17 @@ fabric on your laptop, break it, and learn to fix it, with no hardware and no ve
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture.dark.svg"><img alt="Isometric diagram: RDMA hosts connected through a simulated lossless switch, with telemetry, showing incast, ECN and CNP feedback, and PFC pause." src="docs/diagrams/architecture.svg"></picture>
 
-*Target architecture: real RDMA hosts around a simulated lossless switch. The DCQCN agent, GUI and ibsim are planned.*
+*Target architecture: real RDMA hosts around a simulated lossless switch. The GUI and ibsim are planned.*
 
 ## Status
 
-P3 (lossless) is complete as v0.3.0-alpha.1: the switch adds a shared-buffer MMU with ingress priority groups and
-headroom, PFC (802.1Qbb) generation and honouring on switches and hosts, and a PFC watchdog, plus labs M3 (PFC and
-lossless incast) and M4 (PFC deadlock and pause storms) and golden scenarios g1 (parking lot) and g4 (deadlock),
-checked on arm64 and amd64 lab VMs (macOS Apple Silicon via Colima, and Linux). Earlier: P2 (v0.2.0-alpha.1) switch
-with DSCP→TC classification, ETS and ECN, labs M0–M2. DCQCN comes next. See [Getting started](docs/getting-started.md).
+P4 (DCQCN) is complete in v0.4.0-alpha.1: a host agent (eBPF plus the `mira-rpd` daemon) plays the NIC's notification
+and reaction point (ECT marking, CNPs, per-queue-pair rate limiting), with lab M5 (ECN and DCQCN) and golden scenarios
+g2 (DCQCN repairs the parking lot) and g3 (incast with and without ECN), checked on arm64 and amd64 lab VMs (macOS Apple
+Silicon via Colima, and Linux). The cost is stated in the lab: with DCQCN the sim's bottleneck runs at about 66-79% of
+its configured rate. Earlier: P3 (v0.3.0-alpha.1) shared-buffer MMU, PFC and watchdog, labs M3-M4, goldens g1 and g4;
+P2 (v0.2.0-alpha.1) switch with DSCP→TC classification, ETS and ECN, labs M0–M2. See
+[Getting started](docs/getting-started.md).
 Target: v1.0.
 
 ## Quickstart (macOS)
