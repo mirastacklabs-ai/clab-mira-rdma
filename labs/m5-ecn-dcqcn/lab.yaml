@@ -318,7 +318,7 @@ checks:
       - "Zero drops stays the rule: DCQCN only moves the work from PFC to ECN."
   - id: t4-kmax
     task: t4
-    desc: "the profile on queue 3 of Ethernet8 has ECN on and Kmax below the XOFF depth (percent of half the ingress lossless pool: one PG XOFFs at P/2)"
+    desc: "the profile on queue 3 of Ethernet8 has ECN on and Kmax at most 0.8 x the XOFF depth (percent of half the ingress lossless pool, one PG XOFFs at P/2; the measured depth is ~0.83 x P/2, frames in flight)"
     node: leaf1
     cmd: |-
       p=$(mira-cli show scheduler --json | jq -r '[.queues[] | select(.port == "Ethernet8" and .queue == 3)][0].wred_profile // empty')
@@ -328,9 +328,9 @@ checks:
       awk -v k="$k" -v p="$pool" 'BEGIN{ if (k > 0 && p > 0) printf "%.1f", 100 * k / (p / 2); else print 999 }'
 
     expect:
-      number: {regex: '^([0-9.]+)', op: "<", value: 100}
+      number: {regex: '^([0-9.]+)', op: "<=", value: 80}
     hints:
-      - "A priority group sends XOFF when its shared use reaches half of the ingress lossless pool P (alpha 1, one PG): mira-cli show buffer information --json, pool ingress_lossless_pool. Kmax must stay below that depth, or the PG pauses before ECN marks anything."
+      - "A priority group sends XOFF when its shared use reaches half of the ingress lossless pool P (alpha 1, one PG): mira-cli show buffer information --json, pool ingress_lossless_pool. Kmax must stay well below that depth (at most 0.8 x, the calibration rule; frames already in flight make the real XOFF depth smaller than P/2), or the PG pauses before ECN marks anything."
       - "Either edit ROCE_BAD (mira-cli config wred ROCE_BAD --min ... --max ...) or attach ROCE_LOSSLESS again: mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_LOSSLESS. mira-cli show wred lists both."
   - id: t4-xoff
     task: t4
