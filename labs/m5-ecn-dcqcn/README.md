@@ -53,8 +53,8 @@ mira-cli show interfaces counters
 ```
 
 `-q 1` is one queue pair per sender, so a sender is one DCQCN flow and the fair share of the bottleneck is
-one third (on the slow VM 16.7 Mb/s, 2.8 times the rate floor `R_min`; with more queue pairs per host the floor would
-dominate). `-T 106` is DSCP 26 plus ECT(0) and is used in task 1, where nothing sets ECT; from task 2 on the clients use
+one third (on the slow VM 16.7 Mb/s, only 1.7 times its rate floor `R_min` of about 9.6 Mb/s; with more queue pairs
+per host the floor would dominate). `-T 106` is DSCP 26 plus ECT(0) and is used in task 1, where nothing sets ECT; from task 2 on the clients use
 `-T 104` (DSCP 26 only): the reaction point sets ECT itself on the priorities it controls, as a NIC with ECN enabled
 does (`ect_set` counts those packets). `-u 16` is the RC ACK
 timeout (about 268 ms), long enough for pauses and queueing (see M4). Clients run until you stop them
@@ -164,7 +164,8 @@ Checks: the profile on queue 3 of `Ethernet8` has ECN on and `Kmax` below half t
 both runs, and the PFC load after the fix is **at most half** of the load with the given profile.
 
 Why the thresholds are so low: the real values would be scaled by the 1:400 speed ratio to sub-packet sizes (one
-1500 B packet is larger than 600 KB / 400), so the profile uses floors (`Kmin` = 2 frames, `Kmax` = 4 frames). `Pmax` is
+1500 B packet is larger than 600 KB / 400), so the profile floors `Kmin` at 2 frames and sets `Kmax` from the calibrated queue depth at the first XOFF (27 KB,
+6.7 KB at 200 Mb/s; D55). `Pmax` is
 not scaled (1%). Optional: raise `Pmax` (try 20%) and compare the bottleneck rate in a window with the 1% run, to see how
 the marking probability trades throughput against queue length. This is not checked.
 
@@ -179,7 +180,7 @@ the marking probability trades throughput against queue length. This is not chec
 | `R_AI` | 0.5% of line | same fraction | chosen: 5x the paper's 0.1% at 40G (sim tuning) |
 | `R_HAI` | 1% of line | same fraction | chosen |
 | byte counter `B` | 100 MB | x (sim/real) x S | paper at 40G, x10 chosen |
-| `R_min` | 0.1% of line | max(fraction, about 6 Mb/s) | chosen, floored |
+| `R_min` | 0.1% of line | max(fraction, about 6 Mb/s; about 9.6 Mb/s on amd64, allowing for QEMU ACK stalls) | chosen, floored (modelled) |
 | `Kmin / Kmax / Pmax` | 50 KB / 2 MB / 1% | about 3 KB / 27 KB (6.7 KB amd64) / 1% | Kmin floored at 2 frames; Kmax = 0.8 x the queue depth at the first XOFF (calibrated) |
 
 `S` is the **time scale** (4 on arm64, 32 on the amd64 VM, set by `mira` per machine; see
@@ -199,11 +200,11 @@ would oscillate. `mira-dcqcn show config` prints the dilated values.
   the CNP is built by software (tens of microseconds, not sub-microsecond) and the per-queue-pair rate limit is a BPF
   qdisc. rxe has no ECN or DCQCN of its own and ignores CE marks, so the agent plays the NIC. The marking thresholds are
   **floored at packet sizes** (a scaled real `Kmin` would be smaller than one packet), `R_min` is floored at about 6 Mb/s
-  (a slower queue pair would hold its in-flight packets past the ACK timeout and rxe would retransmit), the alpha timer
+  (about 9.6 Mb/s on amd64, which allows for QEMU ACK stalls; a slower queue pair would hold its in-flight packets past the ACK timeout and rxe would retransmit), the alpha timer
   runs on a fixed grid (alpha starts to decay one or two periods after the last CNP), and the DCQCN timers are dilated by
   `S`. The bottleneck runs at a quarter of the port speed so that two or three slow senders overload it, and the amd64 VM uses
   the arm64-size lossless pool (see above). Each sender is **one queue pair** (`-q 1`), so one sender is one DCQCN flow:
-  with several queue pairs per host on the slow VM the rate floor `R_min` (modelled, about 6 to 10 Mb/s there) would exceed
+  with several queue pairs per host on the slow VM the rate floor `R_min` (modelled, about 9.6 Mb/s there) would exceed
   the fair share of a flow and the floor, not DCQCN, would set the shares.
 - **So:** absolute convergence times, queue depths and rates are **not** 400G numbers. The trends are: marks come before
   pauses, the PFC load drops, the senders converge to a fair share, and thresholds above the PFC point make ECN useless.
