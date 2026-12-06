@@ -198,7 +198,7 @@ common window (D48, as g1); never absolute rates.
    `cnp_rx > 0` and `rate_cuts > 0`; queue 3 drops 0; PFC XOFF on Ethernet0/4 ≤ 50% of task 1's (saved files).
 3. **Convergence and fairness:** h1 alone, then h2, then h4 join (staggered by the solution). Over the window after
    the last join + settle: Jain ≥ J and every sender within ±X% of fair share (D53: J = 0.95, X = 20), utilisation of the bottleneck
-   ≥ 80% of task 1's; `mira-dcqcn show flows` shows `Rc` near fair share (information).
+   ≥ 75% of task 1's (D61); `mira-dcqcn show flows` shows `Rc` near fair share (information).
 4. **Tuning: ECN before PFC:** a given profile with `Kmin/Kmax` above the XOFF point → many XOFF, few CNPs; learner
    fixes `Kmin/Kmax` (and sees `Pmax` too high → under-utilisation). Checks: configured `Kmax` < the measured queue 3
    depth at first XOFF (from `show queue watermark` of task 1); PFC XOFF after the fix ≤ 50% of before.

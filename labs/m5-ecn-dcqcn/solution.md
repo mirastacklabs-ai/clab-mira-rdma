@@ -56,7 +56,7 @@ mira-dcqcn show flows
 
 The rates settle at equal shares: about a third of the bottleneck per sender (Jain index at least 0.95, every sender
 within 20% of its share). On one bottleneck PFC alone also shares the port fairly; what DCQCN adds is the same share
-with few pauses (`t3-xoff-less`: XOFF per second at most half of task 1's). The bottleneck stays busy because `Rc`
+with few pauses (`t3-xoff-less`: XOFF per second at most task 1's, although three senders now share the port instead of two). The bottleneck stays busy because `Rc`
 recovers between cuts.
 
 ## Task 4

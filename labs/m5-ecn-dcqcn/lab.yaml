@@ -272,7 +272,7 @@ checks:
       - "A sender far below its share has not converged yet (wait longer before the first snapshot) or has no RP (mira-dcqcn rp enable 3 on h4)."
   - id: t3-xoff-less
     task: t3
-    desc: "fair AND few pauses: XOFF per second (all ports) in the task 3 window at most 50% of task 1's (percent of task 1)"
+    desc: "fair AND fewer pauses: XOFF per second (all ports) in the task 3 window at most task 1's, with three senders instead of two (percent of task 1)"
     node: leaf1
     cmd: |-
       xoff() { jq -r '[.ports[] | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0' "$1"; }
@@ -283,13 +283,13 @@ checks:
       awk -v a="$ra" -v b="$rb" 'BEGIN{ if (b > 0) printf "%.1f", 100 * a / b; else print 999 }'
 
     expect:
-      number: {regex: '^([0-9.]+)', op: "<=", value: 50}
+      number: {regex: '^([0-9.]+)', op: "<=", value: 100}
     hints:
       - "On one bottleneck PFC alone already shares the port fairly; DCQCN's value here is reaching that share with few pauses. Save show pfc counters --json with each task 3 window snapshot (t3_pfc0.json, t3_pfc.json)."
       - "If pauses did not fall, check that the RP is on for h1, h2 and h4 and that their rate_cuts grow."
   - id: t3-util
     task: t3
-    desc: "the bottleneck stayed busy: Ethernet8 rate in the window at least 80% of task 1's rate (percent)"
+    desc: "the bottleneck stayed busy: Ethernet8 rate in the window at least 75% of task 1's rate (percent; DCQCN costs some throughput here, D59/D61)"
     node: leaf1
     cmd: |-
       r() { a=/root/results/$1_w0.json; b=/root/results/$1_w1.json; [ -s $a ] && [ -s $b ] || { echo 0; return; }
@@ -298,7 +298,7 @@ checks:
       awk -v a="$(r t3)" -v b="$(r t1)" 'BEGIN{ if (b > 0) printf "%.1f", 100 * a / b; else print 0 }'
 
     expect:
-      number: {regex: '^([0-9.]+)', op: ">=", value: 80}
+      number: {regex: '^([0-9.]+)', op: ">=", value: 75}
     hints:
       - "Utilisation is the egress byte rate of Ethernet8 (tx_bytes delta over the time between the two snapshots) in task 3, divided by the same rate in task 1 (t1_w0.json, t1_w1.json)."
       - "Keep the t1 snapshots: the check needs them. DCQCN should leave the link busy; a rate that collapsed after the cuts shows up here."

@@ -138,7 +138,8 @@ moment: the sum of the rates of one host's queue pairs should sit near a third o
 
 Checks, all from the leaf1 snapshots (per-sender ingress bytes over one common window): the **Jain index** of the three
 senders is at least 0.95, h1, h2 and h4 each stayed rate limited (`rp_unslotted` at most 5% of `ect_set`), **each sender is within 20%** of its fair share (a third of the total), the bottleneck stayed busy
-(its rate in the window is at least 80% of task 1's), and queue 3 dropped nothing.
+(its rate in the window is at least 75% of task 1's), the PFC load stayed at or below task 1's although three
+senders share the port instead of two (XOFF per second in the window), and queue 3 dropped nothing.
 
 ## Task 4: ECN before PFC
 
