@@ -14,7 +14,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define QPT_DEVNAME_MAX 32
+/* IB_DEVICE_NAME_MAX (64): names are never truncated. mira-host-init makes names up to 63 chars that can differ only
+ * near the end (<type>-<lab>-<node>-<hash>); a shorter buffer made two hosts' devices compare equal (M5 h2 escape). */
+#define QPT_DEVNAME_MAX 64
 #define QPT_MAX_DEVS    16
 
 struct qp_entry {

@@ -166,8 +166,50 @@ int main(void)
 		EXPECT(qpt_parse(&t, tm.b, tm.n) == -EPROTO, "overlong nlmsg_len");
 	}
 
+	/* Real names (mira-host-init: up to 63 chars, IB_DEVICE_NAME_MAX 64) can share a long prefix: the M5 verify lab gave
+	 * h1 and h2 devices equal in their first 34 chars. A shorter name buffer truncated both to the same string, so a
+	 * host's agent took the other host's QP with the same lqpn (rxe numbers QPs per device from 17 on each). */
+	{
+		static struct mb lm;
+		const char *n1 = "rxe-mira-verify-m5-ecn-dcqcn-cc462f-h1-10fd00", *n2 = "rxe-mira-verify-m5-ecn-dcqcn-cc462f-h2-7a1919";
+		const char *n63 = "rxe-a-very-long-lab-name-that-fills-all-of-ib-name-max-h1-abc12";
+
+		h = msg_begin(&lm, qpget, NLM_F_MULTI);
+		u32(&lm, RDMA_NLDEV_ATTR_DEV_INDEX, 4);
+		put_attr(&lm, RDMA_NLDEV_ATTR_DEV_NAME, n2, strlen(n2) + 1);
+		q = nest_begin(&lm, RDMA_NLDEV_ATTR_RES_QP);
+		entry(&lm, 20, 24, 2);
+		nest_end(&lm, q);
+		msg_end(&lm, h);
+		h = msg_begin(&lm, qpget, NLM_F_MULTI);
+		u32(&lm, RDMA_NLDEV_ATTR_DEV_INDEX, 5);
+		put_attr(&lm, RDMA_NLDEV_ATTR_DEV_NAME, n1, strlen(n1) + 1);
+		q = nest_begin(&lm, RDMA_NLDEV_ATTR_RES_QP);
+		entry(&lm, 20, 22, 2);
+		nest_end(&lm, q);
+		msg_end(&lm, h);
+		h = msg_begin(&lm, qpget, NLM_F_MULTI);
+		u32(&lm, RDMA_NLDEV_ATTR_DEV_INDEX, 6);
+		put_attr(&lm, RDMA_NLDEV_ATTR_DEV_NAME, n63, strlen(n63) + 1);
+		q = nest_begin(&lm, RDMA_NLDEV_ATTR_RES_QP);
+		entry(&lm, 20, 26, 2);
+		nest_end(&lm, q);
+		msg_end(&lm, h);
+		done(&lm, 0, 0);
+		qpt_clear(&t);
+		EXPECT(qpt_parse(&t, lm.b, lm.n) == 3, "long-name dump");
+		e = qpt_by_name_lqpn(&t, n1, 20);
+		EXPECT(e && e->rqpn == 22 && e->dev_index == 5, "long names with a shared prefix: h1 gets its own QP (rqpn %u)",
+		       e ? e->rqpn : 0);
+		e = qpt_by_name_lqpn(&t, n2, 20);
+		EXPECT(e && e->rqpn == 24 && e->dev_index == 4, "long names with a shared prefix: h2 gets its own QP");
+		e = qpt_by_name_lqpn(&t, n63, 20);
+		EXPECT(e && e->rqpn == 26 && strlen(n63) == 63, "a 63-char name (the kernel maximum) is kept whole");
+		qpt_clear(&t);
+	}
+
 	/* device list (CMD_GET dump) */
-	h = msg_begin(&dm, RDMA_NL_GET_TYPE(RDMA_NL_NLDEV, RDMA_NLDEV_CMD_GET), NLM_F_MULTI);
+	h = msg_begin(&dm,RDMA_NL_GET_TYPE(RDMA_NL_NLDEV, RDMA_NLDEV_CMD_GET), NLM_F_MULTI);
 	u32(&dm, RDMA_NLDEV_ATTR_DEV_INDEX, 0);
 	put_attr(&dm, RDMA_NLDEV_ATTR_DEV_NAME, "rxe0", 5);
 	u32(&dm, RDMA_NLDEV_ATTR_PORT_INDEX, 1);
