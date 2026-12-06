@@ -13,7 +13,7 @@ MULTIARCH := $(HOSTARCH)-linux-gnu
 .PHONY: bpf user
 bpf: $(OUT)/pfc.bpf.o $(OUT)/pfc.skel.h
 
-$(OUT)/pfc.bpf.o: pfc.bpf.c pfc.h
+$(OUT)/pfc.bpf.o: pfc.bpf.c pfc.h flow.h
 	mkdir -p $(OUT)
 	clang -target bpf -O2 -g -Wall -I/usr/include/$(MULTIARCH) -c $< -o $@
 

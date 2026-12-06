@@ -4,7 +4,7 @@
  *   MIRA_RDMA_NETDEV  port (default eth1)      MIRA_PORT_SPEED  simulated port speed in Mb/s (default 1000)
  *   MIRA_PACING_BURST  pacing bucket in bytes (default 8000, D32: the smallest
  *   value that paces QEMU amd64 at >=97% of 200 Mb/s; arm64 is 99% from 3076)
- * Maps are pinned under /sys/fs/bpf/mira/<dev>/ for mira-dcb. Usage: mira-pfcd [attach|detach] [dev]
+ * Maps (incl. flow_slot, flow_rate, rp_enable) are pinned under /sys/fs/bpf/mira/<dev>/ for mira-dcb. Usage: mira-pfcd [attach|detach] [dev]
  */
 #include <dirent.h>
 #include <errno.h>
@@ -24,6 +24,7 @@
 #include <bpf/libbpf.h>
 #include "pfc.h"
 #include "qid.h"
+#include "flow.h"
 #include "pfc.skel.h"
 
 static int die(const char *what, int err)
@@ -146,6 +147,11 @@ int main(int argc, char **argv)
 				return die("reading the qdisc ops", EINVAL);
 			snprintf(ops, 16, "%s", qid);
 		}
+		/* The flow maps are pinned by name (flow.h): point libbpf's auto-pin at the per-device dir. */
+		snprintf(path, sizeof(path), "%s/flow_slot", dir);
+		bpf_map__set_pin_path(skel->maps.flow_slot, path);
+		snprintf(path, sizeof(path), "%s/flow_rate", dir);
+		bpf_map__set_pin_path(skel->maps.flow_rate, path);
 		if (pfc__load(skel))
 			return die("loading the eBPF programs", errno);
 		link = bpf_map__attach_struct_ops(skel->maps.mira_pfc);
@@ -180,6 +186,7 @@ int main(int argc, char **argv)
 			return die("pinning " #m, err); \
 	} while (0)
 	PIN(cfg); PIN(pause_until); PIN(pfc_enable); PIN(dscp_prio); PIN(indications); PIN(requests); PIN(drops);
+	PIN(rp_enable); /* flow_slot and flow_rate were pinned by libbpf at load (LIBBPF_PIN_BY_NAME) */
 
 	{
 		LIBBPF_OPTS(bpf_tc_hook, hook, .ifindex = ifindex, .attach_point = BPF_TC_EGRESS);

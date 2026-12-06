@@ -23,6 +23,7 @@
 #include <bpf/bpf.h>
 #include "pfc.h"
 #include "qid.h"
+#include "qdisc.h"
 
 static int json;
 
@@ -140,67 +141,6 @@ static void pfc_show(const char *dev)
 	printf("\n");
 }
 
-/* Install the BPF qdisc as the root while any priority is enabled; remove it (after releasing held packets) when none is. */
-static void sync_qdisc(const char *dev, const __u32 *e, int pause_map)
-{
-	char qid[16], cmd[160], line[256];
-	int any = 0, have = 0;
-	FILE *f;
-	for (int k = 0; k < MIRA_NPRIO; k++)
-		any |= e[k] != 0;
-	if (mira_qid(qid, sizeof(qid)))
-		fail("cannot read the netns id");
-	snprintf(cmd, sizeof(cmd), "tc qdisc show dev %s root 2>/dev/null", dev);
-	if ((f = popen(cmd, "r"))) {
-		if (fgets(line, sizeof(line), f) && strstr(line, qid))
-			have = 1;
-		pclose(f);
-	}
-	if (any && !have) {
-		snprintf(cmd, sizeof(cmd), "tc qdisc replace dev %s root %s", dev, qid);
-		if (system(cmd))
-			fail("cannot install the BPF qdisc (is mira-pfcd running, and the kernel built with CONFIG_NET_SCH_BPF?)");
-	} else if (!any && have) {
-		/* PFC is already disabled for every priority in pfc_enable (the caller wrote it first), so the qdisc no
-		 * longer skips any priority, whatever XDP does to pause_until. Clear the pauses too, then wait for the
-		 * qdisc to dequeue what it held: removing it earlier would free the packets uncounted. */
-		long left = -1;
-		for (__u32 k = 0; k < MIRA_NPRIO; k++) {
-			__u64 z = 0;
-			bpf_map_update_elem(pause_map, &k, &z, BPF_ANY);
-		}
-		snprintf(cmd, sizeof(cmd), "tc -s qdisc show dev %s root 2>/dev/null", dev);
-		for (int t = 0; t < 2000; t++) { /* 2 s, 1 ms steps */
-			left = -1;
-			if ((f = popen(cmd, "r"))) {
-				while (fgets(line, sizeof(line), f)) {
-					char *b = strstr(line, "backlog ");
-					long bytes, pk;
-					if (b && sscanf(b, "backlog %ldb %ldp", &bytes, &pk) == 2)
-						left = pk;
-				}
-				pclose(f);
-			}
-			if (left == 0)
-				break;
-			usleep(1000);
-		}
-		if (left != 0) {
-			__u32 kl = MIRA_CFG_LEFTOVER;
-			__u64 n = 0;
-			int cf = open_map(dev, "cfg");
-			bpf_map_lookup_elem(cf, &kl, &n);
-			n += left > 0 ? left : 1; /* unreadable backlog counts as at least one */
-			bpf_map_update_elem(cf, &kl, &n, BPF_ANY);
-			close(cf);
-			fprintf(stderr, "mira-dcb: warning: removing the qdisc on %s with %ld packet(s) still queued (not drained within 2 s)\n", dev, left);
-		}
-		snprintf(cmd, sizeof(cmd), "tc qdisc del dev %s root", dev);
-		if (system(cmd))
-			fail("cannot remove the BPF qdisc");
-	}
-}
-
 static void pfc_set(const char *dev, char **argv, int argc, int i)
 {
 	int en = open_map(dev, "pfc_enable");
@@ -216,10 +156,9 @@ static void pfc_set(const char *dev, char **argv, int argc, int i)
 				bpf_map_update_elem(en, &k, &val, BPF_ANY);
 	}
 	{
-		__u32 e[MIRA_NPRIO] = {0};
-		for (__u32 k = 0; k < MIRA_NPRIO; k++)
-			bpf_map_lookup_elem(en, &k, &e[k]);
-		sync_qdisc(dev, e, open_map(dev, "pause_until"));
+		const char *err = mira_sync_qdisc(dev);
+		if (err)
+			fail(err);
 	}
 }
 

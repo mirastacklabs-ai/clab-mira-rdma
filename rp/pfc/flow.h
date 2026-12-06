@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: GPL-2.0 */
+/*
+ * Per-flow rate limiting contract between the host qdisc (pfc.bpf.c) and the DCQCN reaction point (rp/dcqcn, plan D42).
+ *
+ * A "flow" is one QP as seen on egress: key = (IPv4 daddr, BTH DestQP). Userspace (mira-rpd) assigns up to
+ * MIRA_FLOW_SLOTS flows a slot in `flow_slot` and writes the slot's rate in kb/s into `flow_rate`.
+ *
+ * Tagging: the tc egress classifier (pfc.bpf.c) sets skb->priority to
+ *     priority (bits 0..7, only bits 0..2 are used: the qdisc keeps using `priority & (MIRA_NPRIO-1)`)
+ *   | (slot + 1) << 8   (bits 8..15; 0 = not slotted)
+ * for IPv4 UDP dport 4791 packets whose (daddr, DestQP) is in `flow_slot`. The qdisc keeps one FIFO per slot and
+ * reads flow_rate[slot] (kb/s, 0 = unlimited) on every dequeue, so a new rate applies from the next packet.
+ *
+ * Both maps are pinned by name under the per-device dir (/sys/fs/bpf/mira/<dev>/) by mira-pfcd. A second BPF object
+ * (dcqcn.bpf.c) may declare the same maps (define MIRA_FLOW_DEFINE_MAPS) and reuse the pins with
+ * bpf_map__set_pin_path() before load.
+ */
+#ifndef MIRA_FLOW_H
+#define MIRA_FLOW_H
+#include <linux/types.h>
+
+#define MIRA_FLOW_SLOTS 64
+
+struct mira_flow_key {
+	__u32 daddr; /* IPv4, network order */
+	__u32 dqpn;  /* BTH DestQP, host order, 24 bits */
+};
+
+/* skb->priority helpers: MIRA_PRIO_SLOT(prio) is slot + 1 (0 = no slot); MIRA_PRIO_WITH_SLOT tags a priority. */
+#define MIRA_PRIO_SLOT(prio) (((prio) >> 8) & 0xff)
+#define MIRA_PRIO_WITH_SLOT(prio, slot1) (((prio) & 0xff) | ((__u32)(slot1) << 8))
+
+#ifdef MIRA_FLOW_DEFINE_MAPS /* BPF side only; needs <bpf/bpf_helpers.h> first */
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, MIRA_FLOW_SLOTS);
+	__type(key, struct mira_flow_key);
+	__type(value, __u32);
+	__uint(pinning, LIBBPF_PIN_BY_NAME);
+} flow_slot SEC(".maps"); /* (daddr, dqpn) -> slot 0..63 */
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, MIRA_FLOW_SLOTS);
+	__type(key, __u32);
+	__type(value, __u64);
+	__uint(pinning, LIBBPF_PIN_BY_NAME);
+} flow_rate SEC(".maps"); /* slot -> kb/s; 0 = free / unlimited */
+#endif
+#endif

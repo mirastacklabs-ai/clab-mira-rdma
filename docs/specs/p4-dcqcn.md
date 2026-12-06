@@ -126,7 +126,7 @@ State: current rate `Rc`, target rate `Rt`, `α`, timer stage `T`, byte stage `B
   - additive increase otherwise: `Rt ← min(line, Rt + R_AI)`, then `Rc ← (Rt + Rc)/2`.
 - Clamp `R_min ≤ Rc ≤ Rt ≤ line`.
 
-Integer fixed point (rates in kb/s `u64`, `α` in Q10 with 1024 = 1, `g` as a shift): the same code compiles for
+Integer fixed point (rates in kb/s `u64`, `α` in Q20 (Q10 with g = 1/256 sticks at α = 0.25), `g` as a shift): the same code compiles for
 userspace and, if needed later, BPF. Pure functions over a state struct and an event; time is an argument.
 
 ### 4.2 Parameters (defaults; `mira-dcqcn` sets each per priority)

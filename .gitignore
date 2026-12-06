@@ -20,7 +20,7 @@ cli/bin/
 
 # eBPF build output
 rp/**/*.o
-rp/pfc/build/
+rp/**/build/
 images/mira-host/rp-dist/
 
 # Containerlab runtime dirs
