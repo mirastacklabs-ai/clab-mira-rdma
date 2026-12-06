@@ -139,8 +139,8 @@ void dcqcn_params_real(struct dcqcn_params *p)
 
 	p->line_kbps = line;
 	p->rmin_kbps = line / 1000;        /* chosen: 0.1% */
-	p->rai_kbps = line / 1000;         /* paper: 40 Mb/s at 40G = 0.1% of line */
-	p->rhai_kbps = line / 100;         /* chosen: 1% (10 x R_AI); not specified by the paper */
+	p->rai_kbps = line / 200;          /* chosen: 0.5% (paper 0.1% at 40G); sim tuning, docs/findings/p4-dcqcn-tuning.md */
+	p->rhai_kbps = line / 100;         /* chosen: 1% (2 x R_AI); not specified by the paper */
 	p->byte_thresh = 100000000ULL;     /* paper 10 MB at 40G -> 100 MB at 400G (chosen) */
 	p->t_alpha_ns = 55000;             /* paper */
 	p->t_inc_ns = 55000;               /* paper */

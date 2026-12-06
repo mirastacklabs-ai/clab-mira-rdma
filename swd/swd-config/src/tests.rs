@@ -646,7 +646,7 @@ fn roce_lossless_derived_and_overridable() {
         .find(|w| w.name == "ROCE_LOSSLESS")
         .unwrap();
     assert!(w.derived && w.ecn && !w.wred && w.max_prob == 1);
-    assert_eq!((w.min_bytes, w.max_bytes), (3036, 6072));
+    assert_eq!((w.min_bytes, w.max_bytes), (3036, 27_000));
     // Not applied to any queue by default.
     assert!(
         e.ports

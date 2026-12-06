@@ -70,7 +70,7 @@ The switch has a derived ECN profile for lossless queues, `ROCE_LOSSLESS`, but a
 
 ```sh
 # leaf1
-mira-cli show wred                                           # ROCE_LOSSLESS: Source "derived", min about 3 KB, max about 6 KB, 1%
+mira-cli show wred                                           # ROCE_LOSSLESS: Source "derived", min about 3 KB, max 27 KB (6.7 KB on amd64), 1%
 mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_LOSSLESS
 mira-cli clear counters
 ```
@@ -167,11 +167,11 @@ the marking probability trades throughput against queue length. This is not chec
 | alpha timer `T_alpha`, increase timer `T_i` | 55 us | 55 us x S | paper |
 | `g` | 1/256 | 1/256 | paper |
 | fast recovery stages `F` | 5 | 5 | paper |
-| `R_AI` | 0.1% of line | same fraction | paper at 40G, same fraction chosen |
+| `R_AI` | 0.5% of line | same fraction | chosen: 5x the paper's 0.1% at 40G (sim tuning) |
 | `R_HAI` | 1% of line | same fraction | chosen |
 | byte counter `B` | 100 MB | x (sim/real) x S | paper at 40G, x10 chosen |
 | `R_min` | 0.1% of line | max(fraction, about 6 Mb/s) | chosen, floored |
-| `Kmin / Kmax / Pmax` | 50 KB / 2 MB / 1% | about 3 KB / 6 KB / 1% | chosen, floored |
+| `Kmin / Kmax / Pmax` | 50 KB / 2 MB / 1% | about 3 KB / 27 KB (6.7 KB amd64) / 1% | Kmin floored at 2 frames; Kmax = 0.8 x the queue depth at the first XOFF (calibrated) |
 
 `S` is the **time scale** (4 on arm64, 32 on the amd64 VM, set by `mira` per machine; see
 [PARAMS.md](https://github.com/mirastacklabs-ai/clab-mira-rdma/blob/main/rp/dcqcn/PARAMS.md)). It stretches the DCQCN

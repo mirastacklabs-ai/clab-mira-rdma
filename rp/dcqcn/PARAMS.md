@@ -16,8 +16,8 @@ settings" and Figure 14 "DCQCN parameters used in our datacenters"). The paper's
 | NP CNP interval N | 50 us (section 3.1/5: "use N = 50us", hardware limit) | 50 us | paper |
 | byte counter B | 10 MB (Fig. 14) | 100 MB | paper at 40G; x10 for 400G **chosen** |
 | F (fast recovery stages) | 5 (section 3.2) | 5 | paper |
-| R_AI | 40 Mb/s (Table 2 / section 5 model "fixed at 40 Mbps") = 0.1% of 40G | 0.1% of line = 400 Mb/s | paper at 40G; same fraction at 400G **chosen** |
-| R_HAI | not given in the paper (hyper increase is "as in QCN", only the state machine in Fig. 7) | 1% of line (10 x R_AI), scaled by stage excess `min(T,BC)-F` | **chosen** |
+| R_AI | 40 Mb/s (Table 2 / section 5 model "fixed at 40 Mbps") = 0.1% of 40G | 0.5% of line = 2 Gb/s | **chosen** (sim tuning): 5x the paper fraction, see docs/findings/p4-dcqcn-tuning.md |
+| R_HAI | not given in the paper (hyper increase is "as in QCN", only the state machine in Fig. 7) | 1% of line (2 x R_AI), scaled by stage excess `min(T,BC)-F` | **chosen** |
 | R_min | not given | 0.1% of line, raised to the spec section 3 floor in the sim | **chosen** |
 | rate-cut hold-off | none (every CNP cuts) | `reduce_gap_ns = 0` (off) | paper; spec's optional `rate_reduce_period` kept as an option |
 | Switch Kmin | 5 KB (Fig. 14; section 5 "set Kmin = 5KB") | 50 KB (x10 for 400G) | paper at 40G; extrapolation **chosen** (switch side: spec section 3 floors) |
@@ -30,7 +30,9 @@ Rate decrease (section 3.2): `Rt = Rc; Rc = Rc (1 - alpha/2); alpha = (1-g) alph
 
 ## Differences from docs/specs/p4-dcqcn.md
 
-- Values: none differ from the spec table (it already carries the paper numbers); R_AI "0.1% of line" is the paper's 40 Mb/s at 40G.
+- Values: R_AI is 0.5% of line, 5x the paper's 0.1% (40 Mb/s at 40G) and the spec table: chosen by the P4 tuning sweep
+  (docs/findings/p4-dcqcn-tuning.md), because the sim's queue noise adds marks beyond the congestion signal and the
+  paper fraction left the 3:1 incast at 84-87% of the PFC-only throughput (88% with 0.5%). Everything else matches.
 - alpha is Q20, not Q10: with g = 1/256 and a right-shift update, Q10 decay stops at alpha = 255/1024 = 0.25 (a floor that
   would halve every cut), Q20 stops at 2^-12.
 - Fast recovery is exactly F events after a cut (stage counters are incremented after each increase event).

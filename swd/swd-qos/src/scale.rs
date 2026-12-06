@@ -92,12 +92,12 @@ impl ScaleProfile {
         (ing, total - ing)
     }
 
-    /// Derived ECN thresholds `(kmin, kmax)` in sim bytes (D46): scaled real values, floored at `2 * frame` and
-    /// `kmin + 2 * frame`, capped at the calibrated Kmax cap. Shares the pure function with `swd-config`.
+    /// Derived ECN thresholds `(kmin, kmax)` in sim bytes (D46): Kmin is the scaled real value floored at
+    /// `2 * frame`; Kmax is the calibrated Kmax cap, floored at `kmin + 2 * frame`. Shares the pure function with
+    /// `swd-config`.
     pub fn ecn_thresholds(&self, mtu: u32, sim_speed_mbps: u64) -> (u64, u64) {
         swd_config::ecn_thresholds(
             swd_config::REAL_ECN_KMIN_BYTES,
-            swd_config::REAL_ECN_KMAX_BYTES,
             self.real_speed_mbps,
             sim_speed_mbps,
             mtu,
@@ -143,13 +143,15 @@ mod tests {
     #[test]
     fn ecn_defaults() {
         let p = &PROFILE_400G;
-        // 1000 Mb/s: scaled 125 B / 5243 B; floors 2*1518 = 3036 and 3036 + 3036 = 6072 win.
-        assert_eq!(p.ecn_thresholds(1500, 1000), (3036, 6072));
-        assert_eq!(p.ecn_thresholds(1500, 200), (3036, 6072));
-        // Fast port: scaled values exceed the floors; Kmax limited by the cap.
+        // 1000 Mb/s: scaled Kmin 125 B, floor 2*1518 = 3036 wins; Kmax = the calibrated cap.
+        assert_eq!(p.ecn_thresholds(1500, 1000), (3036, 27_000));
+        assert_eq!(p.ecn_thresholds(1500, 200), (3036, 6_700));
+        // Slow port: the cap falls below the floor kmin + 2 * frame, which wins.
+        assert_eq!(p.ecn_thresholds(1500, 50), (3036, 6072));
+        // Fast port: scaled Kmin exceeds the floor; Kmax = the cap (proportional above 1000 Mb/s).
         let (kmin, kmax) = p.ecn_thresholds(1500, 100_000);
         assert_eq!(kmin, 12_500);
-        assert_eq!(kmax, 500_000); // scaled 2 MB, below the cap
+        assert_eq!(kmax, 2_700_000);
         // Jumbo MTU raises the floors.
         assert_eq!(p.ecn_thresholds(3498, 1000).0, 2 * 3516);
     }
@@ -167,7 +169,7 @@ mod tests {
             prop_assert!(kn >= 2 * frame && kx >= kn + 2 * frame);
             let (ln, lx) = p.ecn_thresholds(mtu, lo);
             prop_assert!(ln <= kn && lx <= kx);
-            let (cn, cx) = swd_config::ecn_thresholds(50_000, 2_000_000, 400_000, hi, mtu, cap);
+            let (cn, cx) = swd_config::ecn_thresholds(50_000, 400_000, hi, mtu, cap);
             prop_assert!(cn < cx && cx >= cn + 2 * frame);
             prop_assert!(cx <= cap.max(cn + 2 * frame));
         }

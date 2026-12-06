@@ -434,14 +434,14 @@ static int test_scaling_numbers(void)
 	struct dcqcn_params o;
 
 	CHECK(dcqcn_params_scale(&o, 1000, 25, 0) == 0, "scale failed");
-	CHECK(o.line_kbps == 1000000 && o.rai_kbps == 1000 && o.rhai_kbps == 10000 && o.rmin_kbps == 1000,
+	CHECK(o.line_kbps == 1000000 && o.rai_kbps == 5000 && o.rhai_kbps == 10000 && o.rmin_kbps == 1000,
 	      "rates %llu %llu %llu %llu", (unsigned long long)o.line_kbps, (unsigned long long)o.rai_kbps,
 	      (unsigned long long)o.rhai_kbps, (unsigned long long)o.rmin_kbps);
 	CHECK(o.byte_thresh == 6250000, "B = %llu", (unsigned long long)o.byte_thresh);
 	CHECK(o.t_alpha_ns == 1375000 && o.t_inc_ns == 1375000 && o.np_k_ns == 1250000, "timers");
 	CHECK(o.g_shift == 8 && o.f_stages == 5 && o.reduce_gap_ns == 0, "g/F/reduce");
 	CHECK(dcqcn_params_scale(&o, 200, 125, dcqcn_rmin_floor_kbps(1500, 268000000ULL)) == 0, "scale 200");
-	CHECK(o.rai_kbps == 200 && o.rmin_kbps == 5952 && o.byte_thresh == 6250000,
+	CHECK(o.rai_kbps == 1000 && o.rmin_kbps == 5952 && o.byte_thresh == 6250000,
 	      "200 Mb/s, S=125: rai %llu rmin %llu B %llu", (unsigned long long)o.rai_kbps,
 	      (unsigned long long)o.rmin_kbps, (unsigned long long)o.byte_thresh);
 	CHECK(dcqcn_rmin_floor_kbps(1500, 268000000ULL) == 5952, "floor %llu",

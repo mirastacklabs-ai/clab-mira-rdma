@@ -52,7 +52,8 @@ pub fn userspace_slack_bytes(mtu: u32, margin_bytes: u64) -> u64 {
 /// Name of the derived ECN profile (D46).
 pub const ROCE_LOSSLESS_WRED: &str = "ROCE_LOSSLESS";
 /// Real 400G ECN defaults (p4-dcqcn section 3, D46): "chosen" extrapolation of the paper's 5 KB / 200 KB / 1% at 40G
-/// (x10). See `rp/dcqcn/PARAMS.md`.
+/// (x10). See `rp/dcqcn/PARAMS.md`. The sim Kmax does not scale the real one: it sits at the calibrated cap (see
+/// [`ecn_thresholds`] and docs/findings/p4-dcqcn-tuning.md).
 pub const REAL_ECN_KMIN_BYTES: u64 = 50_000;
 pub const REAL_ECN_KMAX_BYTES: u64 = 2_000_000;
 pub const ECN_PMAX_PCT: u32 = 1;
@@ -80,12 +81,14 @@ pub fn ecn_kmax_cap_bytes(sim_mbps: u64) -> u64 {
     v as u64
 }
 
-/// Derived ECN thresholds `(kmin, kmax)` in sim bytes: `sim = real * sim_speed / real_speed`, then floored
-/// (`kmin >= 2 * frame`, `kmax >= kmin + 2 * frame`, `frame = mtu + 18`) and capped (`kmax <= cap`). The floors win
-/// over the cap, so `kmin < kmax` always.
+/// Derived ECN thresholds `(kmin, kmax)` in sim bytes. Kmin = `real_kmin * sim_speed / real_speed`, floored at
+/// `2 * frame` (`frame = mtu + 18`). Kmax = the calibrated cap (0.8 x the queue depth at the first PFC XOFF), floored
+/// at `kmin + 2 * frame`, so `kmin < kmax` always. Kmax is not the scaled real value (2 MB x sim/real = 5 KB at
+/// 1000 Mb/s): the sim's queue noise (pacing bursts, batches, data-plane stalls) is in bytes and exceeds a few frames,
+/// and a queue above Kmax marks every packet, so the NP sends a CNP every K to every flow and, with K < T_i, no rate
+/// ever increases (frozen, unfair, under-used). Measured: docs/findings/p4-dcqcn-tuning.md.
 pub fn ecn_thresholds(
     real_kmin: u64,
-    real_kmax: u64,
     real_speed_mbps: u64,
     sim_mbps: u64,
     mtu: u32,
@@ -98,7 +101,7 @@ pub fn ecn_thresholds(
     };
     let frame = u64::from(mtu) + L2_OVERHEAD_BYTES;
     let kmin = sc(real_kmin).max(2 * frame);
-    let kmax = sc(real_kmax).min(kmax_cap).max(kmin + 2 * frame);
+    let kmax = kmax_cap.max(kmin + 2 * frame);
     (kmin, kmax)
 }
 
@@ -144,7 +147,6 @@ impl ScaleModel {
     pub fn ecn_thresholds(&self, mtu: u32, sim_mbps: u64) -> (u64, u64) {
         ecn_thresholds(
             REAL_ECN_KMIN_BYTES,
-            REAL_ECN_KMAX_BYTES,
             self.real_speed_mbps,
             sim_mbps,
             mtu,

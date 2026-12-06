@@ -71,7 +71,7 @@ mira-cli clear counters
 ```
 
 With `Kmin` 100 KB the queue is never long enough to be marked: the PG reaches XOFF (about 42 KB on arm64, 8 KB on amd64)
-first, the senders are paused, and DCQCN sees almost no CNP. With `ROCE_LOSSLESS` (`Kmax` about 6 KB, well below the XOFF
+first, the senders are paused, and DCQCN sees almost no CNP. With `ROCE_LOSSLESS` (`Kmax` 27 KB on arm64, 6.7 KB on amd64: 0.8 x the XOFF
 depth) marking starts early, CNPs arrive in time, and the XOFF count falls to a fraction. The rule: `Kmax` below the
 depth at which the lossless PG pauses its sender.
 
