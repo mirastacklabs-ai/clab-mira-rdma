@@ -111,10 +111,10 @@ D1=$(qd h1); D2=$(qd h2)
 for c in ${RETRY//,/ }; do echo "$(rxe h1 "$c") $(rxe h2 "$c")" >"$TMP/base.$c"; done
 
 # --- traffic: one long write_bw, QPS queue pairs, Not-ECT (tos 104 = DSCP 26) ------------------------------------------
-hx h2 sh -c "ib_write_bw -R -F -D $DUR -q $QPS -T 104 -d \$(mira-dev) --bind_source_ip=10.2.2.1 -p 18515 >/tmp/bw_srv 2>&1 &" >/dev/null
+hx h2 sh -c "ib_write_bw -R -F -D $DUR -q $QPS -T 104 -u 16 -d \$(mira-dev) --bind_source_ip=10.2.2.1 -p 18515 >/tmp/bw_srv 2>&1 &" >/dev/null
 sleep 2
 T0=$(date +%s)
-( hx h1 sh -c "ib_write_bw -R -F -D $DUR -q $QPS -T 104 -d \$(mira-dev) --bind_source_ip=10.1.1.1 -p 18515 10.2.2.1" \
+( hx h1 sh -c "ib_write_bw -R -F -D $DUR -q $QPS -T 104 -u 16 -d \$(mira-dev) --bind_source_ip=10.1.1.1 -p 18515 10.2.2.1" \
     >"$TMP/bw_h1" 2>&1; echo "$?" >"$TMP/bw_rc" ) &
 BW=$!
 
