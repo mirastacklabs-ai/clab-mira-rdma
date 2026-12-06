@@ -15,7 +15,7 @@ Read-only review. No P0. **P1 must be fixed before merge.** Status column: open 
 | Q09 | P3 | rp-it.sh:141,169-171 | "CNPs consumed before rxe" inferred (cnp_rx>0, RTS, no rxe errors); passes even if BPF lets CNPs through. | BPF counter for dropped CNPs, or rxe rcvd_pkts vs eth1 UDP/4791 minus cnp_rx. |
 | {q} (fixed, untested on a VM) | P3 | g3:29, lib-dcqcn.sh:70; g2:66 | Failed/empty XOFF read counts as 0, so `B_xoff*4 <= A_xoff` passes vacuously. | Require numeric reads; else FAIL. |
 | Q11 | P3 | README.md:147, solution.md:43,73-74; lab.yaml:293-305 | Docs say XOFF depth 8 KB on amd64 but D58 pool gives ~42 KB; "queue stays Kmin..Kmax" contradicted by g3 B HWM 305 KB; t4-kmax uses P/2 not the measured depth (spec §6), so Kmax 36-41 KB passes. | Fix numbers/wording; compare Kmax with measured t1 depth or 0.8·P/2. |
-| Q12 | P3 | rp-it.sh:44,75/86/104 | `destroy` lacks the label-based `docker rm` fallback; early exits skip the leftover check. | Reuse lib-dcqcn `destroy`; leftover check in the trap. |
+| Q12 (fixed; untested on a VM) | P3 | rp-it.sh:44,75/86/104 | `destroy` lacks the label-based `docker rm` fallback; early exits skip the leftover check. | Reuse lib-dcqcn `destroy`; leftover check in the trap. |
 
 Checked, no issue: counter parsing vs compact JSON; rxe stats scoped to the host's own device; smoke-all has no
 `$(MAKE)`; D56 implemented as written (no margin on "B beats A", noise can decide it); every M5 check fails safely

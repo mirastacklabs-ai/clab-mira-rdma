@@ -43,9 +43,21 @@ clab() {
     -v /var/run/docker.sock:/var/run/docker.sock -v "$HERE":"$HERE" -w "$HERE" \
     "$CLAB_IMAGE" containerlab "$act" -t rp-it.clab.yml "$flag"
 }
-destroy() { clab destroy >/dev/null 2>&1 || true; }
+destroy() { # clab destroy, then remove any container of this lab by label (as lib-dcqcn.sh does; R3 Q12)
+  clab destroy >/dev/null 2>&1 || true
+  local ids
+  ids=$(dk ps -a -q --filter "label=containerlab=$LAB")
+  # shellcheck disable=SC2086 # ids is a list of container ids
+  [[ -z "$ids" ]] || dk rm -f $ids >/dev/null 2>&1 || true
+}
 # shellcheck disable=SC2329 # invoked by the trap
-cleanup() { destroy; rm -rf "$TMP"; }
+cleanup() { # runs on every exit path, so an early exit can't leak a lab unreported
+  local rc=$? left
+  destroy; rm -rf "$TMP"
+  left=$(dk ps -a -q --filter "label=containerlab=$LAB" | wc -l | tr -d ' ')
+  [[ "$left" == 0 ]] || { echo "FAIL  $left containers left for $LAB"; rc=1; }
+  exit "$rc"
+}
 trap cleanup EXIT
 
 n() { echo "clab-$LAB-$1"; }
@@ -181,7 +193,4 @@ check "0 host qdisc drops (the rate limiter never drops)" "$(rc "$Q1" -eq "$D1" 
 
 echo
 if ((FAILS == 0)); then echo "rp-it ($ARCH): PASS"; else echo "rp-it ($ARCH): FAIL ($FAILS failed checks)"; fi
-destroy
-left=$(dk ps -a --filter "name=clab-$LAB" -q | wc -l | tr -d ' ')
-[[ "$left" == 0 ]] || { echo "WARN: $left containers left for $LAB"; FAILS=$((FAILS + 1)); }
-exit $((FAILS > 0))
+exit $((FAILS > 0)) # the EXIT trap destroys the lab and fails the run if containers are left
