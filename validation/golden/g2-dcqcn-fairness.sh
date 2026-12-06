@@ -26,7 +26,7 @@ SW3_BN=Ethernet4
 
 hook_clear() { for s in sw1 sw2 sw3; do nd "$s" mira-cli clear counters >/dev/null; nd "$s" mira-cli clear watermarks >/dev/null; done; }
 hook_begin() { X0=$(xoff_sum sw3); }
-hook_end() { X1=$(xoff_sum sw3); }
+hook_end() { for h in h1 h2 h3; do nd "$h" mira-dcqcn show flows >"$OUT/flows.$h" 2>&1; done; X1=$(xoff_sum sw3); }
 
 echo "=== g2 DCQCN fairness: $ARCH via '$DOCKER', port speed ${SPEED} Mb/s${BOTTLE:+, bottleneck sw3 $SW3_BN ${BOTTLE} Mb/s}, S=$MIRA_DCQCN_TIME_SCALE, lab $LAB ==="
 destroy
@@ -96,7 +96,7 @@ for h in h1 h2 h3; do
   rx=$(hc "$h" cnp_rx); cuts=$(hc "$h" rate_cuts)
   echo "[B] $h: cnp_rx=$rx rate_cuts=$cuts ect_set=$(hc "$h" ect_set) rp_slots_full=$(hc "$h" rp_slots_full)"
   ((rx > 0 && cuts > 0)) || cr_ok=1
-  nd "$h" mira-dcqcn show flows 2>&1 | head -6
+  head -6 "$OUT/flows.$h"
 done
 dcqcn_off h1 h2 h3 h4
 

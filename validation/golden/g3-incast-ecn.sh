@@ -30,7 +30,7 @@ xoff_senders() { local p t=0 v; for p in $SPORTS; do v=$(xoff_port leaf1 "$p"); 
 pausedur() { nd leaf1 sh -c "mira-cli show pfc counters --json | jq -r '[.ports[].priorities[] | select(.priority == 3) | .pause_duration_us] | add // 0'"; }
 hook_clear() { nd leaf1 mira-cli clear counters >/dev/null; nd leaf1 mira-cli clear watermarks >/dev/null; }
 hook_begin() { X0=$(xoff_senders); T0=$(txb leaf1 "$BN"); D0=$(pausedur); nd leaf1 mira-cli clear watermarks >/dev/null; }
-hook_end() { X1=$(xoff_senders); T1=$(txb leaf1 "$BN"); D1=$(pausedur); WM=$(qwm leaf1 "$BN"); }
+hook_end() { for h in h1 h2 h3; do nd "$h" mira-dcqcn show flows >"$OUT/flows.$h" 2>&1; done; X1=$(xoff_senders); T1=$(txb leaf1 "$BN"); D1=$(pausedur); WM=$(qwm leaf1 "$BN"); }
 
 echo "=== g3 incast with/without ECN: $ARCH via '$DOCKER', port speed ${SPEED} Mb/s${BOTTLE:+, bottleneck leaf1 $BN ${BOTTLE} Mb/s}, S=$MIRA_DCQCN_TIME_SCALE, lab $LAB ==="
 destroy
@@ -87,7 +87,7 @@ for h in h1 h2 h3; do
   rx=$(hc "$h" cnp_rx); cuts=$(hc "$h" rate_cuts)
   echo "[B] $h: cnp_rx=$rx rate_cuts=$cuts ect_set=$(hc "$h" ect_set) rp_slots_full=$(hc "$h" rp_slots_full)"
   ((rx > 0 && cuts > 0)) || cr_ok=1
-  nd "$h" mira-dcqcn show flows 2>&1 | head -6
+  head -6 "$OUT/flows.$h"
 done
 dcqcn_off h1 h2 h3 h4
 

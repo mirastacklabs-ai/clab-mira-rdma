@@ -44,11 +44,11 @@ topology:
         - ip addr add 10.0.3.254/24 dev eth3
         - ip addr add 10.0.4.254/24 dev eth4
   links:
-    - endpoints: ["hth1", "leaf1:eth1"]
+    - endpoints: ["h1:eth1", "leaf1:eth1"]
       mtu: 1500
-    - endpoints: ["hth1", "leaf1:eth2"]
+    - endpoints: ["h2:eth1", "leaf1:eth2"]
       mtu: 1500
-    - endpoints: ["hth1", "leaf1:eth3"]
+    - endpoints: ["h3:eth1", "leaf1:eth3"]
       mtu: 1500
-    - endpoints: ["hth1", "leaf1:eth4"]
+    - endpoints: ["h4:eth1", "leaf1:eth4"]
       mtu: 1500
