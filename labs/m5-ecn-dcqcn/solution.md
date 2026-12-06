@@ -1,8 +1,8 @@
 # M5 solution
 
 The numbered blocks match the tasks. Steps on `leaf1` are in the leaf1 shell, the others on the host named in the comment.
-`<run>` below means the incast procedure from the README: servers on h3 (`-q 2 -u 16`), one client at a time with
-`-T 106`, wait for each flow to move data on its ingress port, then the window and the saved files.
+`<run>` below means the incast procedure from the README: servers on h3 (`-q 1 -u 16`), one client at a time with
+`-T 106` in task 1 and `-T 104` afterwards (the RP sets ECT), wait for each flow to move data on its ingress port, then the window and the saved files.
 
 ## Task 1
 

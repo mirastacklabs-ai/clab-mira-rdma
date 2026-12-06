@@ -5,6 +5,8 @@
 # DCQCN time scale S that `mira` sets per lab VM (D49). The DCQCN agent (mira-rpd) is off until `mira-dcqcn np|rp enable`.
 # Bottleneck rule (D35 as in M4): Ethernet8 (toward h3) runs at a quarter of the port speed on every context, so 2 or 3
 # senders overload it at least 1.5x even on the QEMU VM, where the RoCE senders offer only about 96 Mb/s in total.
+# D58: on the slower VM the lossless ingress pool is the arm64 size (83886 B, set in the same reload): queue noise is in
+# bytes, so ECN (Kmax 6.7 KB at 200 Mb/s) needs the byte budget of the fast machine to act before PFC (XOFF depth P/2).
 # leaf1 ports: eth1 = Ethernet0 (h1), eth2 = Ethernet4 (h2), eth3 = Ethernet8 (h3), eth4 = Ethernet12 (h4).
 name: m5-ecn-dcqcn
 
@@ -76,7 +78,7 @@ topology:
         - ip addr add 10.0.3.254/24 dev eth3
         - ip addr add 10.0.4.254/24 dev eth4
         - mkdir -p /root/results
-        - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; jq --argjson d ${MIRA_PORT_SPEED:-1000} '.PORT.Ethernet8.speed = ($d / 4 | floor | tostring)' /run/mira/config_db.default.json > /tmp/bottleneck.json && mira-cli config reload /tmp/bottleneck.json && for p in Ethernet0 Ethernet4 Ethernet8 Ethernet12; do mira-cli config interface pfc priority $p 3 on; done"
+        - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; jq --argjson d ${MIRA_PORT_SPEED:-1000} --arg k ingress --arg z 83886 '.PORT.Ethernet8.speed = ($d / 4 | floor | tostring) | if $d < 1000 then .BUFFER_POOL.ingress_lossless_pool = {type:$k,size:$z} else . end' /run/mira/config_db.default.json > /tmp/bottleneck.json && mira-cli config reload /tmp/bottleneck.json && for p in Ethernet0 Ethernet4 Ethernet8 Ethernet12; do mira-cli config interface pfc priority $p 3 on; done"
   links:
     - endpoints: ["h1:eth1", "leaf1:eth1"]
       mtu: 1500

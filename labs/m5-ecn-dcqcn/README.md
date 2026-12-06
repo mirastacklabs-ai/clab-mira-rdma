@@ -15,7 +15,7 @@ h2 10.0.2.1 ---- eth2        eth4 ---- 10.0.4.1 h4   (third sender, task 3)
 Ports: `eth1` = `Ethernet0` (h1), `eth2` = `Ethernet4` (h2), `eth3` = `Ethernet8` (h3), `eth4` = `Ethernet12` (h4).
 The lab starts in **M3's end state**: PFC for priority 3 is on for every switch port and every host
 (`mira-dcb pfc set dev eth1 prio-pfc 3:on`, `mira-dcb app add dev eth1 dscp-prio 26:3`). Priority 3 is DSCP 26
-(ToS 104); with the ECT(0) bit it is ToS 106, which is what every client here uses (`-T 106`).
+(ToS 104); with the ECT(0) bit it is ToS 106, which task 1 uses (from task 2 on the reaction point sets ECT itself, see below).
 
 ```sh
 docker exec -it clab-mira-m5-ecn-dcqcn-leaf1 bash   # also h1, h2, h3, h4
@@ -28,8 +28,13 @@ in each task. Checks compare counters and **ratios**, never absolute rates, so t
 
 The port toward h3 (`Ethernet8`) is set to **a quarter of the port speed** when the lab starts (250 Mb/s on arm64, 50
 Mb/s on the amd64 VM), as the ring ports in M4. The reason is the slow VM: its simulated senders offer only about
-96 Mb/s in total, so at full speed they would never overload the port. With the quarter rule, two senders overload the
-bottleneck at least 1.5 to 1.9 times and three senders more, on every machine. All other ports run at the full speed.
+96 Mb/s in total, so at full speed they would never overload the port. With the quarter rule, two or three senders
+overload the bottleneck on every machine. All other ports run at the full speed.
+
+On the amd64 VM the lossless ingress pool of `leaf1` is also set to the **arm64 size (83886 B)** when the lab starts.
+The queue noise of the simulated switch is in bytes, not in time, so ECN (`Kmax` 6.7 KB at 200 Mb/s) can only act before
+PFC (XOFF at half the pool) if the pool has the byte budget of the fast machine. With the pool scaled to the slow
+port speed (16.8 KB) PFC would pause before ECN could mark. This is a lab setting, not a real-fabric rule.
 
 ## Run the incast
 
@@ -40,14 +45,18 @@ would give shares measured over different intervals.
 
 ```sh
 # h3: one server per sender, ports 18515 (h1), 18516 (h2), 18517 (h4)
-for p in 18515 18516 18517; do ib_write_bw -R -F -D 90 -q 2 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p & done
-# h1 (then h2 on 18516 with 10.0.2.1, then h4 on 18517 with 10.0.4.1): priority 3 + ECT, two queue pairs
-ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t1_h1.txt &
+for p in 18515 18516 18517; do ib_write_bw -R -F -D 90 -q 1 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p & done
+# h1 (then h2 on 18516 with 10.0.2.1, then h4 on 18517 with 10.0.4.1): priority 3, one queue pair
+ib_write_bw -R -F -D 90 -q 1 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t1_h1.txt &   # t2 onward: -T 104
 # leaf1: has h1's flow started? rx_bytes of Ethernet0 must grow (Ethernet4 for h2, Ethernet12 for h4)
 mira-cli show interfaces counters
 ```
 
-`-q 2` uses two queue pairs per host (a simulated host cannot always fill a link with one). `-u 16` is the RC ACK
+`-q 1` is one queue pair per sender, so a sender is one DCQCN flow and the fair share of the bottleneck is
+one third (on the slow VM 16.7 Mb/s, 2.8 times the rate floor `R_min`; with more queue pairs per host the floor would
+dominate). `-T 106` is DSCP 26 plus ECT(0) and is used in task 1, where nothing sets ECT; from task 2 on the clients use
+`-T 104` (DSCP 26 only): the reaction point sets ECT itself on the priorities it controls, as a NIC with ECN enabled
+does (`ect_set` counts those packets). `-u 16` is the RC ACK
 timeout (about 268 ms), long enough for pauses and queueing (see M4). Clients run until you stop them
 (`pkill -x ib_write_bw` on every host), so you can measure after the flows settled.
 
@@ -117,7 +126,7 @@ mira-dcqcn show counters
 
 Save on `leaf1` the same files with prefix `t2_`, on `h3` `mira-dcqcn -j show counters > /root/results/t2_cnp.json`, and on `h1`
 and `h2` `mira-dcqcn -j show counters > /root/results/t2_cnt.json`. Checks: h3 sent CNPs, h1 and h2 received CNPs and cut their
-rate, the queue dropped nothing (PFC is still the safety net), and the PFC load fell to **at most half** of task 1 (XOFF on `Ethernet0`
+rate, every packet of h1 and h2 went through the rate limiter (`rp_unslotted` at most 5% of `ect_set`), the queue dropped nothing (PFC is still the safety net), and the PFC load fell to **at most half** of task 1 (XOFF on `Ethernet0`
 plus `Ethernet4`, counted over the same-length runs).
 
 ## Task 3: Convergence and fairness
@@ -128,7 +137,7 @@ and the queue counters of `Ethernet8` as `t3_q8.json`. Look at `mira-dcqcn show 
 moment: the sum of the rates of one host's queue pairs should sit near a third of the bottleneck. This is not checked.
 
 Checks, all from the leaf1 snapshots (per-sender ingress bytes over one common window): the **Jain index** of the three
-senders is at least 0.95, **each sender is within 20%** of its fair share (a third of the total), the bottleneck stayed busy
+senders is at least 0.95, h1, h2 and h4 each stayed rate limited (`rp_unslotted` at most 5% of `ect_set`), **each sender is within 20%** of its fair share (a third of the total), the bottleneck stayed busy
 (its rate in the window is at least 80% of task 1's), and queue 3 dropped nothing.
 
 ## Task 4: ECN before PFC
@@ -192,7 +201,10 @@ would oscillate. `mira-dcqcn show config` prints the dilated values.
   **floored at packet sizes** (a scaled real `Kmin` would be smaller than one packet), `R_min` is floored at about 6 Mb/s
   (a slower queue pair would hold its in-flight packets past the ACK timeout and rxe would retransmit), the alpha timer
   runs on a fixed grid (alpha starts to decay one or two periods after the last CNP), and the DCQCN timers are dilated by
-  `S`. The bottleneck runs at a quarter of the port speed so that two or three slow senders overload it.
+  `S`. The bottleneck runs at a quarter of the port speed so that two or three slow senders overload it, and the amd64 VM uses
+  the arm64-size lossless pool (see above). Each sender is **one queue pair** (`-q 1`), so one sender is one DCQCN flow:
+  with several queue pairs per host on the slow VM the rate floor `R_min` (modelled, about 6 to 10 Mb/s there) would exceed
+  the fair share of a flow and the floor, not DCQCN, would set the shares.
 - **So:** absolute convergence times, queue depths and rates are **not** 400G numbers. The trends are: marks come before
   pauses, the PFC load drops, the senders converge to a fair share, and thresholds above the PFC point make ECN useless.
 - **Not modelled:** NIC rate-limiter precision, per-flow CNP generation in hardware, HPCC/TIMELY/Swift, IPv6, iWARP

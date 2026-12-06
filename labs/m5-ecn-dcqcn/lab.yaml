@@ -34,7 +34,7 @@ checks:
       number: {regex: '^(\d+)', op: ">", value: 0}
     hints:
       - "Apply the derived ROCE_LOSSLESS profile to queue 3 toward h3, then repeat the incast with ECT-capable packets (-T 106). Only ECT packets get marked."
-      - "leaf1: mira-cli show wred, then mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_LOSSLESS. Run the incast at priority 3 with ECT: h3 serves ports 18515 and 18516; h1 and h2 each send ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=<own ip> -p <port> 10.0.3.1. Start the clients one at a time and wait until each flow moves data on its leaf1 ingress port before the next. Stop them once the counters are saved. leaf1: after both flows ran for a few seconds, save mira-cli show queue counters Ethernet8 --json > /root/results/t1_q8.json, mira-cli show queue counters --json > /root/results/t1_qall.json, mira-cli show pfc counters --json > /root/results/t1_pfc.json, and the window snapshots t1_w0.json and t1_w1.json (see the README). Clear the counters before the run."
+      - "leaf1: mira-cli show wred, then mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_LOSSLESS. Run the incast at priority 3 with ECT: h3 serves ports 18515 and 18516; h1 and h2 each send ib_write_bw -R -F -D 90 -q 1 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=<own ip> -p <port> 10.0.3.1. Start the clients one at a time and wait until each flow moves data on its leaf1 ingress port before the next. Stop them once the counters are saved. leaf1: after both flows ran for a few seconds, save mira-cli show queue counters Ethernet8 --json > /root/results/t1_q8.json, mira-cli show queue counters --json > /root/results/t1_qall.json, mira-cli show pfc counters --json > /root/results/t1_pfc.json, and the window snapshots t1_w0.json and t1_w1.json (see the README). Clear the counters before the run."
   - id: t1-xoff
     task: t1
     desc: "without DCQCN the load is carried by PFC: leaf1 sent XOFF for priority 3 toward h1 and h2"
@@ -133,6 +133,34 @@ checks:
     hints:
       - "Enable the RP on h2 for priority 3 before the incast: mira-dcqcn rp enable 3. After the run: mira-dcqcn -j show counters > /root/results/t2_cnt.json (on h2)."
       - "mira-dcqcn show flows lists one line per queue pair with its current rate Rc, target Rt and alpha."
+  - id: t2-paced-h1
+    task: t2
+    desc: "h1 paced every packet it sent: rp_unslotted at most 5% of ect_set (percent)"
+    node: h1
+    cmd: |-
+      f=/root/results/t2_cnt.json; [ -s $f ] || { echo 999; exit 0; }
+      g() { grep -o "\"$1\": *[0-9]*" $f | head -1 | grep -o '[0-9]*$'; }
+      u=$(g rp_unslotted); e=$(g ect_set); u=${u:-0}; e=${e:-0}
+      if [ "$e" -gt 0 ]; then awk -v u="$u" -v e="$e" 'BEGIN{ printf "%.1f", 100 * u / e }'; else echo 999; fi
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 5}
+    hints:
+      - "mira-dcqcn -j show counters on h1 saved after the run: rp_unslotted counts packets that left without a rate limiter, ect_set the packets the agent marked ECT. Clients at priority 3 use -T 104 from task 2 on: the RP sets ECT itself."
+      - "More than 5% unslotted means this sender escaped rate limiting (its flow was not paced): restart the clients and repeat the run."
+  - id: t2-paced-h2
+    task: t2
+    desc: "h2 paced every packet it sent: rp_unslotted at most 5% of ect_set (percent)"
+    node: h2
+    cmd: |-
+      f=/root/results/t2_cnt.json; [ -s $f ] || { echo 999; exit 0; }
+      g() { grep -o "\"$1\": *[0-9]*" $f | head -1 | grep -o '[0-9]*$'; }
+      u=$(g rp_unslotted); e=$(g ect_set); u=${u:-0}; e=${e:-0}
+      if [ "$e" -gt 0 ]; then awk -v u="$u" -v e="$e" 'BEGIN{ printf "%.1f", 100 * u / e }'; else echo 999; fi
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 5}
+    hints:
+      - "mira-dcqcn -j show counters on h2 saved after the run: rp_unslotted counts packets that left without a rate limiter, ect_set the packets the agent marked ECT. Clients at priority 3 use -T 104 from task 2 on: the RP sets ECT itself."
+      - "More than 5% unslotted means this sender escaped rate limiting (its flow was not paced): restart the clients and repeat the run."
   - id: t2-nodrop
     task: t2
     desc: "with DCQCN on, queue 3 of Ethernet8 dropped nothing (more than 1000 packets carried)"
@@ -161,6 +189,48 @@ checks:
     hints:
       - "Compare pfc_tx_xoff (summed over Ethernet0 and Ethernet4, priority 3) of the two runs: /root/results/t1_pfc.json and /root/results/t2_pfc.json. Both runs must have the same length and start from cleared counters."
       - "If the XOFF count did not fall, check that the RP is on for the senders, that CNPs arrive (cnp_rx) and that rate_cuts grow."
+  - id: t3-paced-h1
+    task: t3
+    desc: "h1 stayed rate limited through the three-sender run: rp_unslotted at most 5% of ect_set (percent)"
+    node: h1
+    cmd: |-
+      f=/root/results/t3_cnt.json; [ -s $f ] || { echo 999; exit 0; }
+      g() { grep -o "\"$1\": *[0-9]*" $f | head -1 | grep -o '[0-9]*$'; }
+      u=$(g rp_unslotted); e=$(g ect_set); u=${u:-0}; e=${e:-0}
+      if [ "$e" -gt 0 ]; then awk -v u="$u" -v e="$e" 'BEGIN{ printf "%.1f", 100 * u / e }'; else echo 999; fi
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 5}
+    hints:
+      - "mira-dcqcn -j show counters on h1 saved after the run: rp_unslotted counts packets that left without a rate limiter, ect_set the packets the agent marked ECT. Clients at priority 3 use -T 104 from task 2 on: the RP sets ECT itself."
+      - "More than 5% unslotted means this sender escaped rate limiting (its flow was not paced): restart the clients and repeat the run."
+  - id: t3-paced-h2
+    task: t3
+    desc: "h2 stayed rate limited through the three-sender run: rp_unslotted at most 5% of ect_set (percent)"
+    node: h2
+    cmd: |-
+      f=/root/results/t3_cnt.json; [ -s $f ] || { echo 999; exit 0; }
+      g() { grep -o "\"$1\": *[0-9]*" $f | head -1 | grep -o '[0-9]*$'; }
+      u=$(g rp_unslotted); e=$(g ect_set); u=${u:-0}; e=${e:-0}
+      if [ "$e" -gt 0 ]; then awk -v u="$u" -v e="$e" 'BEGIN{ printf "%.1f", 100 * u / e }'; else echo 999; fi
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 5}
+    hints:
+      - "mira-dcqcn -j show counters on h2 saved after the run: rp_unslotted counts packets that left without a rate limiter, ect_set the packets the agent marked ECT. Clients at priority 3 use -T 104 from task 2 on: the RP sets ECT itself."
+      - "More than 5% unslotted means this sender escaped rate limiting (its flow was not paced): restart the clients and repeat the run."
+  - id: t3-paced-h4
+    task: t3
+    desc: "h4 stayed rate limited through the three-sender run: rp_unslotted at most 5% of ect_set (percent)"
+    node: h4
+    cmd: |-
+      f=/root/results/t3_cnt.json; [ -s $f ] || { echo 999; exit 0; }
+      g() { grep -o "\"$1\": *[0-9]*" $f | head -1 | grep -o '[0-9]*$'; }
+      u=$(g rp_unslotted); e=$(g ect_set); u=${u:-0}; e=${e:-0}
+      if [ "$e" -gt 0 ]; then awk -v u="$u" -v e="$e" 'BEGIN{ printf "%.1f", 100 * u / e }'; else echo 999; fi
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 5}
+    hints:
+      - "mira-dcqcn -j show counters on h4 saved after the run: rp_unslotted counts packets that left without a rate limiter, ect_set the packets the agent marked ECT. Clients at priority 3 use -T 104 from task 2 on: the RP sets ECT itself."
+      - "More than 5% unslotted means this sender escaped rate limiting (its flow was not paced): restart the clients and repeat the run."
   - id: t3-jain
     task: t3
     desc: "the three senders share the bottleneck fairly: Jain index of the per-sender ingress bytes in one common window"
@@ -291,13 +361,13 @@ solution:
   - node: h3
     cmd: |-
       pkill -x ib_write_bw; true
-      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 2 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
+      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 1 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
       sleep 1
 
   - node: h1
     cmd: |-
       rm -f /root/results/t1_h1.txt
-      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t1_h1.txt 2>&1 </dev/null &)
+      (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t1_h1.txt 2>&1 </dev/null &)
 
   - node: leaf1
     timeout: 120s
@@ -311,7 +381,7 @@ solution:
   - node: h2
     cmd: |-
       rm -f /root/results/t1_h2.txt
-      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t1_h2.txt 2>&1 </dev/null &)
+      (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t1_h2.txt 2>&1 </dev/null &)
 
   - node: leaf1
     timeout: 120s
@@ -371,13 +441,13 @@ solution:
   - node: h3
     cmd: |-
       pkill -x ib_write_bw; true
-      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 2 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
+      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 1 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
       sleep 1
 
   - node: h1
     cmd: |-
       rm -f /root/results/t2_h1.txt
-      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t2_h1.txt 2>&1 </dev/null &)
+      (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t2_h1.txt 2>&1 </dev/null &)
 
   - node: leaf1
     timeout: 120s
@@ -391,7 +461,7 @@ solution:
   - node: h2
     cmd: |-
       rm -f /root/results/t2_h2.txt
-      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t2_h2.txt 2>&1 </dev/null &)
+      (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t2_h2.txt 2>&1 </dev/null &)
 
   - node: leaf1
     timeout: 120s
@@ -453,13 +523,13 @@ solution:
   - node: h3
     cmd: |-
       pkill -x ib_write_bw; true
-      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 2 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
+      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 1 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
       sleep 1
 
   - node: h1
     cmd: |-
       rm -f /root/results/t3_h1.txt
-      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t3_h1.txt 2>&1 </dev/null &)
+      (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t3_h1.txt 2>&1 </dev/null &)
 
   - node: leaf1
     timeout: 120s
@@ -473,7 +543,7 @@ solution:
   - node: h2
     cmd: |-
       rm -f /root/results/t3_h2.txt
-      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t3_h2.txt 2>&1 </dev/null &)
+      (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t3_h2.txt 2>&1 </dev/null &)
 
   - node: leaf1
     timeout: 120s
@@ -487,7 +557,7 @@ solution:
   - node: h4
     cmd: |-
       rm -f /root/results/t3_h4.txt
-      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.4.1 -p 18517 10.0.3.1 > /root/results/t3_h4.txt 2>&1 </dev/null &)
+      (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.4.1 -p 18517 10.0.3.1 > /root/results/t3_h4.txt 2>&1 </dev/null &)
 
   - node: leaf1
     timeout: 120s
@@ -555,13 +625,13 @@ solution:
   - node: h3
     cmd: |-
       pkill -x ib_write_bw; true
-      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 2 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
+      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 1 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
       sleep 1
 
   - node: h1
     cmd: |-
       rm -f /root/results/t4a_h1.txt
-      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t4a_h1.txt 2>&1 </dev/null &)
+      (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t4a_h1.txt 2>&1 </dev/null &)
 
   - node: leaf1
     timeout: 120s
@@ -575,7 +645,7 @@ solution:
   - node: h2
     cmd: |-
       rm -f /root/results/t4a_h2.txt
-      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t4a_h2.txt 2>&1 </dev/null &)
+      (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t4a_h2.txt 2>&1 </dev/null &)
 
   - node: leaf1
     timeout: 120s
@@ -623,13 +693,13 @@ solution:
   - node: h3
     cmd: |-
       pkill -x ib_write_bw; true
-      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 2 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
+      for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 1 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
       sleep 1
 
   - node: h1
     cmd: |-
       rm -f /root/results/t4b_h1.txt
-      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t4b_h1.txt 2>&1 </dev/null &)
+      (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t4b_h1.txt 2>&1 </dev/null &)
 
   - node: leaf1
     timeout: 120s
@@ -643,7 +713,7 @@ solution:
   - node: h2
     cmd: |-
       rm -f /root/results/t4b_h2.txt
-      (timeout 100 ib_write_bw -R -F -D 90 -q 2 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t4b_h2.txt 2>&1 </dev/null &)
+      (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t4b_h2.txt 2>&1 </dev/null &)
 
   - node: leaf1
     timeout: 120s
