@@ -67,3 +67,32 @@ The escape is gone on both arches. The remaining arm64 M5 failures happened with
 
 None for this bug: the first hypothesis from the evidence (two hosts' devices resolve to the same QP table entries) was
 the cause.
+
+## Second issue: amd64 rp-it flake (not explained, not fixed)
+
+rp-it device names are at most 32 characters, and h1 and h2 differ before character 31, so the truncation above does
+not touch rp-it. The flake persists with the fix: 6 failures in 17 amd64 runs with DCQCN on, always the same signature,
+for example `completer_retry_err` h1 +1, `rcvd_seq_err` h1 +2, `out_of_seq_request` h2 +2, `duplicate_request` h2
++9 to +47. arm64: 4/4 PASS in the same session.
+
+Evidence from a per-second sampler (rxe counters, agent counters and flows, host qdisc, switch port and queue drops,
+`ethtool -S` drop and error counters on every veth of the path):
+
+- Errors appear in every phase: 2 runs at line rate, 8 and 14 s after CE stopped; 2 at the step from CE to line rate;
+  1 run in the middle of the CE (R_min) phase.
+- In 3 of these events every packet of the QP was slotted: `rp_unslotted` did not move, no `slot_release`, no
+  `rp_rekeyed`. A debug `mira-rpd` that logged every heartbeat gap above 200 ms logged none in a failing run, so the
+  classifier never saw a stale heartbeat. That rules out the RP ordering paths: an unslotted packet overtaking queued
+  ones, the release race and re-keying.
+- No drop is counted anywhere: host qdisc 0, host and switch veth 0 (`ip -s link`, `ethtool -S`), switch port and
+  queue drops 0. A PSN gap reaches h2 without a counted loss.
+- An ACK timeout at h1 (`completer_retry_err`) is in every failing run.
+- PFC only (a scratch copy of rp-it with NP and RP never enabled, so `mira-rpd` never runs): 0 failures in 4 runs.
+  This is weak evidence, since 4 clean runs happen about 18% of the time at the observed failure rate.
+
+Dead ends: (1) release only an idle QP (bytes unchanged for the hold, checked across the key delete). With it, 2 of 5
+runs still failed, at line rate with both slots held, so it was reverted. (2) stale heartbeat, as above.
+
+Next step: capture BTH PSNs (tcpdump, snaplen about 70) on h1 and h2 eth1 around an event. That shows whether the gap
+is already on the wire, which would mean loss or reorder before h2, or whether rxe on h1 skips PSNs after its ACK
+timeout.
