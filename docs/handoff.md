@@ -84,8 +84,8 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 
 Kickoff prompt: "Resume clab-mira-rdma P4: read CLAUDE.md and docs/handoff.md (top, 'Resuming P4'), then continue."
 
-1. **State check:** `git status` on `p4-dcqcn`. Expect uncommitted: `validation/golden/reference/g2-aarch64.txt`,
-   `g3-aarch64.txt` (drafts at the old criteria; redo). Tune2's addendum is committed. `docker ps` on both lab contexts must be empty (a dead agent can leave a lab:
+1. **State check:** `git status` on `p4-dcqcn`. The workspace should be clean. The arm64 reference drafts (old criteria, for
+   comparison only) are in `~/.cache/mira-p4-drafts/`; delete them once the new references are recorded. `docker ps` on both lab contexts must be empty (a dead agent can leave a lab:
    `containerlab destroy --cleanup`). No worktrees in `~/.cache/mira-wt-*` should remain (remove stale ones). Tune2 runs from a scratch copy
    `~/mira-tune/` (not git): read its `run.sh`/`tune.sh` sweep if useful, then delete it.
    Old-chat scratch data (may be gone): `/private/tmp/claude-501/s/851551215996/scratchpad/` (`tune/`, `tune2/`).
