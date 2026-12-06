@@ -25,6 +25,7 @@ type Docker struct {
 
 	SwitchImage string // passed to the clab container as MIRA_SWITCH_IMAGE
 	PortSpeed   string // passed to the clab container as MIRA_PORT_SPEED
+	TimeScale   string // passed to the clab container as MIRA_DCQCN_TIME_SCALE (DCQCN time scale S, plan D49)
 }
 
 var (
@@ -88,6 +89,7 @@ func (d *Docker) clabRun(ctx context.Context, limit time.Duration, dir, lab stri
 		"-e", "MIRA_HOST_IMAGE=" + d.HostImage,
 		"-e", "MIRA_SWITCH_IMAGE=" + d.SwitchImage,
 		"-e", "MIRA_PORT_SPEED=" + d.PortSpeed,
+		"-e", "MIRA_DCQCN_TIME_SCALE=" + d.TimeScale,
 		"-v", "/var/run/docker.sock:/var/run/docker.sock",
 		"-v", dir + ":" + dir, "-w", dir, d.ClabImage, "containerlab"}
 	c := exec.CommandContext(ctx, "docker", d.args(append(a, args...)...)...)

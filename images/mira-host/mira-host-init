@@ -6,6 +6,10 @@
 #   MIRA_NETDEV_TIMEOUT  seconds to wait for the netdev (default 60)
 #   MIRA_PFC           on|off (default on): start the host PFC agent (mira-pfcd, rp/) on the netdev; with no
 #                      priority enabled (mira-dcb pfc set ...) it never holds a packet
+#   MIRA_DCQCN         on|off (default off, D50): start the DCQCN agent (mira-rpd) after mira-pfcd. Off keeps M0-M4
+#                      untouched (nothing attached, no process); `mira-dcqcn np|rp enable <prio>` still starts the
+#                      agent on demand, so a lab can switch DCQCN on at run time without restarting the container
+#   MIRA_DCQCN_TIME_SCALE  DCQCN time scale S (set by `mira` per lab VM, D49)
 #   MIRA_PORT_SPEED    simulated port speed in Mb/s for pause quanta (default 1000)
 set -euo pipefail
 
@@ -48,6 +52,16 @@ case "${MIRA_PFC:-on}" in
   *) die "MIRA_PFC must be on or off (got '${MIRA_PFC}')" ;;
 esac
 
+case "${MIRA_DCQCN:-off}" in
+  on)
+    # Never fatal. Needs the pins of mira-pfcd, so it only runs with MIRA_PFC=on.
+    if [[ "${MIRA_PFC:-on}" != on ]]; then log "WARNING: MIRA_DCQCN=on needs MIRA_PFC=on; skipping the DCQCN agent"
+    elif /usr/local/sbin/mira-rpd "$NETDEV"; then log "DCQCN agent started on $NETDEV"
+    else log "WARNING: mira-rpd failed on $NETDEV; continuing without DCQCN"; fi ;;
+  off) ;;
+  *) die "MIRA_DCQCN must be on or off (got '${MIRA_DCQCN}')" ;;
+esac
+
 # RDMA devices are shared across netns, so the name must be globally unique and fit the IB name
 # limit (63 chars). Name: <type>-<lab>-<node> from Containerlab's labels; else <type>-<hostname>.
 lab="${CLAB_LABEL_CONTAINERLAB:-}"
@@ -78,6 +92,9 @@ else
   fi
   die "rdma link add $name failed: $err"
 fi
+
+# Tell the DCQCN agent which RDMA device is this port's (devices are visible in every netns).
+{ mkdir -p /run/mira && printf '%s\n' "$name" > /run/mira/rdma-dev; } || log "WARNING: cannot write /run/mira/rdma-dev"
 
 # Privileged containers snapshot /dev at start: create the device nodes by hand.
 mkdir -p /dev/infiniband

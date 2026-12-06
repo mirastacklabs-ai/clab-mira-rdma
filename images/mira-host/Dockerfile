@@ -14,15 +14,20 @@ ARG PERFTEST_SHA=720b61082454e189b1f21835ec175536a944afc3
 # Source build: runs only on a native builder (CI); needs the dev image (make dev-image-bpf-c).
 # hadolint ignore=DL3006
 FROM ${DEV_IMAGE} AS bin-build
-WORKDIR /src/rp/pfc
 COPY rp/pfc/ /src/rp/pfc/
+COPY rp/dcqcn/ /src/rp/dcqcn/
+WORKDIR /src/rp/pfc
 RUN make bpf && make user ARCH="$(dpkg --print-architecture)" \
  && mkdir -p /out && cp "build/$(dpkg --print-architecture)/mira-pfcd" "build/$(dpkg --print-architecture)/mira-dcb" /out/
+WORKDIR /src/rp/dcqcn
+RUN make -f bpf.mk bpf && make -f bpf.mk user ARCH="$(dpkg --print-architecture)" \
+ && cp "build/$(dpkg --print-architecture)/mira-rpd" "build/$(dpkg --print-architecture)/mira-dcqcn" /out/
 
 # Prebuilt binaries from `make rp-build`, selected by the builder's architecture.
 FROM scratch AS bin-prebuilt
 ARG TARGETARCH
-COPY images/mira-host/rp-dist/${TARGETARCH}/mira-pfcd images/mira-host/rp-dist/${TARGETARCH}/mira-dcb /out/
+COPY images/mira-host/rp-dist/${TARGETARCH}/mira-pfcd images/mira-host/rp-dist/${TARGETARCH}/mira-dcb \
+     images/mira-host/rp-dist/${TARGETARCH}/mira-rpd images/mira-host/rp-dist/${TARGETARCH}/mira-dcqcn /out/
 
 # hadolint ignore=DL3006
 FROM bin-${BIN} AS bins
@@ -63,11 +68,11 @@ RUN apt-get update \
 # perftest 26.04.17 from the build stage (/usr/local/bin precedes /usr/bin on PATH).
 COPY --from=perftest-build /out/usr/local/bin/ /usr/local/bin/
 
-# Host PFC agent (rp/pfc, GPL-2.0).
+# Host PFC and DCQCN agents (rp/pfc, rp/dcqcn, GPL-2.0).
 COPY --from=bins /out/ /usr/local/sbin/
 COPY images/mira-host/mira-host-init /usr/local/sbin/mira-host-init
 COPY images/mira-host/mira-dev /usr/local/bin/mira-dev
-RUN chmod 0755 /usr/local/sbin/mira-host-init /usr/local/sbin/mira-pfcd /usr/local/sbin/mira-dcb /usr/local/bin/mira-dev
+RUN chmod 0755 /usr/local/sbin/mira-host-init /usr/local/sbin/mira-pfcd /usr/local/sbin/mira-dcb /usr/local/sbin/mira-rpd /usr/local/sbin/mira-dcqcn /usr/local/bin/mira-dev
 
 ENTRYPOINT ["/usr/local/sbin/mira-host-init"]
 CMD ["sleep","infinity"]

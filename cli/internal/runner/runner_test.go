@@ -78,6 +78,20 @@ func TestPortSpeed(t *testing.T) {
 	}
 }
 
+func TestTimeScale(t *testing.T) {
+	cases := []struct{ name, ctx, override, want string }{
+		{"amd64 VM", "colima-mira-amd64", "", timeScaleAmd64},
+		{"arm64 VM", "colima-mira", "", timeScaleArm64},
+		{"current context", "", "", timeScaleArm64},
+		{"override", "colima-mira-amd64", "40", "40"},
+	}
+	for _, c := range cases {
+		if got := TimeScale(c.ctx, env(map[string]string{"MIRA_DCQCN_TIME_SCALE": c.override})); got != c.want {
+			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestClabImage(t *testing.T) {
 	if got := ClabImage(env(nil)); got != "ghcr.io/srl-labs/clab:0.83.0" {
 		t.Errorf("default %q", got)

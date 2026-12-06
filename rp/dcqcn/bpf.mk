@@ -23,3 +23,16 @@ $(OUT)/test_bpf: test_bpf/test_bpf.c $(OUT)/dcqcn.skel.h dcqcn_bpf.h
 
 bpf-clean:
 	rm -rf $(OUT)
+
+# Userspace agent and CLI (per arch, ARCH=arm64|amd64, cross compiler for the foreign one) into $(OUT)/$(ARCH)/.
+ARCH     ?= $(if $(filter aarch64 arm64,$(HOSTARCH)),arm64,amd64)
+CROSS    := $(if $(filter arm64,$(ARCH)),aarch64-linux-gnu,x86_64-linux-gnu)
+CC       := $(if $(filter $(HOSTARCH),$(if $(filter arm64,$(ARCH)),aarch64,x86_64)),gcc,$(CROSS)-gcc)
+UCFLAGS  ?= -O2 -s -Wall -Wextra -I$(OUT) -I.
+
+.PHONY: user
+user: bpf
+	mkdir -p $(OUT)/$(ARCH)
+	$(CC) $(UCFLAGS) mira-rpd.c dcqcn.c cnp.c qptable.c -o $(OUT)/$(ARCH)/mira-rpd -lbpf -lelf -lz
+	$(CC) $(UCFLAGS) mira-dcqcn.c -o $(OUT)/$(ARCH)/mira-dcqcn -lbpf -lelf -lz
+	cp $(OUT)/dcqcn.bpf.o $(OUT)/$(ARCH)/
