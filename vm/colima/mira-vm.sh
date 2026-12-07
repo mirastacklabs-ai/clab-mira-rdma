@@ -216,11 +216,21 @@ setup_modules() {
   "
 }
 
+# DNS: a static /etc/resolv.conf in the amd64 (QEMU) VM pointed at 192.168.5.5, which never answers, so pulls
+# failed (2026-12-07); Lima's resolver is 192.168.5.3 (the arm64 VM uses it). Repoint only when lookups fail.
+ensure_dns() {
+  vm getent hosts registry-1.docker.io >/dev/null 2>&1 && return 0
+  echo "DNS lookups fail in $P; pointing /etc/resolv.conf at Lima's resolver 192.168.5.3"
+  vmsh "[ -L /etc/resolv.conf ] || sed -i 's/^nameserver .*/nameserver 192.168.5.3/' /etc/resolv.conf"
+  vm getent hosts registry-1.docker.io >/dev/null 2>&1 || die "DNS still fails in $P (see /etc/resolv.conf in the VM)"
+}
+
 summary() {
   echo "profile:  $P"
   echo "kernel:   $(vm uname -r)"
   echo "modules:  $(vm lsmod | awk -v m="$MODS" 'BEGIN{n=split(m,a," ")} {l[$1]=1} END{for(i=1;i<=n;i++) if(l[a[i]]) printf "%s ", a[i]}')"
   echo "context:  colima-$P"
+  echo "dns:      $(vm getent hosts registry-1.docker.io >/dev/null 2>&1 && echo OK || echo "FAIL (run: $0 up)")"
 }
 
 cmd_up() {
@@ -246,6 +256,7 @@ for l in sys.stdin:
   fix_kernel_pkgs
   ensure_saved_default
   setup_modules
+  ensure_dns
   summary
   echo "Next: docker --context colima-$P run --rm -it --privileged ubuntu:24.04 bash"
 }
