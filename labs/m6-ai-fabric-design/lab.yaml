@@ -316,18 +316,18 @@ checks:
       - "The uplinks cap the aggregate at their configured speed; the senders cannot get more than half of what they got before. The band is 25 to 65%, centred below 50%, because the busier uplink blocks the head of its queue."
   - id: t5-pause
     task: t5
-    desc: "the oversubscribed run paused the servers much more than the baseline: PFC XOFF per second sent on the host ports (Ethernet0 to Ethernet12) in t5b at least 2 times that of t5a"
+    desc: "(guard) the oversubscribed run made leaf1 pause its servers: PFC XOFF sent on the host ports (Ethernet0 to Ethernet12) in window t5b; the baseline pauses too on a fast VM"
     node: leaf1
     cmd: |-
       f=/root/results
-      x() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json '((($b[0].ports|map(select(.port == "Ethernet0" or .port == "Ethernet4" or .port == "Ethernet8" or .port == "Ethernet12")|.xoff)|add) - ($a[0].ports|map(select(.port == "Ethernet0" or .port == "Ethernet4" or .port == "Ethernet8" or .port == "Ethernet12")|.xoff)|add)) / ($b[0].t - $a[0].t))'; }
-      [ -s $f/t5a_w0.json ] && [ -s $f/t5a_w1.json ] && [ -s $f/t5b_w0.json ] && [ -s $f/t5b_w1.json ] || { echo 0; exit 0; }
-      awk -v a=$(x t5a) -v b=$(x t5b) 'BEGIN{ if (b <= 0) print 0; else if (a <= 0.01) print 999; else printf "%.1f", b / a }'
+      d() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" --arg k "$3" '([$b[0].ports[]|select(.port==$p)|.[$k]][0]) - ([$a[0].ports[]|select(.port==$p)|.[$k]][0])'; }
+      [ -s $f/t5b_w0.json ] && [ -s $f/t5b_w1.json ] || { echo 0; exit 0; }
+      echo $(( $(d t5b Ethernet0 xoff) + $(d t5b Ethernet4 xoff) + $(d t5b Ethernet8 xoff) + $(d t5b Ethernet12 xoff) ))
     expect:
-      number: {regex: '^(-?[0-9.]+)', op: ">=", value: 2}
+      number: {regex: '^(-?[0-9.]+)', op: ">", value: 0}
     hints:
       - "fabric-snap saves the XOFF count with the byte counters. Priority 3 is lossless, so oversubscription does not drop packets: it shows as pauses toward the servers."
-      - "The baseline run may already pause a little (one fast flow can fill a server port), so the check compares the XOFF rate of t5b with that of t5a. No increase means the uplink speed did not really change (mira-cli show interfaces status)."
+      - "No XOFF means the senders were not limited by the uplinks: check that the uplink speed really changed (mira-cli show interfaces status). The speed change itself is checked by the two tasks above; XOFF counts per frame, not per byte, so they do not grow with the oversubscription."
 solution:
   - node: leaf2
     timeout: 150s

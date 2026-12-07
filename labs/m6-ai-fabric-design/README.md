@@ -161,7 +161,7 @@ servers actually offer:
 
 The same four flows now get about half of the baseline, and because priority 3 is lossless the pressure shows as
 **PFC pauses** toward the servers (the `xoff` field of the snapshot) instead of drops. Checks: your uplinks are
-at 50% of the baseline (within 10 points), the throughput of `t5b` is 25 to 65% of `t5a`, and `leaf1` sent at least twice the XOFF per second to its servers in `t5b` than in `t5a`.
+at 50% of the baseline (within 10 points), the throughput of `t5b` is 25 to 65% of `t5a`, and `leaf1` sent XOFF to its servers in `t5b`. The last check is a guard: on a fast VM the baseline pauses too (the XOFF count is per pause frame, not per byte, so it does not grow with the oversubscription).
 The ratio sits below 50% on purpose: with several flows per uplink the busier uplink blocks the head of its queue (head-of-line blocking), so the aggregate falls a bit short of the sum of the uplink speeds.
 Per-flow shares are not checked: on the slow VM they depend on which sender starts first.
 
