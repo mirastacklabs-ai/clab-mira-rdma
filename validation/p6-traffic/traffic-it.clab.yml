@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: Apache-2.0
+# traffic-it: four RDMA hosts behind one mira-switch, priority 3 lossless on every port (PFC on the switch ports and
+# in the hosts), all ports at the full simulated speed (D26: 200 Mb/s on the amd64 VM). No DCQCN: mira-traffic needs a
+# lossless fabric, not a congestion controller. Same shape as the M7 lab.
+# leaf1 ports: eth1 = Ethernet0 (h1), eth2 = Ethernet4 (h2), eth3 = Ethernet8 (h3), eth4 = Ethernet12 (h4).
+name: ${TIT_NAME:-traffic-it}
+
+topology:
+  defaults:
+    kind: linux
+  nodes:
+    h1:
+      labels: {graph-icon: host}
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PFC: "on"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+        MIRA_DCQCN_TIME_SCALE: ${MIRA_DCQCN_TIME_SCALE:-4}
+        MIRA_DCQCN_STALL_MS: ${MIRA_DCQCN_STALL_MS:-0}
+      exec:
+        - ip addr add 10.0.1.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.1.254
+        - mkdir -p /root/results
+        - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
+    h2:
+      labels: {graph-icon: host}
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PFC: "on"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+        MIRA_DCQCN_TIME_SCALE: ${MIRA_DCQCN_TIME_SCALE:-4}
+        MIRA_DCQCN_STALL_MS: ${MIRA_DCQCN_STALL_MS:-0}
+      exec:
+        - ip addr add 10.0.2.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.2.254
+        - mkdir -p /root/results
+        - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
+    h3:
+      labels: {graph-icon: host}
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PFC: "on"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+        MIRA_DCQCN_TIME_SCALE: ${MIRA_DCQCN_TIME_SCALE:-4}
+        MIRA_DCQCN_STALL_MS: ${MIRA_DCQCN_STALL_MS:-0}
+      exec:
+        - ip addr add 10.0.3.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.3.254
+        - mkdir -p /root/results
+        - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
+    h4:
+      labels: {graph-icon: host}
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:dev}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PFC: "on"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+        MIRA_DCQCN_TIME_SCALE: ${MIRA_DCQCN_TIME_SCALE:-4}
+        MIRA_DCQCN_STALL_MS: ${MIRA_DCQCN_STALL_MS:-0}
+      exec:
+        - ip addr add 10.0.4.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.4.254
+        - mkdir -p /root/results
+        - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
+    leaf1:
+      labels: {graph-icon: switch}
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:dev}
+      env:
+        MIRA_PORTS: eth1,eth2,eth3,eth4
+        MIRA_PORT_MTU: "1500"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.1.254/24 dev eth1
+        - ip addr add 10.0.2.254/24 dev eth2
+        - ip addr add 10.0.3.254/24 dev eth3
+        - ip addr add 10.0.4.254/24 dev eth4
+        - mkdir -p /root/results
+        - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; jq --argjson d ${MIRA_PORT_SPEED:-1000} --arg k ingress --arg m dynamic --arg z 83886 'if $d < 1000 then .BUFFER_POOL.ingress_lossless_pool = {type:$k,mode:$m,size:$z} else . end' /run/mira/config_db.default.json > /tmp/m7.json && mira-cli config reload /tmp/m7.json && for p in Ethernet0 Ethernet4 Ethernet8 Ethernet12; do mira-cli config interface pfc priority $p 3 on; done"
+  links:
+    - endpoints: ["h1:eth1", "leaf1:eth1"]
+      mtu: 1500
+    - endpoints: ["h2:eth1", "leaf1:eth2"]
+      mtu: 1500
+    - endpoints: ["h3:eth1", "leaf1:eth3"]
+      mtu: 1500
+    - endpoints: ["h4:eth1", "leaf1:eth4"]
+      mtu: 1500
