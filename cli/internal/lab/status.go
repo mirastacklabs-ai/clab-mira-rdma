@@ -57,7 +57,10 @@ func (e *Engine) StatusDoc() (*StatusDoc, error) {
 		return nil, err
 	}
 	d := &StatusDoc{Lab: l.ID, Title: l.Title, Name: a.Name, Context: a.Context, Started: a.Started,
-		Telemetry: a.Telemetry, GrafanaURL: a.GrafanaURL, Tasks: []TaskDoc{}}
+		Telemetry: a.Telemetry, Tasks: []TaskDoc{}}
+	if ValidGrafanaURL(a.GrafanaURL) {
+		d.GrafanaURL = a.GrafanaURL
+	}
 	readme := splitReadme(l.FS, len(l.Tasks))
 	for i, t := range l.Tasks {
 		td := TaskDoc{ID: t.ID, Title: t.Title, Checks: []CheckDoc{}}
@@ -98,19 +101,35 @@ func (e *Engine) WriteStatusJSON(w io.Writer) error {
 
 // HintText reveals the next hint (same code and counter as `mira lab hint`) and returns what it printed.
 func (e *Engine) HintText(ctx context.Context, checkID string) (string, error) {
-	var b limitedBuf
+	var b cappedBuf
 	c := *e
 	c.Out = &b
 	err := c.Hint(ctx, checkID)
 	return b.String(), err
 }
 
-type limitedBuf struct{ b []byte }
+// maxHintBytes caps the captured output of a hint (a hint is a few lines; the cap is a safety net).
+const maxHintBytes = 64 << 10
 
-func (l *limitedBuf) Write(p []byte) (int, error) { l.b = append(l.b, p...); return len(p), nil }
-func (l *limitedBuf) String() string              { return string(l.b) }
+// cappedBuf collects written bytes up to maxHintBytes and silently drops the rest.
+type cappedBuf struct{ b []byte }
 
-var taskHeading = regexp.MustCompile(`(?m)^## Task (\d+)\b`)
+func (c *cappedBuf) Write(p []byte) (int, error) {
+	if room := maxHintBytes - len(c.b); room > 0 {
+		c.b = append(c.b, p[:min(len(p), room)]...)
+	}
+	return len(p), nil
+}
+func (c *cappedBuf) String() string { return string(c.b) }
+
+var (
+	taskHeading    = regexp.MustCompile(`(?m)^## Task (\d+)\b`)
+	sectionHeading = regexp.MustCompile(`(?m)^## `)
+	grafanaURLRe   = regexp.MustCompile(`^http://(127\.0\.0\.1|localhost):\d{1,5}$`)
+)
+
+// ValidGrafanaURL reports whether u is a loopback Grafana URL (http, 127.0.0.1 or localhost, a port, no path).
+func ValidGrafanaURL(u string) bool { return grafanaURLRe.MatchString(u) }
 
 // splitReadme cuts README.md at its "## Task N" headings. It returns nil unless the headings are exactly 1..n in
 // order, one per task, so a lab whose README does not follow the convention just shows task titles.
@@ -134,7 +153,7 @@ func splitReadme(fsys fs.FS, n int) []string {
 		end := len(data)
 		if i+1 < n {
 			end = idx[i+1][0]
-		} else if j := regexp.MustCompile(`(?m)^## `).FindIndex(data[m[1]:]); j != nil {
+		} else if j := sectionHeading.FindIndex(data[m[1]:]); j != nil {
 			end = m[1] + j[0] // the last task stops at the next section (What's real vs modelled)
 		}
 		out[i] = string(data[m[0]:end])

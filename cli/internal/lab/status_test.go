@@ -5,6 +5,7 @@ package lab
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -125,5 +126,68 @@ func TestSplitReadme(t *testing.T) {
 	}
 	if splitReadme(os.DirFS(dir), 3) != nil {
 		t.Error("mismatched count must give nil")
+	}
+}
+
+func TestCancelledOrErroredChecksAreNotRecorded(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	_ = h.e.Start(ctx, "t0", "")
+	_ = h.e.Solution(ctx, true, true)
+	_, _, _ = h.e.Check(ctx, "t1") // t1 passes and is recorded
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _, _ = h.e.Check(cctx, "t1")
+	h.ex.handler = func(string, string) (string, int, error) { return "", 0, errors.New("docker exec failed") }
+	_, _, _ = h.e.Check(ctx, "t1")
+	d, _ := h.e.StatusDoc()
+	if r := d.Tasks[0].Checks[0]; r.Result != ResultPass {
+		t.Fatalf("earlier pass overwritten: %+v", r)
+	}
+}
+
+func TestCheckRacingResetIsNotRecorded(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	_ = h.e.Start(ctx, "t0", "")
+	inner := h.ex.handler
+	h.ex.handler = func(c, cmd string) (string, int, error) {
+		if st, err := h.e.Store.Load(); err == nil && st.Active["ctx"].Started.Equal(time.Unix(1000, 0)) {
+			st.Active["ctx"].Started = time.Unix(2000, 0) // a reset happens while the check runs
+			_ = h.e.Store.Save(st)
+		}
+		return inner(c, cmd)
+	}
+	_, _, _ = h.e.Check(ctx, "t1")
+	if st, _ := h.e.Store.Load(); len(st.Active["ctx"].Results) != 0 {
+		t.Fatalf("results leaked into the new instance: %+v", st.Active["ctx"].Results)
+	}
+}
+
+func TestNegativeHintCountsClamped(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "state.json")
+	old := `{"active":{"c":{"lab":"m1","name":"mira-m1","context":"c","started":"2026-01-01T00:00:00Z","hints":{"x":-5,"y":2}}}}`
+	if err := os.WriteFile(p, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Store{Path: p}.Load()
+	if err != nil || st.Active["c"].Hints["x"] != 0 || st.Active["c"].Hints["y"] != 2 {
+		t.Fatalf("%+v %v", st.Active["c"].Hints, err)
+	}
+}
+
+func TestInvalidGrafanaURLDropped(t *testing.T) {
+	for u, ok := range map[string]bool{"http://127.0.0.1:13000": true, "http://localhost:1": true,
+		"https://127.0.0.1:13000": false, "http://evil.example:3000": false, "http://127.0.0.1:13000/x": false,
+		"http://127.0.0.1.evil.com:80": false, "": false} {
+		if ValidGrafanaURL(u) != ok {
+			t.Errorf("%q: want %v", u, ok)
+		}
+	}
+	var b cappedBuf
+	_, _ = b.Write(make([]byte, maxHintBytes+10))
+	if len(b.String()) != maxHintBytes {
+		t.Errorf("cap: %d", len(b.String()))
 	}
 }

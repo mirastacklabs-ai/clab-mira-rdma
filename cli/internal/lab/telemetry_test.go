@@ -111,3 +111,58 @@ func TestOldStateStillLoads(t *testing.T) {
 		t.Fatalf("%v %+v", err, st)
 	}
 }
+
+func TestTelemetryFailureDoesNotKillStartOrReset(t *testing.T) {
+	h, _ := telemetryHarness(t, true)
+	ctx := context.Background()
+	h.e.Telemetry.Generate = func([]byte) (map[string][]byte, error) { return nil, errors.New("boom") }
+	if err := h.e.Start(ctx, "t0", ""); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if hasTelemetryNodes(h.clab.topos[0]) || !strings.Contains(h.out.String(), "continuing without telemetry") {
+		t.Fatalf("expected a plain lab and a warning: %q\n%s", h.out.String(), h.clab.topos[0])
+	}
+	if st, _ := h.e.Store.Load(); st.Active["colima-mira"].Telemetry {
+		t.Fatal("state says telemetry is on")
+	}
+
+	// Reset of a telemetry lab whose injection now fails still brings the lab back, with telemetry off.
+	if err := h.e.Stop(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	h.e.Telemetry.Generate = nil
+	if err := h.e.Start(ctx, "t0", ""); err != nil {
+		t.Fatal(err)
+	}
+	h.e.Telemetry.Generate = func([]byte) (map[string][]byte, error) { return nil, errors.New("boom") }
+	n := len(h.clab.topos)
+	if err := h.e.Reset(ctx); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	if len(h.clab.topos) != n+1 || hasTelemetryNodes(h.clab.topos[n]) {
+		t.Fatalf("reset must redeploy without telemetry")
+	}
+	if st, _ := h.e.Store.Load(); st.Active["colima-mira"].Telemetry || st.Active["colima-mira"].GrafanaURL != "" {
+		t.Fatal("state not updated after fallback")
+	}
+}
+
+func TestResetUsesNewInjectURL(t *testing.T) {
+	h, _ := telemetryHarness(t, true)
+	ctx := context.Background()
+	if err := h.e.Start(ctx, "t0", ""); err != nil {
+		t.Fatal(err)
+	}
+	h.e.Telemetry.Getenv = func(k string) string {
+		if k == "MIRA_GRAFANA_PORT" {
+			return "14444"
+		}
+		return ""
+	}
+	if err := h.e.Reset(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := h.e.Store.Load(); st.Active["colima-mira"].GrafanaURL != "http://127.0.0.1:14444" {
+		t.Fatalf("url %q", st.Active["colima-mira"].GrafanaURL)
+	}
+}

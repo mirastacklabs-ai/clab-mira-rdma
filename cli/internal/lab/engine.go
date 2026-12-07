@@ -303,20 +303,38 @@ func (e *Engine) destroy(ctx context.Context, l *labspec.Lab, name string) error
 	return os.RemoveAll(dir)
 }
 
-func (e *Engine) deploy(ctx context.Context, l *labspec.Lab, name string, withTelemetry bool) error {
+// injectOrFallback injects telemetry into the extracted lab in dir. A failure is a warning, not an error: the
+// pristine lab is extracted again and the lab continues without telemetry (the returned result is nil).
+func (e *Engine) injectOrFallback(l *labspec.Lab, name, dir string) (*telemetry.Result, string, error) {
+	res, err := e.inject(l, name, dir)
+	if err == nil {
+		for _, w := range res.Warnings {
+			e.printf("warning: telemetry: %s\n", w)
+		}
+		return &res, dir, nil
+	}
+	e.printf("warning: telemetry setup failed (%v); continuing without telemetry\n", err)
+	dir, err = e.extract(l, name) // drop any partial edit of the topology
+	return nil, dir, err
+}
+
+// deploy re-extracts the lab and deploys it. With withTelemetry it injects the telemetry nodes; the result is nil
+// when telemetry is off or its setup failed (the lab is then deployed without it).
+func (e *Engine) deploy(ctx context.Context, l *labspec.Lab, name string, withTelemetry bool) (*telemetry.Result, error) {
 	dir, err := e.extract(l, name)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var res *telemetry.Result
 	if withTelemetry {
-		if _, err := e.inject(l, name, dir); err != nil {
-			return err
+		if res, dir, err = e.injectOrFallback(l, name, dir); err != nil {
+			return nil, err
 		}
 	}
 	if err := e.Clab.Deploy(ctx, dir, l.Topology, name); err != nil {
-		return err
+		return res, err
 	}
-	return e.waitReady(ctx, l, name)
+	return res, e.waitReady(ctx, l, name)
 }
 
 // waitReady retries every probe until it exits 0 or the ready timeout passes.
@@ -398,8 +416,8 @@ func (e *Engine) Start(ctx context.Context, labName, nameOverride string) error 
 	e.printf("Deploying %s as %q (this can take a minute)...\n", l.ID, name)
 	dir, err := e.extract(l, name)
 	if err == nil && e.Telemetry.Enabled {
-		var res telemetry.Result
-		if res, err = e.inject(l, name, dir); err == nil {
+		var res *telemetry.Result
+		if res, dir, err = e.injectOrFallback(l, name, dir); err == nil && res != nil {
 			act.Telemetry, act.GrafanaURL = true, res.URL
 			err = e.Store.Save(st)
 		}
@@ -469,9 +487,13 @@ func (e *Engine) Check(ctx context.Context, task string) (*labspec.Lab, []Result
 		}
 		keep = func(c labspec.Check) bool { return c.Task == task }
 	}
-	rs := e.runChecks(ctx, l, a.Name, keep)
-	if err := e.recordResults(ctx, a.Name, rs); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: could not record check results: %v\n", err)
+	name, started := a.Name, a.Started
+	rs := e.runChecks(ctx, l, name, keep)
+	// A cancelled run (Ctrl-C, panel shutdown) holds "context canceled" failures: never record those.
+	if ctx.Err() == nil {
+		if err := e.recordResults(ctx, name, started, rs); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: could not record check results: %v\n", err)
+		}
 	}
 	return l, rs, nil
 }
@@ -511,7 +533,9 @@ func (e *Engine) Hint(ctx context.Context, checkID string) error {
 		return fmt.Errorf("lab %s has no check %q", l.ID, checkID)
 	}
 	rs := e.runChecks(ctx, l, a.Name, func(c labspec.Check) bool { return checkID == "" || c.ID == checkID })
-	a.setResults(rs, e.Now()) // saved below, or by the next save of this command
+	if ctx.Err() == nil {
+		a.setResults(rs, e.Now()) // saved below, or by the next save of this command
+	}
 	var target *labspec.Check
 	for _, r := range rs {
 		if !r.Pass {
@@ -530,7 +554,7 @@ func (e *Engine) Hint(ctx context.Context, checkID string) error {
 		}
 		return e.Store.Save(st)
 	}
-	n := a.Hints[target.ID]
+	n := max(a.Hints[target.ID], 0)
 	if n >= len(target.Hints) {
 		e.printf("%s: no more hints. Last hint (%d/%d): %s\n", target.ID, len(target.Hints), len(target.Hints), target.Hints[len(target.Hints)-1])
 		return e.Store.Save(st)
@@ -564,7 +588,16 @@ func (e *Engine) Reset(ctx context.Context) error {
 	if err := e.Store.Save(st); err != nil {
 		return err
 	}
-	if err := e.deploy(ctx, l, a.Name, a.Telemetry); err != nil {
+	res, err := e.deploy(ctx, l, a.Name, a.Telemetry)
+	if res != nil {
+		a.Telemetry, a.GrafanaURL = true, res.URL
+	} else if a.Telemetry {
+		a.Telemetry, a.GrafanaURL = false, ""
+	}
+	if serr := e.Store.Save(st); serr != nil && err == nil {
+		err = serr
+	}
+	if err != nil {
 		return err
 	}
 	e.printf("Lab %s is back to its starting state.\n", l.ID)

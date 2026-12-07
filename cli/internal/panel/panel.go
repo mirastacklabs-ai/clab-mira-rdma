@@ -10,10 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"mime"
 	"net"
 	"net/http"
-	"net/url"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -119,6 +119,13 @@ func jsonErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
 }
 
+// internalErr logs err (which may name local paths) to stderr and tells the browser only a generic message and a
+// short code.
+func internalErr(w http.ResponseWriter, code int, what, short string, err error) {
+	log.Printf("panel: %s: %v", what, err)
+	writeJSON(w, code, map[string]string{"error": what + " failed (see the mira lab panel terminal)", "code": short})
+}
+
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -149,10 +156,8 @@ func (s *server) static(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", f.ctyp)
 	if r.URL.Path == "/" {
 		frame := "'none'"
-		if d, err := s.b.StatusDoc(); err == nil && d.Telemetry {
-			if u, err := url.Parse(d.GrafanaURL); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
-				frame = u.Scheme + "://" + u.Host
-			}
+		if d, err := s.b.StatusDoc(); err == nil && d.Telemetry && lab.ValidGrafanaURL(d.GrafanaURL) {
+			frame = d.GrafanaURL
 		}
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "+
 			"connect-src 'self'; frame-src "+frame+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -168,7 +173,7 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := s.b.StatusDoc()
 	if err != nil {
-		jsonErr(w, http.StatusConflict, err.Error())
+		internalErr(w, http.StatusConflict, "reading the lab status", "no_lab", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
@@ -194,7 +199,7 @@ func (s *server) check(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := s.b.StatusDoc()
 	if err != nil {
-		jsonErr(w, http.StatusConflict, err.Error())
+		internalErr(w, http.StatusConflict, "reading the lab status", "no_lab", err)
 		return
 	}
 	var tasks []string
@@ -214,7 +219,7 @@ func (s *server) check(w http.ResponseWriter, r *http.Request) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Minute))
 	rs, err := s.b.Check(r.Context(), task)
 	if err != nil {
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, http.StatusInternalServerError, "running the checks", "check_failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"task": task, "results": rs, "all_pass": lab.AllPass(rs)})
@@ -226,7 +231,7 @@ func (s *server) hint(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := s.b.StatusDoc()
 	if err != nil {
-		jsonErr(w, http.StatusConflict, err.Error())
+		internalErr(w, http.StatusConflict, "reading the lab status", "no_lab", err)
 		return
 	}
 	var checks []string
@@ -248,7 +253,7 @@ func (s *server) hint(w http.ResponseWriter, r *http.Request) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Minute))
 	text, err := s.b.HintText(r.Context(), id)
 	if err != nil {
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, http.StatusInternalServerError, "revealing the hint", "hint_failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"check": id, "text": text})
@@ -261,7 +266,11 @@ func Serve(ctx context.Context, b Backend, port int, onReady func(url string)) e
 		return err
 	}
 	actual := ln.Addr().(*net.TCPAddr).Port
+	// Requests run on baseCtx, cancelled at shutdown, so exec.CommandContext kills any docker exec in flight.
+	baseCtx, cancelBase := context.WithCancel(context.Background())
+	defer cancelBase()
 	srv := &http.Server{
+		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 		Handler:           NewHandler(b, actual),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
@@ -269,16 +278,28 @@ func Serve(ctx context.Context, b Backend, port int, onReady func(url string)) e
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}
+	stop, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
-		<-ctx.Done()
-		sc, c := context.WithTimeout(context.Background(), 3*time.Second)
+		defer close(stopped)
+		select {
+		case <-ctx.Done():
+		case <-stop:
+			return
+		}
+		cancelBase()
+		sc, c := context.WithTimeout(context.Background(), 5*time.Second)
 		defer c()
-		_ = srv.Shutdown(sc)
+		if srv.Shutdown(sc) != nil {
+			_ = srv.Close()
+		}
 	}()
 	if onReady != nil {
 		onReady(fmt.Sprintf("http://127.0.0.1:%d/", actual))
 	}
-	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	err = srv.Serve(ln)
+	close(stop)
+	<-stopped // Serve returns as soon as Shutdown starts: wait until in-flight requests are done
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/fstest"
 )
@@ -113,5 +114,83 @@ func TestAppendNodesRejectsClash(t *testing.T) {
 	_, _, err := AppendNodes([]byte("name: x\ntopology:\n  nodes:\n    vm:\n      image: a\n"), 13000)
 	if err == nil || !strings.Contains(err.Error(), "already has a node") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestResolveImageClabWay(t *testing.T) {
+	topo := `name: x
+topology:
+  defaults:
+    kind: linux
+  kinds:
+    linux:
+      image: mira-host:dev
+  groups:
+    sw:
+      image: ghcr.io/x/mira-switch:1
+  nodes:
+    h1: {}
+    s1: {group: sw}
+    s2: {image: mira-switch:2}
+    o1: {image: other:1}
+`
+	_, targets, err := AppendNodes([]byte(topo), 13000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, tg := range targets {
+		got[tg.Node] = tg.Port
+	}
+	want := map[string]int{"h1": HostPort, "s1": SwitchPort, "s2": SwitchPort}
+	if len(got) != len(want) {
+		t.Fatalf("targets %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: port %d, want %d", k, got[k], v)
+		}
+	}
+}
+
+func TestPrefixRejected(t *testing.T) {
+	for _, p := range []string{`prefix: ""`, `prefix: foo`} {
+		topo := "name: x\n" + p + "\ntopology:\n  nodes:\n    h1: {image: mira-host}\n"
+		if _, _, err := AppendNodes([]byte(topo), 13000); err == nil || !strings.Contains(err.Error(), "prefix") {
+			t.Errorf("%s: err %v", p, err)
+		}
+	}
+	topo := "name: x\nprefix: clab\ntopology:\n  nodes:\n    h1: {image: mira-host}\n"
+	if _, _, err := AppendNodes([]byte(topo), 13000); err != nil {
+		t.Errorf("prefix clab: %v", err)
+	}
+}
+
+func TestInjectWarnsWithoutTargetsAndSurvivesUmask(t *testing.T) {
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "t.clab.yml"), []byte("name: x\ntopology:\n  nodes:\n    a: {image: alpine}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Inject(Options{Dir: dir, Topology: "t.clab.yml", Lab: "x", Context: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Warnings) != 1 {
+		t.Errorf("warnings %v", res.Warnings)
+	}
+	for _, rel := range []string{"telemetry", "telemetry/grafana/provisioning/datasources", "telemetry/scrape.yml", "t.clab.yml"} {
+		fi, err := os.Stat(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := os.FileMode(0o644)
+		if fi.IsDir() {
+			want = 0o755
+		}
+		if fi.Mode().Perm() != want {
+			t.Errorf("%s mode %v, want %v", rel, fi.Mode().Perm(), want)
+		}
 	}
 }

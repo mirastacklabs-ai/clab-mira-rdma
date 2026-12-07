@@ -58,8 +58,9 @@ type Options struct {
 
 // Result tells the caller where Grafana will answer.
 type Result struct {
-	Port int
-	URL  string // http://127.0.0.1:<port>
+	Port     int
+	URL      string   // http://127.0.0.1:<port>
+	Warnings []string // non-fatal findings, for example "no scrape targets found"
 }
 
 // Port returns the host port Grafana is published on: per docker context so both lab VMs can run a lab at once
@@ -100,6 +101,10 @@ func Inject(o Options) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("%s: %w", o.Topology, err)
 	}
+	var warnings []string
+	if len(targets) == 0 {
+		warnings = append(warnings, "no mira-switch or mira-host nodes found in the topology; nothing will be scraped")
+	}
 	files := map[string][]byte{
 		path.Join(rootDir, scrapeFile):                                 ScrapeConfig(o.Lab, targets),
 		path.Join(rootDir, provisionDir, "datasources", "mira-vm.yml"): Datasource(o.Lab),
@@ -136,23 +141,44 @@ func Inject(o Options) (Result, error) {
 			files[path.Join(rootDir, dashboardsDir, name)] = b
 		}
 	}
-	if err := os.MkdirAll(filepath.Join(o.Dir, rootDir, dashboardsDir), 0o755); err != nil {
+	// Grafana runs as uid 472 and the VM daemon as another user: everything is world-readable, set explicitly
+	// because MkdirAll and WriteFile are subject to the umask (and WriteFile keeps the mode of an existing file).
+	if err := mkdirAllPerm(filepath.Join(o.Dir, rootDir, dashboardsDir), o.Dir); err != nil {
 		return Result{}, err
 	}
 	for rel, b := range files {
 		p := filepath.Join(o.Dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		if err := mkdirAllPerm(filepath.Dir(p), o.Dir); err != nil {
 			return Result{}, err
 		}
-		// Grafana runs as uid 472 and the VM daemon as another user: everything is world-readable.
-		if err := os.WriteFile(p, b, 0o644); err != nil {
+		if err := writeFilePerm(p, b); err != nil {
 			return Result{}, err
 		}
 	}
-	if err := os.WriteFile(topoPath, out, 0o644); err != nil {
+	if err := writeFilePerm(topoPath, out); err != nil {
 		return Result{}, err
 	}
-	return Result{Port: port, URL: "http://127.0.0.1:" + strconv.Itoa(port)}, nil
+	return Result{Port: port, URL: "http://127.0.0.1:" + strconv.Itoa(port), Warnings: warnings}, nil
+}
+
+// mkdirAllPerm creates dir (below base) and chmods every directory from base down to it to 0755.
+func mkdirAllPerm(dir, base string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for d := dir; d != base && len(d) > len(base); d = filepath.Dir(d) {
+		if err := os.Chmod(d, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeFilePerm(p string, b []byte) error {
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		return err
+	}
+	return os.Chmod(p, 0o644)
 }
 
 // Target is one scrape target: a topology node and its exporter port.
@@ -176,20 +202,18 @@ func AppendNodes(topo []byte, grafanaPort int) ([]byte, []Target, error) {
 	if nodes == nil || nodes.Kind != yaml.MappingNode {
 		return nil, nil, errors.New("topology has no topology.nodes map")
 	}
-	defImage := ""
-	if v := mapGet(mapGet(top, "defaults"), "image"); v != nil {
-		defImage = v.Value
+	// runner.ContainerName and the scrape config assume containerlab's default "clab-<lab>-<node>" names.
+	if v := mapGet(doc.Content[0], "prefix"); v != nil && v.Value != "clab" {
+		return nil, nil, fmt.Errorf("top-level prefix %q is not supported: mira expects container names clab-<lab>-<node>; remove the prefix key", v.Value)
 	}
+	defaults, kinds, groups := mapGet(top, "defaults"), mapGet(top, "kinds"), mapGet(top, "groups")
 	var targets []Target
 	for i := 0; i+1 < len(nodes.Content); i += 2 {
 		name := nodes.Content[i].Value
 		if name == vmNode || name == grafanaNode {
 			return nil, nil, fmt.Errorf("topology already has a node named %q", name)
 		}
-		image := defImage
-		if v := mapGet(nodes.Content[i+1], "image"); v != nil {
-			image = v.Value
-		}
+		image := resolveImage(nodes.Content[i+1], defaults, kinds, groups)
 		switch {
 		case strings.Contains(image, "mira-switch"):
 			targets = append(targets, Target{name, SwitchPort})
@@ -214,6 +238,7 @@ func AppendNodes(topo []byte, grafanaPort int) ([]byte, []Target, error) {
 				"GF_SECURITY_ALLOW_EMBEDDING":        "true",
 				"GF_ANALYTICS_REPORTING_ENABLED":     "false",
 				"GF_ANALYTICS_CHECK_FOR_UPDATES":     "false",
+				"GF_PLUGINS_PREINSTALL_DISABLED":     "true", // offline labs: do not fetch plugins at start
 			},
 			"binds": []string{
 				"./" + rootDir + "/" + provisionDir + ":/etc/grafana/provisioning:ro",
@@ -232,6 +257,39 @@ func AppendNodes(topo []byte, grafanaPort int) ([]byte, []Target, error) {
 		return nil, nil, err
 	}
 	return buf.Bytes(), targets, nil
+}
+
+// resolveImage resolves a node's image the containerlab way: node, then its group, then its kind (the kind itself
+// taken from node, group, defaults in that order), then topology.defaults.
+func resolveImage(node, defaults, kinds, groups *yaml.Node) string {
+	var group *yaml.Node
+	if g := mapGet(node, "group"); g != nil {
+		group = mapGet(groups, g.Value)
+	}
+	get := func(key string) string {
+		for _, n := range []*yaml.Node{node, group} {
+			if v := mapGet(n, key); v != nil {
+				return v.Value
+			}
+		}
+		return ""
+	}
+	if img := get("image"); img != "" {
+		return img
+	}
+	kind := get("kind")
+	if kind == "" {
+		if v := mapGet(defaults, "kind"); v != nil {
+			kind = v.Value
+		}
+	}
+	if v := mapGet(mapGet(kinds, kind), "image"); kind != "" && v != nil {
+		return v.Value
+	}
+	if v := mapGet(defaults, "image"); v != nil {
+		return v.Value
+	}
+	return ""
 }
 
 // ScrapeConfig renders scrape.yml: 2 s interval, one static target per node, addressed by container name.

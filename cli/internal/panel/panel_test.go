@@ -12,11 +12,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/lab"
 )
 
 type fake struct {
+	grafana    string // overrides the Grafana URL when set
+	failErr    error  // returned by Check and HintText when set
 	checkTasks []string
 	hints      []string
 	block      chan struct{} // when set, Check waits on it
@@ -28,13 +31,20 @@ func (f *fake) StatusDoc() (*lab.StatusDoc, error) {
 	if f.noLab {
 		return nil, errors.New("no active lab")
 	}
-	return &lab.StatusDoc{Lab: "m9", Title: "Nine", Name: "mira-m9", Telemetry: true, GrafanaURL: "http://127.0.0.1:13000",
+	g := "http://127.0.0.1:13000"
+	if f.grafana != "" {
+		g = f.grafana
+	}
+	return &lab.StatusDoc{Lab: "m9", Title: "Nine", Name: "mira-m9", Telemetry: true, GrafanaURL: g,
 		CurrentTask: "t1", Tasks: []lab.TaskDoc{{ID: "t1", Title: "One", Checks: []lab.CheckDoc{{ID: "t1-a", Desc: "a", Result: "fail", HintsTotal: 2}}},
 			{ID: "t2", Title: "Two", Checks: []lab.CheckDoc{{ID: "t2-b", Desc: "b", Result: "unknown"}}}}}, nil
 }
 
 func (f *fake) Check(ctx context.Context, task string) ([]lab.Result, error) {
 	f.checkTasks = append(f.checkTasks, task)
+	if f.failErr != nil {
+		return nil, f.failErr
+	}
 	if f.block != nil {
 		f.entered <- struct{}{}
 		<-f.block
@@ -44,6 +54,9 @@ func (f *fake) Check(ctx context.Context, task string) ([]lab.Result, error) {
 
 func (f *fake) HintText(_ context.Context, id string) (string, error) {
 	f.hints = append(f.hints, id)
+	if f.failErr != nil {
+		return "", f.failErr
+	}
 	return "hint 1/2 for " + id, nil
 }
 
@@ -223,5 +236,78 @@ func TestNoActiveLab(t *testing.T) {
 	}
 	if code, _, _ := do(t, "POST", ts.URL+"/api/check?task=t1", postHdr(addr)); code != 409 {
 		t.Errorf("check: %d", code)
+	}
+}
+
+func TestCSPFrameSrcOnlyLoopback(t *testing.T) {
+	for _, g := range []string{"https://evil.example", "http://evil.example:3000", "http://127.0.0.1:13000/x", "javascript:alert(1)"} {
+		ts, _ := start(t, &fake{grafana: g})
+		_, _, h := do(t, "GET", ts.URL+"/", nil)
+		if csp := h.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-src 'none';") {
+			t.Errorf("%s: csp %q", g, csp)
+		}
+	}
+}
+
+func TestErrorsDoNotLeakPaths(t *testing.T) {
+	secret := errors.New("open /Users/someone/.mira/state.json: permission denied")
+	ts, addr := start(t, &fake{failErr: secret})
+	for _, p := range []string{"/api/check?task=t1", "/api/hint?check=t1-a"} {
+		code, body, _ := do(t, "POST", ts.URL+p, postHdr(addr))
+		if code != 500 || strings.Contains(body, "/Users") || !strings.Contains(body, `"code"`) {
+			t.Errorf("%s: %d %s", p, code, body)
+		}
+	}
+	ts, _ = start(t, &fake{noLab: true})
+	if _, body, _ := do(t, "GET", ts.URL+"/api/status", nil); strings.Contains(body, "no active lab") {
+		t.Errorf("status leaks the raw error: %s", body)
+	}
+}
+
+type blockingBackend struct {
+	fake
+	started chan struct{}
+	ended   chan error
+}
+
+func (b *blockingBackend) Check(ctx context.Context, _ string) ([]lab.Result, error) {
+	close(b.started)
+	<-ctx.Done() // like exec.CommandContext: only returns once the request context is cancelled
+	b.ended <- ctx.Err()
+	return nil, ctx.Err()
+}
+
+func TestServeShutdownCancelsAndWaits(t *testing.T) {
+	b := &blockingBackend{started: make(chan struct{}), ended: make(chan error, 1)}
+	ctx, cancel := context.WithCancel(context.Background())
+	url := make(chan string, 1)
+	done := make(chan error, 1)
+	go func() { done <- Serve(ctx, b, 0, func(u string) { url <- u }) }()
+	u := <-url
+	go func() {
+		req, _ := http.NewRequest("POST", u+"api/check?task=t1", strings.NewReader("{}"))
+		req.Header.Set("Origin", strings.TrimSuffix(u, "/"))
+		req.Header.Set("Content-Type", "application/json")
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	<-b.started
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve did not return")
+	}
+	select {
+	case err := <-b.ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("handler ctx err %v", err)
+		}
+	default:
+		t.Error("Serve returned before the in-flight handler finished")
 	}
 }

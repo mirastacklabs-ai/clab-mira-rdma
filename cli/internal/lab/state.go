@@ -68,6 +68,16 @@ func (s Store) Load() (State, error) {
 	if st.Active == nil {
 		st.Active = map[string]*Active{}
 	}
+	for _, a := range st.Active {
+		if a == nil {
+			continue
+		}
+		for id, n := range a.Hints {
+			if n < 0 {
+				a.Hints[id] = 0
+			}
+		}
+	}
 	return st, nil
 }
 
@@ -106,13 +116,17 @@ func (a *Active) setResults(rs []Result, now time.Time) {
 		a.Results = map[string]CheckRecord{}
 	}
 	for _, r := range rs {
+		if r.Errored {
+			continue // could not run (exec failure): not a verdict on the lab, keep the earlier result
+		}
 		a.Results[r.ID] = CheckRecord{Pass: r.Pass, Reason: r.Reason, Time: now.UTC()}
 	}
 }
 
 // recordResults stores rs under the lab named name: it re-reads the state under the lock so a concurrent writer
-// (the panel and the CLI, or a hint) is not overwritten, and skips silently if that lab is gone.
-func (e *Engine) recordResults(ctx context.Context, name string, rs []Result) error {
+// (the panel and the CLI, or a hint) is not overwritten, and skips silently if that lab is gone or was reset since
+// the run began (started identifies the instance).
+func (e *Engine) recordResults(ctx context.Context, name string, started time.Time, rs []Result) error {
 	unlock, err := e.lock(ctx)
 	if err != nil {
 		return err
@@ -123,8 +137,8 @@ func (e *Engine) recordResults(ctx context.Context, name string, rs []Result) er
 		return err
 	}
 	a := st.Active[key(e.Context)]
-	if a == nil || a.Name != name {
-		return nil
+	if a == nil || a.Name != name || !a.Started.Equal(started) {
+		return nil // gone, or reset/restarted since the checks began: they ran against the old instance
 	}
 	a.setResults(rs, e.Now())
 	return e.Store.Save(st)
