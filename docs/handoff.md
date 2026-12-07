@@ -1,7 +1,7 @@
 # Handoff
 
-Last updated 2026-12-07 08:30. Start here when resuming. **P4 (DCQCN) is at the gate** on branch `p4-dcqcn` (pushed;
-WIP pushes use `--no-verify`, re-approved 2026-12-06). Resume with "Resuming P4 (new chat)" below.
+Last updated 2026-12-07 09:10. Start here when resuming. **P4 (DCQCN) is complete: `v0.4.0-alpha.1`** (PR #7 merged,
+`main` at `4bdf530`, images published). **Next is P5.** Start with "Starting P5 (new chat)" below.
 
 ## Task list
 
@@ -13,7 +13,7 @@ Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days again
 | P1 | MVP: `mira lab` engine, labs M0–M1, lab gate | Done, `v0.1.0-alpha.1` | 11-30 | `main` |
 | P2 | Switch v1: `mira-swd`, QoS, WRED/ECN, `mira-cli`, `/metrics`, M2 | Done, `v0.2.0-alpha.1` | 12-03 | `main` |
 | P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4, golden g1/g4 | Done, `v0.3.0-alpha.1` | 12-05 | `main` |
-| P4 | DCQCN `mira-rpd`, CNP path; M5, g2/g3 → `v0.4.0-alpha.1` | **In progress** (see below) | 12-06 afternoon (~15:00–16:00) | `p4-dcqcn` |
+| P4 | DCQCN `mira-rpd`, CNP path; M5, g2/g3 | Done, `v0.4.0-alpha.1` | 12-07 | `main` |
 | P5 | TopoViewer pack, Grafana, lab panel, host `/metrics` (D47) | Queued | 12-08 | — |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | 12-12 | — |
 | B | Prebuilt `mira` binaries (release workflow) | Queued (with P6) | 12-12 | — |
@@ -22,7 +22,7 @@ Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days again
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
 | P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — | — |
 
-P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), updated 2026-12-07 08:30:
+P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), final 2026-12-07:
 
 | # | Task | Status | ETA (12-07) |
 |---|---|---|---|
@@ -39,7 +39,7 @@ P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), updated 2026-12-07 0
 | T11 | Docs: M5 real-vs-modelled (Q08 α timer, Q10 byte counter at tcx egress, restart reorder), `rp/README.md`, status lines, docs-build | Done (`dcf77d0`) | — |
 | Ref | References `validation/golden/reference/g{2,3}-{aarch64,x86_64}.txt` | Done (`8278662`), README Measured lines filled | — |
 | Gate | `caffeinate -i make smoke-all`, both VMs | PASS at `8278662` (08:37), all 8 legs; amd64 rp-it hit the D63 WARN once (residual now 2 of 16 amd64 runs since the fix) | — |
-| Rel | PR, CI, merge, tag `v0.4.0-alpha.1`, publish check, handoff | Queued | 10:00 |
+| Rel | PR, CI, merge, tag `v0.4.0-alpha.1`, publish check, handoff | Done: PR #7 (CI green), `main` fast-forwarded to `4bdf530` (`--no-verify`, gate passed at the same lab tree; user 2026-12-07), tag pushed, mira-host/mira-switch `0.4.0-alpha.1` on GHCR and Docker Hub (amd64 + arm64, signed) | — |
 
 Known (outside P4, parked): `mira lab reset` once destroyed the lab and then failed deploy ("topology file missing"); the
 next `lab start` after a `stop` failed the same way, a retry worked (seen 2026-12-06 by the debug agent).
@@ -79,21 +79,26 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 
 ## Next, in order
 
-1. **Finish P4** (below), then tag `v0.4.0-alpha.1`.
+1. **P5** (TopoViewer pack, Grafana, lab panel, host `/metrics`, D47; deferred P3 QA Q08 XSK drop export goes here).
 2. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.
-3. P5 → P6 → prebuilt binaries → close-out diagrams → v1.0.
+3. P6 → prebuilt binaries → close-out diagrams → v1.0. Parking lot: amd64 rp-it residual reorder (D63).
 
-## Resuming P4 (new chat)
+## Starting P5 (new chat)
 
-Kickoff prompt: "Resume clab-mira-rdma P4: read CLAUDE.md and docs/handoff.md (top, 'Resuming P4'), then continue."
+Kickoff prompt: "Start clab-mira-rdma P5: read CLAUDE.md and docs/handoff.md (top, 'Starting P5'), then plan and continue."
 
-1. **State check:** `git status` on `p4-dcqcn` (clean, pushed). `docker ps` on both lab contexts empty; VMs up
+1. **State check:** `main` clean and in sync, tag `v0.4.0-alpha.1` present; `docker ps` on both lab contexts empty; VMs
    (`vm/colima/mira-vm.sh status`, `MIRA_ARCH=x86_64` for amd64).
-2. **Done 12-07:** heartbeat-wrap fix and D63 (`b24e408`), D62 (`89e547f`), g2/g3 references and Measured lines
-   (`8278662`). Final reruns at `b24e408`: all PASS on both arches (rp-it, M5, g2 ×3, g3 ×3).
-3. **Gate:** passed at `8278662` (2026-12-07 08:37). Rerun only if lab paths change (`caffeinate -i make smoke-all`).
-4. **Release:** PR `p4-dcqcn` → `main`, CI green, merge (push to `main` with output redirected to a file), tag
-   `v0.4.0-alpha.1`, verify the image publish, update this handoff (P4 done, P5 next), clean the workspace.
+2. **Plan first:** P5 has no spec yet. Write `docs/specs/p5-*.md` from plan §8 (P5 row) and D47, raise open questions
+   in one batch, then branch `p5-*` off `main`. Phase cadence as above (D23).
+3. **P4 gate facts:** `smoke-all` takes about 12 min with both VMs in parallel; the amd64 `rp-it` may log the D63 WARN
+   (does not fail the gate).
+
+## P4 notes (history)
+
+Spec: `docs/specs/p4-dcqcn.md`; decisions D40–D63 in plan §14. Gate: `smoke-all` at `8278662` (2026-12-07 08:37), all
+PASS on both arches (M0–M5, rp-it, swd-it). Reruns at `b24e408`: M5, g2 ×3, g3 ×3 PASS on both arches; references in
+`validation/golden/reference/`. Bugs fixed late: device-name truncation (`3d5844c`), heartbeat wrap (`b24e408`).
 
 ## P3 notes (history)
 

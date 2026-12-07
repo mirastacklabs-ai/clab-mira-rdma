@@ -4,7 +4,7 @@ Open-source, laptop-runnable Containerlab platform for learning RDMA (RoCEv2, PF
 fabric design and troubleshooting for AI workloads. Real Linux RDMA stack on hosts, simulated switch silicon.
 
 - Plan, architecture, phases and decisions D1–D27: [docs/plan.md](docs/plan.md). Read it before design work.
-- Repo: `github.com/mirastacklabs-ai/clab-mira-rdma`. **Status: P3 (lossless, v0.3.0-alpha.1) complete; next is P4 (DCQCN).**
+- Repo: `github.com/mirastacklabs-ai/clab-mira-rdma`. **Status: P4 (DCQCN, v0.4.0-alpha.1) complete; next is P5.**
   Resume from [docs/handoff.md](docs/handoff.md).
 
 ## Golden rule: the main session orchestrates
