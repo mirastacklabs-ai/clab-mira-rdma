@@ -2,7 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # mira-host-init: create a soft-RDMA device (rxe or siw) on a netdev, then exec the command.
 #   MIRA_RDMA          rxe|siw|none (default rxe)
-#   MIRA_RDMA_NETDEV   netdev to attach to (default eth1)
+#   MIRA_RDMA_NETDEV   netdev(s) to attach to, one soft-RDMA device each (default eth1). A space- or comma-separated
+#                      list (D81, "eth1 eth2") makes a multi-NIC host. The first entry is the primary: it keeps the
+#                      single-NIC device name, is what `mira-dev` prints, and is the only netdev the PFC/DCQCN agents
+#                      and the exporter attach to (their BPF pins are per host). Other entries get the name
+#                      <type>-<lab>-<node>-<netdev>-<hash>; `mira-dev <netdev>` prints the device of any listed netdev.
+#                      /run/mira/rdma-dev holds the primary device; /run/mira/rdma-devs holds "<netdev> <device>" lines
 #   MIRA_NETDEV_TIMEOUT  seconds to wait for the netdev (default 60)
 #   MIRA_PFC           on|off (default on): start the host PFC agent (mira-pfcd, rp/) on the netdev; with no
 #                      priority enabled (mira-dcb pfc set ...) it never holds a packet
@@ -20,7 +25,10 @@ log() { echo "mira-host-init: $*"; }
 die() { echo "mira-host-init: ERROR: $*" >&2; exit 1; }
 
 MIRA_RDMA="${MIRA_RDMA:-rxe}"
-NETDEV="${MIRA_RDMA_NETDEV:-eth1}"
+NETDEVS_RAW="${MIRA_RDMA_NETDEV:-eth1}"
+read -r -a NETDEVS <<<"${NETDEVS_RAW//,/ }"
+((${#NETDEVS[@]})) || die "MIRA_RDMA_NETDEV is empty"
+NETDEV="${NETDEVS[0]}"   # primary
 TIMEOUT="${MIRA_NETDEV_TIMEOUT:-60}"
 
 case "$MIRA_RDMA" in
@@ -39,12 +47,17 @@ fi
 log "kernel module $mod present"
 
 # Containerlab attaches data links after the container starts.
-for ((i = 0; i < TIMEOUT; i++)); do
-  [[ -e "/sys/class/net/$NETDEV" ]] && break
-  sleep 1
+for nd in "${NETDEVS[@]}"; do
+  for ((i = 0; i < TIMEOUT; i++)); do
+    [[ -e "/sys/class/net/$nd" ]] && break
+    sleep 1
+  done
+  [[ -e "/sys/class/net/$nd" ]] || die "netdev '$nd' did not appear within ${TIMEOUT}s (is the link wired in the topology?)"
+  log "netdev $nd present"
 done
-[[ -e "/sys/class/net/$NETDEV" ]] || die "netdev '$NETDEV' did not appear within ${TIMEOUT}s (is the link wired in the topology?)"
-log "netdev $NETDEV present"
+if ((${#NETDEVS[@]} > 1)); then
+  log "multi-NIC host: ${NETDEVS[*]} (primary $NETDEV; PFC/DCQCN agents and the exporter run on the primary only)"
+fi
 
 case "${MIRA_PFC:-on}" in
   on)
@@ -75,26 +88,55 @@ if [[ -n "$lab" && -n "$node" ]]; then
   base="${lab}-${node}"; base="${base//[^A-Za-z0-9_-]/-}"
   base="${MIRA_RDMA}-${base}"
   name="${base:0:56}-${h}"   # 56 + '-' + 6 = 63 max
+  hashkey="$lab/$node"
   how="containerlab lab+node"
 else
   host="${HOSTNAME:-$(cat /proc/sys/kernel/hostname)}"
   name="${MIRA_RDMA}-${host//[^A-Za-z0-9_-]/-}"
   name="${name:0:63}"
+  base="$name"; hashkey="$host"
   how="hostname fallback (no CLAB_LABEL_* variables)"
 fi
 log "device naming: $how"
+pname="$name"; pbase="$base"
 
-# A container restart re-runs this script in the same netns: reuse a device already bound to NETDEV.
-if rdma link show "$name/1" 2>/dev/null | awk -v n="$NETDEV" '$NF == n {f=1} END{exit !f}'; then
-  log "device $name exists on $NETDEV; reusing"
-elif err=$(rdma link add "$name" type "$MIRA_RDMA" netdev "$NETDEV" 2>&1); then
-  log "created $MIRA_RDMA device $name on $NETDEV"
-else
-  if [[ "$err" == *"Too many open files in system"* ]]; then
-    die "device name '$name' already exists (RDMA devices are shared across containers; lab and node names must be unique). Raw error: $err"
+# create_dev <netdev> <primary 1|0>: one soft-RDMA device per netdev. A container restart re-runs this script in the
+# same netns: reuse a device already bound to the netdev. The primary keeps the single-NIC name; the others append
+# the netdev and a hash that includes the netdev, so names stay unique and within 63 chars.
+create_dev() {
+  local nd="$1" primary="$2" h dname err sfx
+  if [[ "$primary" == 1 ]]; then
+    dname="$pname"
+  else
+    h="$(printf '%s' "$hashkey/$nd" | sha256sum | cut -c1-6)"
+    sfx="-${nd//[^A-Za-z0-9_-]/-}-${h}"
+    dname="${pbase:0:$((63 - ${#sfx}))}${sfx}"
   fi
-  die "rdma link add $name failed: $err"
-fi
+  if rdma link show "$dname/1" 2>/dev/null | awk -v n="$nd" '$NF == n {f=1} END{exit !f}'; then
+    log "device $dname exists on $nd; reusing"
+  elif err=$(rdma link add "$dname" type "$MIRA_RDMA" netdev "$nd" 2>&1); then
+    log "created $MIRA_RDMA device $dname on $nd"
+  else
+    if [[ "$err" == *"Too many open files in system"* ]]; then
+      die "device name '$dname' already exists (RDMA devices are shared across containers; lab and node names must be unique). Raw error: $err"
+    fi
+    die "rdma link add $dname failed: $err"
+  fi
+  printf '%s %s\n' "$nd" "$dname" >> /run/mira/rdma-devs.tmp 2>/dev/null || true
+  if [[ "$primary" == 1 ]]; then PRIMARY_NAME="$dname"; fi
+  return 0
+}
+
+mkdir -p /run/mira 2>/dev/null || true
+: > /run/mira/rdma-devs.tmp 2>/dev/null || true
+PRIMARY_NAME=""
+first=1
+for nd in "${NETDEVS[@]}"; do
+  create_dev "$nd" "$first"
+  first=0
+done
+name="$PRIMARY_NAME"
+mv /run/mira/rdma-devs.tmp /run/mira/rdma-devs 2>/dev/null || log "WARNING: cannot write /run/mira/rdma-devs"
 
 # Tell the DCQCN agent which RDMA device is this port's (devices are visible in every netns).
 { mkdir -p /run/mira && printf '%s\n' "$name" > /run/mira/rdma-dev; } || log "WARNING: cannot write /run/mira/rdma-dev"
