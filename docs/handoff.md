@@ -32,7 +32,7 @@ P5 tasks (spec [specs/p5-observability.md](specs/p5-observability.md) §9), 2026
 | T2 | `mira-host-exporter` (`:9102`) | Running |
 | T3, T4 | Telemetry injection (arm64 VM), dashboard bundles (containers) | Running |
 | T5–T9 | Topology generator, lab panel, `obs-it`, TopoViewer pack, docs | Queued |
-| — | Upstream question (D74): posted by the user as [containerlab-app#178](https://github.com/srl-labs/containerlab-app/issues/178) (2026-12-07); check for replies, P5 doesn't wait | Done |
+| — | Upstream question (D74): posted by the user as [containerlab-app#178](https://github.com/srl-labs/containerlab-app/issues/178) and [containerlab#3674](https://github.com/srl-labs/containerlab/issues/3674) (2026-12-07); check for replies, P5 doesn't wait | Done |
 
 P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), final 2026-12-07:
 
