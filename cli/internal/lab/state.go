@@ -21,7 +21,7 @@ type Active struct {
 	Context string         `json:"context"`
 	Started time.Time      `json:"started"`
 	RunID   string         `json:"run_id,omitempty"` // run directory below the lab dir; fresh per start/reset
-	Hints   map[string]int `json:"hints,omitempty"` // check id -> hints revealed
+	Hints   map[string]int `json:"hints,omitempty"`  // check id -> hints revealed
 
 	// Results holds the last result of every check that has run (P5, D71); absent in older state files.
 	Results map[string]CheckRecord `json:"results,omitempty"`

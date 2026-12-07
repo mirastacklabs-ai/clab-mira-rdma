@@ -183,10 +183,10 @@ checks:
       - "Both spines announce the subnets of leaf2; ECMP needs both sessions up (as-path multipath-relax and maximum-paths are already set)."
   - id: t3-fields
     task: t3
-    desc: "leaf1 hashes the UDP source port too (ECMP.global.hash_fields in the saved config contains src_port)"
+    desc: "leaf1 hashes the UDP source port too (ECMP.global.hash_fields in the running config contains src_port)"
     node: leaf1
     cmd: |-
-      jq -r '.ECMP.global.hash_fields' /etc/mira/config_db.json 2>/dev/null | grep -c src_port || true
+      mira-cli show runningconfiguration 2>/dev/null | jq -r '.ECMP.global.hash_fields' 2>/dev/null | grep -c src_port || true
     expect:
       number: {regex: '^(\d+)', op: ">=", value: 1}
     hints:
