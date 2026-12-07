@@ -146,6 +146,10 @@ rp-build: host-exporter-dist ## Build mira-pfcd + mira-dcb + pfc.bpf.o + mira-rp
 rp-test: ## Unit + property tests of rp/dcqcn (DCQCN math, fluid model, CNP + ICRC, QP table parser) in the bpf-c image; builds into /tmp, leaves nothing behind
 	$(BPF_C_RUN) sh -c 'cd /w/rp/dcqcn && make test'
 
+.PHONY: traffic-test
+traffic-test: ## Pure-logic tests of traffic/ (schedules, statistics, JSON, CLI, control wire format; ASan + UBSan) in the bpf-c image; leaves nothing behind
+	$(BPF_C_RUN) sh -c 'cd /w/traffic && make test'
+
 MIRA_SWITCH_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-switch:dev
 
 image-mira-switch: ## Build mira-switch from prebuilt binaries (run swd-dist first; DOCKER="docker --context colima-mira[-amd64]")
