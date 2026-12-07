@@ -368,3 +368,11 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 | D73 | TopoViewer pack | Per-lab annotations, `graph-icon` labels, node-template snippet and docs; no fork (2026-12-07) |
 | D74 | Upstream contact | Question on external metric feeds posted by the user as srl-labs/containerlab-app#178 and srl-labs/containerlab#3674; P5 doesn't wait (user, 2026-12-07) |
 | D75 | P5 release | `v0.5.0-alpha.1` (2026-12-07) |
+| D76 | `mira-traffic` | C verbs tool (rdma-cm, persistent QP mesh, TCP barriers, JSON JCT) built in the `mira-host` perftest stage. Spec [specs/p6-curriculum.md](specs/p6-curriculum.md) (user, 2026-12-07) |
+| D77 | `mira-ibsim` shape | Multi-container: ibsim fabric node + two OpenSM nodes + admin node from one image; distro ibsim; spike first, single-container SMs as fallback (user, 2026-12-07) |
+| D78 | M10 format | Four fixed tickets written as symptom reports, 2–3 mixed faults each; random fault generator parked (user, 2026-12-07) |
+| D79 | v1.0 release | P6 merge tags `v1.0.0-rc.1` (images, binaries, docs on GitHub Pages via mike); `v1.0.0` after task C (user, 2026-12-07) |
+| D80 | M6 underlay | FRR eBGP unnumbered in `mira-switch` (`MIRA_FRR=1`); `swd` honours `ECMP.hash_fields` (2026-12-07) |
+| D81 | Multi-NIC hosts | `MIRA_RDMA_NETDEV` takes a list, one soft-RDMA device per netdev (2026-12-07) |
+| D82 | P6 check style | Balance, JCT and loss checks are relative within one run; no absolute rates (2026-12-07) |
+| D83 | VM scheduling | Measuring runs hold a lab VM alone; functional runs (M9, FRR, builds) may share it (2026-12-07) |

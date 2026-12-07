@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-07 11:00. Start here when resuming. **P5 (GUI + observability) is complete: `v0.5.0-alpha.1`**
+Last updated 2026-12-07 11:00 (P6 table added the same day). Start here when resuming. **P5 (GUI + observability) is complete: `v0.5.0-alpha.1`**
 (PR #8 merged, `main` at `ed4b69c`, images published). **Next is P6.** Start with "Starting P6 (new chat)" below.
 
 ## Task list
@@ -15,12 +15,32 @@ Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days again
 | P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4, golden g1/g4 | Done, `v0.3.0-alpha.1` | 12-05 | `main` |
 | P4 | DCQCN `mira-rpd`, CNP path; M5, g2/g3 | Done, `v0.4.0-alpha.1` | 12-07 | `main` |
 | P5 | Telemetry nodes, Grafana dashboards, live topology overlay, lab panel, host exporter | Done, `v0.5.0-alpha.1` | 12-07 | `main` |
-| P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | 12-12 | — |
+| P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **`v1.0.0-rc.1`** (D79) | In progress: spec agreed | 12-12 | `p6-curriculum` |
 | B | Prebuilt `mira` binaries (release workflow) | Queued (with P6) | 12-12 | — |
-| C | Close-out: diagrams refresh | Queued (last) | 12-13; v1.0 ~12-13 (buffer 12-15) | — |
+| C | Close-out: diagrams refresh, then tag **`v1.0.0`** (D79) | Queued (last) | 12-13; v1.0.0 ~12-13 (buffer 12-15) | — |
 | K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | ~0.5 day after release | — |
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
 | P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — | — |
+
+P6 tasks (spec [specs/p6-curriculum.md](specs/p6-curriculum.md) §12), 2026-12-07:
+
+| # | Task | Status | ETA |
+|---|---|---|---|
+| — | Spec, D76–D83 (plan §14) | Done | 12-07 |
+| T1 | Spike: `mira-ibsim` feasibility (arm64 VM) | Queued (wave 1) | 12-07 |
+| T2 | `swd` honours `ECMP.hash_fields` | Queued (wave 1) | 12-07 |
+| T3 | `mira-traffic` (C) + `mira-host` stage | Queued (wave 1) | 12-08 |
+| T4 | `mira-switch` FRR (`MIRA_FRR=1`); multi-NIC hosts (D81) | Queued (wave 1) | 12-08 |
+| T5 | Task B: goreleaser + `release.yml` | Queued (wave 1) | 12-08 |
+| T6 | `mira-ibsim` image, `mira-ibfab`, M9 | Queued (wave 2) | 12-09 |
+| T7 | M8 iWARP vs RoCEv2 + g6 | Queued (wave 2) | 12-09 |
+| T8 | M6 AI fabric design + g5 | Queued (wave 2) | 12-09 |
+| T9 | M7 AI traffic patterns + `traffic-it` | Queued (wave 2) | 12-10 |
+| T10 | M10 capstone (4 tickets) | Queued (wave 3) | 12-10 |
+| T12 | `smoke-all` legs, `mira-ibsim` image CI | Queued (wave 3) | 12-10 |
+| T11 | Docs site complete, mike + Pages (enable Pages at release) | Queued (wave 4) | 12-11 |
+| QA | R1 traffic, R2 labs, R3 release workflow (Opus) | Queued | 12-11 |
+| Gate/Rel | `smoke-all`, PR, merge (user OK), tag `v1.0.0-rc.1` | Queued | 12-12 |
 
 P5 tasks (spec [specs/p5-observability.md](specs/p5-observability.md) §9), 2026-12-07:
 
