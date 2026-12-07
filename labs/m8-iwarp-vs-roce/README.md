@@ -67,7 +67,7 @@ during the iWARP run (reset the history with `nstat -n` before each iWARP run):
 rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_before.txt   # then stat_1.txt after
 # c1, around each iWARP run
 nstat -n
-nstat -az TcpRetransSegs > /root/results/tcp_1.txt                           # tcp_0.txt for the 0% run
+nstat -z TcpRetransSegs > /root/results/tcp_1.txt                           # tcp_0.txt for the 0% run
 ```
 
 The checks require RoCE to fall far below its own baseline, iWARP to keep a good part of its own, and the ratio
@@ -156,9 +156,9 @@ iWARP keeps the network simple and pays with a heavier NIC.
 ## What's real vs modelled
 
 - **Real:** the Linux rxe RoCEv2 stack with its go-back-N retransmission and counters; the Linux siw iWARP stack on the
-  kernel's real TCP, with SACK, fast retransmit and congestion control; the `netem` loss; the PFC and queue behaviour
-  of the mira-switch data plane from M3.
-- **Modelled, not real hardware:** both devices are software. siw is a kernel iWARP implementation on top of the
+  kernel's real TCP, with SACK, fast retransmit and congestion control; the `netem` loss.
+- **Modelled, not real hardware:** the switch (its PFC and queue behaviour come from the mira-switch data plane of M3, a
+  userspace model at a scaled rate); both devices are software. siw is a kernel iWARP implementation on top of the
   regular TCP stack, not an offload NIC, so it has no TCP offload engine and shares the CPU with the application; rxe
   is a software RoCEv2. Absolute rates and latencies (and even the order of the two latencies) are CPU-bound and
   differ between machines. Round trips are microseconds, much shorter than in a real data centre, which flatters

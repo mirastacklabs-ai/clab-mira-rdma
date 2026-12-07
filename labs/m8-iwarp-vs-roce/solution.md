@@ -16,7 +16,7 @@ ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 | 
 
 On Apple Silicon (1 Gb/s port) both reach about 100 to 110 MiB/s; on the emulated amd64 VM (200 Mb/s port) about 15
 to 20 MiB/s. The ratio iWARP / RoCE is close to 1 in both cases (measured 0.9 and 0.8). Run `nstat -n` on c1 before
-the iWARP run, and save `nstat -az TcpRetransSegs > /root/results/tcp_0.txt` after it: that is the 0% reference for the
+the iWARP run, and save `nstat -z TcpRetransSegs > /root/results/tcp_0.txt` after it: that is the 0% reference for the
 retransmission check.
 
 ## Task 2: Loss sweep
@@ -29,7 +29,7 @@ tc qdisc replace dev eth1 root netem loss 1%; tc qdisc replace dev eth2 root net
 # c2: rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_before.txt
 # repeat the RoCE test: roce_1.txt
 # c2: rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_1.txt
-# c1: nstat -n; repeat the iWARP test: iwarp_1.txt; nstat -az TcpRetransSegs > /root/results/tcp_1.txt
+# c1: nstat -n; repeat the iWARP test: iwarp_1.txt; nstat -z TcpRetransSegs > /root/results/tcp_1.txt
 tc qdisc del dev eth1 root; tc qdisc del dev eth2 root
 ```
 

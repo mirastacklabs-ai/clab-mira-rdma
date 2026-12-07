@@ -63,7 +63,10 @@ checks:
     node: c1
     cmd: |
       bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' "$1" 2>/dev/null; }
-      b=$(bw /root/results/roce_0.txt); l=$(bw /root/results/roce_1.txt)
+      f=/root/results/roce_1.txt; [ -s $f ] || { echo 100; exit 0; }
+      b=$(bw /root/results/roce_0.txt); l=$(bw $f)
+      # zero bandwidth counts as a collapse only when the run really failed (completion or retry error in the file)
+      [ "$l" = 0 ] && { grep -qE 'ompletion with error|etry' $f && l=0 || b=0; }
       awk -v b="$b" -v l="$l" 'BEGIN{ if (b > 0) printf "%.1f", 100 * l / b; else print 100 }'
     expect:
       number: {regex: "^(-?[0-9.]+)", op: "<", value: 50}
@@ -116,8 +119,8 @@ checks:
     expect:
       number: {regex: "^(-?[0-9.]+)", op: ">", value: 0}
     hints:
-      - "iWARP rides on the kernel TCP of c1, so its recovery shows in the TCP counters. Reset the history with nstat -n before each iWARP run and save nstat -az TcpRetransSegs after it, as /root/results/tcp_0.txt (0% loss) and /root/results/tcp_1.txt (1% loss)."
-      - "Repeat the iWARP runs if you did not capture the counters: c1: nstat -n; (iWARP test); nstat -az TcpRetransSegs > /root/results/tcp_1.txt. The 0% file must come from a run without loss."
+      - "iWARP rides on the kernel TCP of c1, so its recovery shows in the TCP counters. Reset the history with nstat -n before each iWARP run and save nstat -z TcpRetransSegs after it (the delta since the reset), as /root/results/tcp_0.txt (0% loss) and /root/results/tcp_1.txt (1% loss)."
+      - "Repeat the iWARP runs if you did not capture the counters: c1: nstat -n; (iWARP test); nstat -z TcpRetransSegs > /root/results/tcp_1.txt. The 0% file must come from a run without loss."
   - id: t3-lossy-drops
     task: t3
     desc: "without PFC, queue 3 toward c2 tail-dropped packets during the RoCE incast from c1 and c3"
@@ -160,7 +163,9 @@ checks:
     node: c1
     cmd: |
       bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' "$1" 2>/dev/null; }
-      b=$(bw /root/results/pfc_clean.txt); l=$(bw /root/results/pfc_loss.txt)
+      f=/root/results/pfc_loss.txt; [ -s $f ] || { echo 100; exit 0; }
+      b=$(bw /root/results/pfc_clean.txt); l=$(bw $f)
+      [ "$l" = 0 ] && { grep -qE 'ompletion with error|etry' $f && l=0 || b=0; }
       awk -v b="$b" -v l="$l" 'BEGIN{ if (b > 0) printf "%.1f", 100 * l / b; else print 100 }'
     expect:
       number: {regex: "^(-?[0-9.]+)", op: "<", value: 50}
@@ -227,7 +232,7 @@ solution:
   - {node: c1, cmd: "nstat -n >/dev/null; true"}
   - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
   - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/iwarp_0.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/iwarp_0.txt && break; sleep 2; done; test -s /root/results/iwarp_0.txt", timeout: 150s}
-  - {node: c1, cmd: "nstat -az TcpRetransSegs > /root/results/tcp_0.txt"}
+  - {node: c1, cmd: "nstat -z TcpRetransSegs > /root/results/tcp_0.txt"}
   - {node: c1, cmd: "tc qdisc replace dev eth1 root netem loss 0.1%; tc qdisc replace dev eth2 root netem loss 0.1%"}
   - {node: c2, cmd: "tc qdisc replace dev eth1 root netem loss 0.1%; tc qdisc replace dev eth2 root netem loss 0.1%"}
   - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
@@ -243,7 +248,7 @@ solution:
   - {node: c1, cmd: "nstat -n >/dev/null; true"}
   - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
   - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/iwarp_1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/iwarp_1.txt && break; sleep 2; done; test -s /root/results/iwarp_1.txt", timeout: 150s}
-  - {node: c1, cmd: "nstat -az TcpRetransSegs > /root/results/tcp_1.txt"}
+  - {node: c1, cmd: "nstat -z TcpRetransSegs > /root/results/tcp_1.txt"}
   - {node: c1, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true"}
   - {node: c2, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true"}
   - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/s1.log 2>&1 &); (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/s2.log 2>&1 &); sleep 1"}
