@@ -96,7 +96,8 @@ Outcome: the learner sees go-back-N RoCE collapse under random loss while siw (T
 each fits.
 
 - Topology: two host pairs, one rxe and one siw (`MIRA_RDMA=siw`), through one `mira-switch` with a lossy port
-  (netem on the switch-side veth, as M1) and no PFC.
+  (netem on the hosts' egress, on the host side of the link: the switch's AF_XDP ports bypass qdiscs, so netem on the
+  switch-side veth does nothing) and no PFC.
 - Tasks: t1 baseline both at 0% loss; t2 loss sweep (0.1%, 1%): RoCE throughput falls far more than iWARP; t3 PFC
   makes RoCE lossless again on congestion (but not on bit errors: netem loss stays); t4 latency comparison.
 - Checks: ratios within the same run (iWARP/RoCE throughput at 1% loss > X), retransmit counters (`out_of_seq`,
@@ -217,3 +218,11 @@ signing, supply chain). Then `caffeinate -i make smoke-all`, PR, merge (user OK)
 | siw behaves differently on 7.3.6 under netem | T7 measures first; M8 criteria from measured ratios on both arches |
 | `smoke-all` grows past ~35 min | measuring legs stay short; goldens stay manual |
 | Pages/mike setup needs repo settings | preflight before T11: Pages source = `gh-pages` branch (ask the user if it isn't set) |
+
+## 14. As built (QA R2)
+
+- M8/g6: loss is netem on the hosts' egress (c1 and c2, `eth1` and `eth2`), not on the switch-side veth: AF_XDP ports
+  bypass qdiscs (§5). TCP retransmits are `nstat -z` deltas since an `nstat -n` reset.
+- M9: `mira-sm engine` needs a running OpenSM and reads only the log since its last start (the supervisor writes a start
+  marker); the t3 checks also require `routing_engine ftree` in each SM's config.
+- Checks read the running config with `mira-cli show runningconfiguration` (read-only), never `config save`.

@@ -186,5 +186,5 @@ off less (see the M8 README). The lab is a measuring lab (D83): run it with the 
 ## reference/
 
 `reference/` holds recorded results of accepted runs, one file per scenario and architecture
-(`g6-aarch64.txt`, `g6-x86_64.txt`, `g1-aarch64.txt`, `g1-x86_64.txt`, `g4-aarch64.txt`, `g4-x86_64.txt`, and for P4 `g2-*.txt`, `g3-*.txt`, and for P6 `g6-*.txt`): the full script output plus the date,
-the git commit and the image tags. `g4-aarch64.txt` and `g4-x86_64.txt` are recorded (P3); g1 follows when its P3 re-run lands, g2 and g3 when their first accepted P4 runs land.
+(`g1-*.txt` to `g6-*.txt`, each as `-aarch64.txt` and `-x86_64.txt`): the full script output plus the date, the git
+commit and the image tags and kernel.

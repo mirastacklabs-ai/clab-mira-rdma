@@ -70,7 +70,8 @@ bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}
 awkok() { awk -v a="$1" -v b="${2:-0}" -v c="${3:-0}" "BEGIN{exit !($4)}"; echo $?; }
 # shellcheck disable=SC2016 # the single-quoted command runs in the container, where mira-dev exists
 oos() { nd c2 sh -c 'rdma statistic show link $(mira-dev eth1)/1' | awk '$1 == "out_of_seq_request" {print $2 + 0}'; }
-retrans() { nd c1 sh -c 'nstat -az TcpRetransSegs' | awk '/TcpRetransSegs/ {print $2 + 0}'; }
+# TcpRetransSegs since the `nstat -n` that precedes each iWARP run (delta, not the cumulative counter)
+retrans() { nd c1 sh -c 'nstat -z TcpRetransSegs' | awk '/TcpRetransSegs/ {print $2 + 0}'; }
 
 # run <roce|iwarp> <outfile>: one ib_write_bw c1 -> c2 over the transport's device, with up to 4 starts (an RDMA CM
 # handshake can be rejected; a run that gives up on retries counts as a result of 0)
@@ -137,8 +138,14 @@ netem 0
 
 ratio0=$(awk -v r="$r0" -v i="$i0" 'BEGIN{ if (r > 0) printf "%.2f", i / r; else print 0 }')
 ratio1=$(awk -v r="$r1" -v i="$i1" 'BEGIN{ if (r > 0) printf "%.2f", i / r; else print 99 }')
+[[ -s "$OUT/roce_1.txt" ]] || ratio1=0
 growth=$(awk -v a="$ratio1" -v b="$ratio0" 'BEGIN{ if (b > 0) printf "%.2f", a / b; else print 0 }')
-keep_r=$(awk -v l="$r1" -v b="$r0" 'BEGIN{ if (b > 0) printf "%.1f", 100 * l / b; else print 100 }')
+# a result of 0 counts only when the run really failed (completion or retry error in its output); an empty or
+# missing file is "no result" and fails the criteria
+res_ok() { [[ -s "$1" ]] && grep -qE 'BW average|ompletion with error|etry' "$1"; }
+if res_ok "$OUT/roce_1.txt"; then RES_R1=0; else RES_R1=1; fi
+if res_ok "$OUT/iwarp_1.txt"; then RES_I1=0; else RES_I1=1; fi
+keep_r=$(awk -v l="$r1" -v b="$r0" -v ok="$RES_R1" 'BEGIN{ if (b > 0 && ok == 0) printf "%.1f", 100 * l / b; else print 100 }')
 keep_i=$(awk -v l="$i1" -v b="$i0" 'BEGIN{ if (b > 0) printf "%.1f", 100 * l / b; else print 0 }')
 echo "summary: RoCE keeps ${keep_r}% at 1% loss, iWARP keeps ${keep_i}%; iWARP/RoCE ratio ${ratio0} at 0% -> ${ratio1} at 1% (x${growth})"
 doos=$((OOS_AFTER - OOS_BEFORE))
@@ -147,6 +154,7 @@ echo "rxe c2 out_of_seq_request during the 1% RoCE run: ${doos}; TcpRetransSegs 
 check "both baselines carry traffic at 0% loss" "$(awkok "$r0" "$i0" 0 'a > 0 && b > 0')" "RoCE ${r0} iWARP ${i0} MiB/s"
 check "both transports fill their port: the slower baseline is at least 30% of the faster" \
   "$(awkok "$r0" "$i0" 0 '(a < b ? a : b) >= 0.3 * (a < b ? b : a) && a > 0 && b > 0')" "iWARP/RoCE ${ratio0}"
+check "the 1% RoCE and iWARP runs both produced a result" "$((RES_R1 + RES_I1))" "RoCE ${RES_R1}, iWARP ${RES_I1} (0 = result)"
 check "RoCE at 1% loss keeps less than 50% of its 0% bandwidth" "$(awkok "$keep_r" 0 0 'a < 50')" "${keep_r}%"
 check "iWARP at 1% loss keeps more than 25% of its 0% bandwidth" "$(awkok "$keep_i" 0 0 'a > 25')" "${keep_i}%"
 check "iWARP/RoCE ratio at 1% is at least 1.5 times the ratio at 0%" "$(awkok "$growth" 0 0 'a >= 1.5')" "x${growth}"
