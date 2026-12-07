@@ -1,0 +1,224 @@
+# SPDX-License-Identifier: Apache-2.0
+# Golden scenario 5 (ECMP polarisation) runs on the M6 topology (labs/m6-ai-fabric-design), copied with the lab name
+# parameterised and the bind paths pointing into labs/. M6: a small rail-optimised AI fabric. Four servers, each with two NICs (eth1 -> rail 0 leaf1, eth2 -> rail 1 leaf2),
+# two spines, eBGP over numbered /31 links (one AS per switch, D80), FRR in every mira-switch (MIRA_FRR=1, D80).
+# leaf2 has two parallel links to each spine, so traffic from leaf1 to leaf2 crosses two ECMP stages in series
+# (leaf1 over 2 uplinks, then the spine over 2 parallel links), which task 4 needs.
+# Addressing: rail 0 = 10.0.<n>.0/24 (host n on leaf1, leaf1 is .254), rail 1 = 10.1.<n>.0/24 (leaf2), fabric links
+# 10.255.<k>.0/31 (leaf/spine .0, spine .1). Hosts route by source address (one table per NIC), so a NIC always uses
+# its own leaf, also for cross-rail traffic. No PFC: this lab is about path choice, not loss (M3 and M5 own that).
+# The leaves start with ECMP.hash_fields = src_ip,dst_ip (task 3 fixes it); every switch has hash_seed 0 (task 4).
+# leaf1: eth1..eth4 = Ethernet0,4,8,12 (h1..h4), eth5 = Ethernet16 (spine1), eth6 = Ethernet20 (spine2).
+# leaf2: eth1..eth4 = h1..h4 (Ethernet0..12), eth5,eth6 = Ethernet16,20 (spine1 x2), eth7,eth8 = Ethernet24,28 (spine2 x2).
+# spine1: eth1 leaf1, eth2,eth3 leaf2. spine2: eth1 leaf1, eth2,eth3 leaf2.
+name: ${G5_NAME:-g5-ecmp}
+
+topology:
+  defaults:
+    kind: linux
+  nodes:
+    h1:
+      labels: {graph-icon: host}
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      binds:
+        - ../../labs/m6-ai-fabric-design/tools/fabric-flow:/opt/lab/fabric-flow:ro
+      env:
+        MIRA_RDMA: rxe
+        MIRA_RDMA_NETDEV: "eth1 eth2"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.1.1/24 dev eth1
+        - ip addr add 10.1.1.1/24 dev eth2
+        - ip link set eth1 mtu 1500 up
+        - ip link set eth2 mtu 1500 up
+        - sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0 net.ipv4.conf.eth2.rp_filter=0
+        - ip route replace 10.0.0.0/16 via 10.0.1.254 dev eth1
+        - ip route replace 10.1.0.0/16 via 10.1.1.254 dev eth2
+        - ip rule add from 10.0.1.1 lookup 100
+        - ip rule add from 10.1.1.1 lookup 101
+        - ip route add default via 10.0.1.254 dev eth1 table 100
+        - ip route add default via 10.1.1.254 dev eth2 table 101
+        - mkdir -p /root/results
+        - install -m 755 /opt/lab/fabric-flow /usr/local/bin/fabric-flow
+        - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
+    h2:
+      labels: {graph-icon: host}
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      binds:
+        - ../../labs/m6-ai-fabric-design/tools/fabric-flow:/opt/lab/fabric-flow:ro
+      env:
+        MIRA_RDMA: rxe
+        MIRA_RDMA_NETDEV: "eth1 eth2"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.2.1/24 dev eth1
+        - ip addr add 10.1.2.1/24 dev eth2
+        - ip link set eth1 mtu 1500 up
+        - ip link set eth2 mtu 1500 up
+        - sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0 net.ipv4.conf.eth2.rp_filter=0
+        - ip route replace 10.0.0.0/16 via 10.0.2.254 dev eth1
+        - ip route replace 10.1.0.0/16 via 10.1.2.254 dev eth2
+        - ip rule add from 10.0.2.1 lookup 100
+        - ip rule add from 10.1.2.1 lookup 101
+        - ip route add default via 10.0.2.254 dev eth1 table 100
+        - ip route add default via 10.1.2.254 dev eth2 table 101
+        - mkdir -p /root/results
+        - install -m 755 /opt/lab/fabric-flow /usr/local/bin/fabric-flow
+        - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
+    h3:
+      labels: {graph-icon: host}
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      binds:
+        - ../../labs/m6-ai-fabric-design/tools/fabric-flow:/opt/lab/fabric-flow:ro
+      env:
+        MIRA_RDMA: rxe
+        MIRA_RDMA_NETDEV: "eth1 eth2"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.3.1/24 dev eth1
+        - ip addr add 10.1.3.1/24 dev eth2
+        - ip link set eth1 mtu 1500 up
+        - ip link set eth2 mtu 1500 up
+        - sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0 net.ipv4.conf.eth2.rp_filter=0
+        - ip route replace 10.0.0.0/16 via 10.0.3.254 dev eth1
+        - ip route replace 10.1.0.0/16 via 10.1.3.254 dev eth2
+        - ip rule add from 10.0.3.1 lookup 100
+        - ip rule add from 10.1.3.1 lookup 101
+        - ip route add default via 10.0.3.254 dev eth1 table 100
+        - ip route add default via 10.1.3.254 dev eth2 table 101
+        - mkdir -p /root/results
+        - install -m 755 /opt/lab/fabric-flow /usr/local/bin/fabric-flow
+        - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
+    h4:
+      labels: {graph-icon: host}
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      binds:
+        - ../../labs/m6-ai-fabric-design/tools/fabric-flow:/opt/lab/fabric-flow:ro
+      env:
+        MIRA_RDMA: rxe
+        MIRA_RDMA_NETDEV: "eth1 eth2"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.4.1/24 dev eth1
+        - ip addr add 10.1.4.1/24 dev eth2
+        - ip link set eth1 mtu 1500 up
+        - ip link set eth2 mtu 1500 up
+        - sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0 net.ipv4.conf.eth2.rp_filter=0
+        - ip route replace 10.0.0.0/16 via 10.0.4.254 dev eth1
+        - ip route replace 10.1.0.0/16 via 10.1.4.254 dev eth2
+        - ip rule add from 10.0.4.1 lookup 100
+        - ip rule add from 10.1.4.1 lookup 101
+        - ip route add default via 10.0.4.254 dev eth1 table 100
+        - ip route add default via 10.1.4.254 dev eth2 table 101
+        - mkdir -p /root/results
+        - install -m 755 /opt/lab/fabric-flow /usr/local/bin/fabric-flow
+        - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
+    spine1:
+      labels: {graph-icon: switch}
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
+      binds:
+        - ../../labs/m6-ai-fabric-design/frr/spine1.conf:/etc/frr/frr.conf
+        - ../../labs/m6-ai-fabric-design/tools/fabric-snap:/opt/lab/fabric-snap:ro
+      env:
+        MIRA_FRR: "1"
+        MIRA_PORTS: eth1,eth2,eth3
+        MIRA_PORT_MTU: "1500"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.255.1.1/31 dev eth1
+        - ip addr add 10.255.3.1/31 dev eth2
+        - ip addr add 10.255.4.1/31 dev eth3
+        - mkdir -p /root/results
+        - install -m 755 /opt/lab/fabric-snap /usr/local/bin/fabric-snap
+        - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; for i in $(seq 0 2); do mira-cli config interface pfc priority Ethernet$((i*4)) 3 on; done; mira-cli config save"
+    spine2:
+      labels: {graph-icon: switch}
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
+      binds:
+        - ../../labs/m6-ai-fabric-design/frr/spine2.conf:/etc/frr/frr.conf
+        - ../../labs/m6-ai-fabric-design/tools/fabric-snap:/opt/lab/fabric-snap:ro
+      env:
+        MIRA_FRR: "1"
+        MIRA_PORTS: eth1,eth2,eth3
+        MIRA_PORT_MTU: "1500"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.255.2.1/31 dev eth1
+        - ip addr add 10.255.5.1/31 dev eth2
+        - ip addr add 10.255.6.1/31 dev eth3
+        - mkdir -p /root/results
+        - install -m 755 /opt/lab/fabric-snap /usr/local/bin/fabric-snap
+        - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; for i in $(seq 0 2); do mira-cli config interface pfc priority Ethernet$((i*4)) 3 on; done; mira-cli config save"
+    leaf1:
+      labels: {graph-icon: switch}
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
+      binds:
+        - ../../labs/m6-ai-fabric-design/frr/leaf1.conf:/etc/frr/frr.conf
+        - ../../labs/m6-ai-fabric-design/tools/fabric-snap:/opt/lab/fabric-snap:ro
+      env:
+        MIRA_FRR: "1"
+        MIRA_PORTS: eth1,eth2,eth3,eth4,eth5,eth6
+        MIRA_PORT_MTU: "1500"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.1.254/24 dev eth1
+        - ip addr add 10.0.2.254/24 dev eth2
+        - ip addr add 10.0.3.254/24 dev eth3
+        - ip addr add 10.0.4.254/24 dev eth4
+        - ip addr add 10.255.1.0/31 dev eth5
+        - ip addr add 10.255.2.0/31 dev eth6
+        - mkdir -p /root/results
+        - install -m 755 /opt/lab/fabric-snap /usr/local/bin/fabric-snap
+        - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; jq --arg f src_ip,dst_ip '.ECMP.global = {hash_fields:$f}' /run/mira/config_db.default.json > /tmp/ecmp.json && mira-cli config reload /tmp/ecmp.json; for i in $(seq 0 5); do mira-cli config interface pfc priority Ethernet$((i*4)) 3 on; done; mira-cli config save"
+    leaf2:
+      labels: {graph-icon: switch}
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
+      binds:
+        - ../../labs/m6-ai-fabric-design/frr/leaf2.conf:/etc/frr/frr.conf
+        - ../../labs/m6-ai-fabric-design/tools/fabric-snap:/opt/lab/fabric-snap:ro
+      env:
+        MIRA_FRR: "1"
+        MIRA_PORTS: eth1,eth2,eth3,eth4,eth5,eth6,eth7,eth8
+        MIRA_PORT_MTU: "1500"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.1.1.254/24 dev eth1
+        - ip addr add 10.1.2.254/24 dev eth2
+        - ip addr add 10.1.3.254/24 dev eth3
+        - ip addr add 10.1.4.254/24 dev eth4
+        - ip addr add 10.255.3.0/31 dev eth5
+        - ip addr add 10.255.4.0/31 dev eth6
+        - ip addr add 10.255.5.0/31 dev eth7
+        - ip addr add 10.255.6.0/31 dev eth8
+        - mkdir -p /root/results
+        - install -m 755 /opt/lab/fabric-snap /usr/local/bin/fabric-snap
+        - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; jq --arg f src_ip,dst_ip '.ECMP.global = {hash_fields:$f}' /run/mira/config_db.default.json > /tmp/ecmp.json && mira-cli config reload /tmp/ecmp.json; for i in $(seq 0 7); do mira-cli config interface pfc priority Ethernet$((i*4)) 3 on; done; mira-cli config save"
+  links:
+    - endpoints: ["h1:eth1", "leaf1:eth1"]
+      mtu: 1500
+    - endpoints: ["h1:eth2", "leaf2:eth1"]
+      mtu: 1500
+    - endpoints: ["h2:eth1", "leaf1:eth2"]
+      mtu: 1500
+    - endpoints: ["h2:eth2", "leaf2:eth2"]
+      mtu: 1500
+    - endpoints: ["h3:eth1", "leaf1:eth3"]
+      mtu: 1500
+    - endpoints: ["h3:eth2", "leaf2:eth3"]
+      mtu: 1500
+    - endpoints: ["h4:eth1", "leaf1:eth4"]
+      mtu: 1500
+    - endpoints: ["h4:eth2", "leaf2:eth4"]
+      mtu: 1500
+    - endpoints: ["leaf1:eth5", "spine1:eth1"]
+      mtu: 1500
+    - endpoints: ["leaf1:eth6", "spine2:eth1"]
+      mtu: 1500
+    - endpoints: ["leaf2:eth5", "spine1:eth2"]
+      mtu: 1500
+    - endpoints: ["leaf2:eth6", "spine1:eth3"]
+      mtu: 1500
+    - endpoints: ["leaf2:eth7", "spine2:eth2"]
+      mtu: 1500
+    - endpoints: ["leaf2:eth8", "spine2:eth3"]
+      mtu: 1500

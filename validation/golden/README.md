@@ -1,4 +1,4 @@
-# Golden scenarios (P3: scenarios 1 and 4; P4: scenarios 2 and 3)
+# Golden scenarios (P3: scenarios 1 and 4; P4: scenarios 2 and 3; P6: scenario 5)
 
 Golden scenarios are end-to-end runs with a known qualitative result (plan section 9). Each script deploys a throwaway
 lab, runs the scenario, prints the measured values and `PASS` or `FAIL` against relative criteria (ratios and
@@ -146,6 +146,22 @@ Both scripts share `lib-dcqcn.sh` (deploy and destroy with `-t`, readers, the st
 g1 plus `BOTTLE` (bottleneck port speed in Mb/s; `BOTTLE=` turns shaping off), `POOL` (ingress lossless pool bytes), `SETTLE`, `MIRA_DCQCN_TIME_SCALE`.
 Expected runtime: about 5 to 8 minutes per script and arch (deploy and settle about 1 min; each phase about 1 to 2 min
 with staggered starts; two phases).
+
+## g5: ECMP polarisation
+
+Script `g5-ecmp-polarisation.sh`, topology `g5-ecmp.clab.yml` (the M6 lab's, `labs/m6-ai-fabric-design`, with the lab
+name parameterised): two leaves, two spines (leaf2 has two parallel links to each spine), FRR eBGP, PFC on. The script
+fixes the shipped BGP neighbor statement of leaf2, waits for the ECMP routes, then runs one cross-rail flow (h1 `eth1` to h2
+`eth2`, 32 queue pairs) in two phases on the same lab, each read from the four rx counters of leaf2 (`Ethernet16`,
+`20`, `24`, `28`: the links from the spines) over one common window (`WIN`, default 8 s):
+
+- **A, same hash on every switch (all five fields, seed 0):** the second stage repeats the first stage's choice; criterion
+  at least 2 of the 4 links idle (under 1% of the window bytes).
+- **B, a different seed per switch (11, 22, 33, 44):** criterion no idle link, and fewer idle links than in A.
+
+Criteria are relative counts within one run (D82), not rates. Also checked: the flow moved data in both phases and the
+underlay converged. The M6 lab's task 4 teaches the same fix. Run it like the others
+(`MIRA_ARCH=x86_64 validation/golden/g5-ecmp-polarisation.sh`); about 3 minutes per run.
 
 ## reference/
 
