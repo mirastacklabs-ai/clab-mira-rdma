@@ -34,8 +34,9 @@ hold on both lab VMs.
 
 ## Run a job
 
-Every host has `/root/job.env` with `HOSTS` (the four RDMA addresses in rank order) and the job size `SZ` and
-iteration count `ITERS` this VM can run in a few seconds (arm64: 32 MB, amd64: 8 MB at a fifth of the speed). One
+Every node has `/root/job.env` with `HOSTS` (the four RDMA addresses in rank order), the job sizes `SZ` (allreduce,
+all-to-all, elephant) and `ISZ` (incast), the iteration count `ITERS`, and the two speeds `OVER` and `QUARTER` (Mb/s) used
+below. They are small enough to run in seconds on this VM (arm64: 32 MB; amd64: 8 MB and 4 MB, at a fifth of the speed). One
 process per rank, the same parameters on every host. Rank 0 (h1) is the coordinator and writes the job file; the others
 wait for it, so the order of starting does not matter.
 
@@ -90,19 +91,22 @@ All-to-all is the pattern of expert parallelism: every rank sends to every other
 bottleneck the JCT is set by the hosts. First run it as it is (`--pattern alltoall`, `--out /root/results/t2_base.json`,
 `t2_base_pfc.json`, `t2_base_q.json`).
 
-Now **oversubscribe a link**: the port toward h1 drains at a quarter of the speed, as a leaf uplink shared by
-more traffic than it can carry would. In the switch's running config:
+Now **oversubscribe a link**: the port toward h1 drains at `$OVER` Mb/s (a quarter of the speed on arm64, an eighth on the
+slow amd64 VM, whose hosts send at only about a quarter of the port speed), as a leaf uplink shared by more traffic than
+it can carry would. In the switch's running config:
 
 ```sh
 # leaf1
+. /root/job.env
 mira-cli config save
-jq --arg s "$(( $MIRA_PORT_SPEED / 4 ))" '.PORT.Ethernet0.speed = $s' /etc/mira/config_db.json > /tmp/over.json
+jq --arg s "$OVER" '.PORT.Ethernet0.speed = $s' /etc/mira/config_db.json > /tmp/over.json
 mira-cli config reload /tmp/over.json
 for p in Ethernet0 Ethernet4 Ethernet8 Ethernet12; do mira-cli config interface pfc priority $p 3 on; done
 mira-cli show interfaces status
 ```
 
-The reload resets the PFC settings of the ports; the last line puts them back. Run the all-to-all again with the same
+The reload resets the PFC settings of the ports; the last line puts them back. Save the status with `mira-cli show interfaces status --json > /root/results/t2_over_if.json`
+(the check reads the speed from it), then run the all-to-all again with the same
 size (`t2_over.json`, `t2_over_pfc.json`, `t2_over_q.json`). Three senders now push into a port that drains a quarter
 as fast; the lossless queue fills, and `leaf1` pauses them with PFC: the other flows of those senders (which do not go to
 h1) wait too, because PFC pauses a whole priority, not a flow.
@@ -115,10 +119,13 @@ simulated hosts send in bursts), so compare the JCT and look at the XOFF as the 
 ## Task 3: Incast, PFC alone and with DCQCN
 
 Incast (`--pattern incast`) is the pattern of gradient aggregation to one rank and of a parameter server: ranks 1 to 3
-write `size` each to rank 0, onto the slowed port toward h1. First run it as the fabric is (no ECN profile applied,
+write `size` each to rank 0, onto the slowed port toward h1. Run it as the fabric is (no ECN profile applied,
 DCQCN off): `t3_off.json`, with `t3_off_pfc.json` and `t3_off_q.json`. PFC alone carries the load: nothing is lost, but
 the senders are paused again and again.
 
+DCQCN needs a fair share per flow above its rate floor (M5), so first set the port to **a quarter of the speed**
+(`$QUARTER`, the rule of M4 and M5; on arm64 it is the speed already set in task 2) by the same four steps as in task 2 with
+`.PORT.Ethernet0.speed = $QUARTER`, and run the incast with `--size $ISZ` (`t3_off`) before changing anything else.
 Now close the loop as in M5, one setting changed for the second run:
 
 ```sh
@@ -157,10 +164,19 @@ mira-cli config queue 'Ethernet0|3' --wred-profile none
 ```
 
 `mice.all` has the p50, p99 and max of the latency over all mice (and the number of samples), `mice.per_rank` the same per rank.
-Checks (the mice latency of one setting against another, one session): the elephant on the shared queue raises the
-median latency to a multiple of the idle value, and with ECN and DCQCN both the p99 and the p50 are a fraction of
-those without. Why not a separate queue? The mice here share the traffic class of the elephant by design: `mira-traffic`
-gives one job one ToS. Separating them by class (DSCP and a scheduler, as in M2) is the other fix for a real fabric.
+Save `show pfc counters` after the two elephant runs as `t4_off_pfc.json` and `t4_on_pfc.json` (counters cleared before each), and
+`mira-cli show scheduler --json` (it lists the ECN profile of every queue) before each as `t4_off_sched.json` and `t4_on_sched.json`.
+
+Checks (one setting against another, one session): the elephant on the shared queue raises the median mouse latency
+above the idle value; the two runs had the settings you think they had (the profile of `Ethernet0|3` in the saved scheduler), with ECN and DCQCN the mice are **not worse** (p99 and p50 within 50% and 30% of the run without, a wide band on purpose: the latency of single writes is noisy in a simulation),
+and the shared queue is kept below the pause point, so the XOFF count falls to a fraction. What you see in the numbers
+depends on the VM: on arm64 the median falls to a fifth and the p99 to about 70% of the run without ECN, and the idle
+median is 10 times lower than with the elephant. On the amd64 VM (QEMU) the host itself needs about 25 ms for a 4 KB write, so
+the elephant only adds about 60% and ECN does not change the latency much, but the pauses disappear (XOFF down to
+about 1%). Why this is a lesson and not a defect: the latency of a small message has two parts, the wait in the network and
+the cost of the host; the network part is what ECN and DCQCN improve. Why not a separate queue? The mice here share the
+traffic class of the elephant by design: `mira-traffic` gives one job one ToS. Separating them by class (DSCP and a
+scheduler, as in M2) is the other fix for a real fabric.
 
 ## What's real vs modelled
 
