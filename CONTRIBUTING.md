@@ -60,6 +60,12 @@ Verification needs **cosign v3 or newer**: v3 stores signatures in the new bundl
 `make image-push TAG=0.1.0-dev1` pushes a multi-arch image from your machine (needs `docker login` for both
 registries; QEMU binfmt is installed inside the Docker VM). It refuses an empty `TAG`, `edge` and `latest`.
 
+## Releases
+
+Pushing a `vX.Y.Z[-rc.N]` tag runs `release.yml` (prebuilt `mira` binaries) and `image.yml` (container images). The
+GitHub release is created as a **draft**: publish it only after `image.yml` is green for the same tag. See
+[docs/release.md](docs/release.md).
+
 ## Pull requests
 
 - Keep PRs small and focused; one change per PR. Branch off `main`.

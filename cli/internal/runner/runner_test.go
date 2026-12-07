@@ -34,6 +34,9 @@ func TestHostImage(t *testing.T) {
 	cases := []struct{ version, override, want string }{
 		{"v0.1.0-alpha.1", "", repo + "0.1.0-alpha.1"},
 		{"v1.2.3", "", repo + "1.2.3"},
+		{"1.2.3", "", repo + "1.2.3"},
+		{"v1.0.0-rc.1", "", repo + "1.0.0-rc.1"},
+		{"1.0.0-rc.1", "", repo + "1.0.0-rc.1"},
 		{"dev", "", repo + "edge"},
 		{"v0.1.0-3-gabc123", "", repo + "edge"},
 		{"abc123", "", repo + "edge"},

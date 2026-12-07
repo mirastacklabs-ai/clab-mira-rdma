@@ -45,5 +45,6 @@ nav:
       - Open a lab in TopoViewer: gui/topoviewer.md
       - Telemetry and dashboards: gui/grafana.md
       - Lab panel: gui/panel.md
+  - Releasing: release.md
   - Engineering plan: plan.md
   - P1 spec: specs/p1-mvp.md

@@ -29,7 +29,7 @@ builds:
       - -trimpath
     ldflags:
       - -s -w
-      - -X main.version={{ .Version }}
+      - -X main.version={{ .Tag }}
       - -X main.commit={{ .FullCommit }}
       - -X main.date={{ .CommitDate }}
     mod_timestamp: "{{ .CommitTimestamp }}"
@@ -42,7 +42,9 @@ archives:
     files:
       - LICENSE
       - README.md
+      - THIRD_PARTY_NOTICES
 
+# Archives and their SBOMs are all listed in (and signed through) checksums.txt.
 checksum:
   name_template: checksums.txt
   algorithm: sha256
@@ -53,7 +55,7 @@ sboms:
     documents:
       - "${artifact}.sbom.spdx.json"
     cmd: syft
-    args: ["$artifact", "--output", "spdx-json=$document", "--enrich", "all"]
+    args: ["$artifact", "--output", "spdx-json=$document"]
 
 # Keyless (OIDC) signature of checksums.txt: the Sigstore bundle holds signature, certificate and Rekor entry.
 # Skipped by the snapshot target (--skip=sign); in CI the job needs `id-token: write`.
@@ -73,6 +75,8 @@ release:
   github:
     owner: mirastacklabs-ai
     name: clab-mira-rdma
+  # Draft until image.yml is green for the tag; publish by hand (docs/release.md).
+  draft: true
   prerelease: auto
   name_template: "mira {{ .Tag }}"
 

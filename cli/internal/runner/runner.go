@@ -43,7 +43,7 @@ const (
 )
 
 var (
-	semver = regexp.MustCompile(`^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$`)
+	semver = regexp.MustCompile(`^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$`)
 	// describe matches `git describe` output for commits after a tag (v0.1.0-3-gabc123[-dirty]): no such image exists.
 	describe = regexp.MustCompile(`-\d+-g[0-9a-f]+(-dirty)?$`)
 )

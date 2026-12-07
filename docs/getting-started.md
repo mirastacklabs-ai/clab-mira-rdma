@@ -23,14 +23,20 @@ On Linux skip this step; labs run on your own Docker.
 
 Each tagged release on GitHub has `mira` archives for macOS Apple Silicon (`darwin_arm64`), Linux amd64 and Linux arm64,
 plus `checksums.txt`, its signature bundle and an SBOM per archive. Download the ones for your platform from the
-[releases page](https://github.com/mirastacklabs-ai/clab-mira-rdma/releases), set `TAG` (for example `v1.0.0-rc.1`) and
-`ARCHIVE` (for example `mira_1.0.0-rc.1_darwin_arm64.tar.gz`), then verify before you unpack:
+[releases page](https://github.com/mirastacklabs-ai/clab-mira-rdma/releases), then verify before you unpack. Set `TAG` and
+`ARCHIVE` first (the examples below are for `v1.0.0-rc.1` on macOS). Verification needs **cosign v3 or newer**: the
+release is signed with cosign v3, which writes the new Sigstore bundle format that cosign v2 does not read. The block
+stops at the first failure (`set -e`); run it in a subshell or script so a failure does not close your terminal.
 
 ```sh
-# 1. The checksums file was signed by this repository's release workflow (keyless, GitHub OIDC)
+set -euo pipefail
+TAG=v1.0.0-rc.1                                  # the release tag
+ARCHIVE=mira_1.0.0-rc.1_darwin_arm64.tar.gz      # the archive for your platform
+
+# 1. The checksums file was signed by this repository's release workflow for exactly this tag (keyless, GitHub OIDC)
 cosign verify-blob \
   --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github\.com/mirastacklabs-ai/clab-mira-rdma/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-identity "https://github.com/mirastacklabs-ai/clab-mira-rdma/.github/workflows/release.yml@refs/tags/$TAG" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 

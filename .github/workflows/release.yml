@@ -4,7 +4,10 @@ name: release
 # darwin/arm64 + linux/amd64 + linux/arm64 archives, checksums.txt and SPDX SBOMs, cosign signs checksums.txt keylessly
 # (GitHub OIDC, Sigstore bundle), and a GitHub release is created (prerelease automatically for -rc/-alpha/-beta tags).
 # image.yml also triggers on v* tags: the two workflows are independent (separate concurrency groups, separate outputs).
+# The release is created as a DRAFT: publish it only after image.yml is green for the same tag (docs/release.md).
 # Dry run locally: `make release-snapshot`. Uses only the default GITHUB_TOKEN; no secrets or repo settings needed.
+# Go: setup-go installs exactly the `go` version of cli/go.mod and GOTOOLCHAIN=local keeps goreleaser on it; the
+# snapshot target pins the same version (GO_VERSION in the Makefile), so snapshot and release build alike.
 
 on:
   push:
@@ -24,6 +27,17 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # full history for the ancestry guard
+
+      # Only commits that are on main may be released (the tag ruleset on the repo is the other half of this guard).
+      - name: Tagged commit must be on origin/main
+        run: |
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main \
+            || { echo "FAIL: $GITHUB_SHA is not on origin/main"; exit 1; }
+
       - run: make go-test
 
   release:
@@ -35,12 +49,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0 # goreleaser needs the tag history
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: cli/go.mod
-          cache-dependency-path: cli/go.sum
+          cache: false # release job: never restore a cache that a lower-trust workflow could have written
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
@@ -55,3 +70,20 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GOTOOLCHAIN: local
+
+      # Run the exact verification that docs/getting-started.md tells users to run; a mismatch fails the release.
+      - name: Verify the signature and checksums as documented
+        working-directory: dist
+        env:
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release.yml@${{ github.ref }}
+        run: |
+          set -euo pipefail
+          cosign verify-blob \
+            --bundle checksums.txt.sigstore.json \
+            --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            checksums.txt
+          sha256sum -c checksums.txt
+          test "$(grep -c '\.tar\.gz$' checksums.txt)" -eq 3
+          test "$(grep -c '\.sbom\.spdx\.json$' checksums.txt)" -eq 3
