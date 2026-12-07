@@ -108,10 +108,9 @@ int main(int argc, char **argv)
 
 	s = connect_sock();
 	if (s < 0 && change) {
-		const char *dev = getenv("MIRA_RDMA_NETDEV");
+		char devbuf[IFNAMSIZ + 1];
+		const char *dev = mira_env_dev(devbuf, sizeof(devbuf));
 		char cmd[128];
-		if (!dev || !*dev)
-			dev = "eth1";
 		if (mira_valid_dev(dev)) {
 			fprintf(stderr, "mira-dcqcn: invalid or unknown device %s\n", dev);
 			return 1;

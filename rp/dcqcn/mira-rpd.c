@@ -1296,6 +1296,7 @@ int main(int argc, char **argv)
 {
 	int fg = 0, i = 1;
 	const char *dev;
+	char devbuf[IFNAMSIZ + 1];
 	FILE *pf;
 
 	if (i < argc && !strcmp(argv[i], "stop"))
@@ -1308,9 +1309,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "usage: mira-rpd [-f] [dev] | mira-rpd stop\n");
 		return 2;
 	}
-	dev = i < argc ? argv[i] : getenv("MIRA_RDMA_NETDEV");
-	if (!dev || !*dev)
-		dev = "eth1";
+	dev = i < argc ? argv[i] : mira_env_dev(devbuf, sizeof(devbuf));
 	{ /* single instance: the lock is held across fork() by the daemon child and dies with it */
 		int lk;
 		mkdir("/run/mira", 0755);

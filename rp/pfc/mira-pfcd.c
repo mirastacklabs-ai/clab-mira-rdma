@@ -68,7 +68,8 @@ static void do_detach(int ifindex, const char *dev)
 int main(int argc, char **argv)
 {
 	const char *mode = argc > 1 ? argv[1] : "attach";
-	const char *dev = argc > 2 ? argv[2] : getenv("MIRA_RDMA_NETDEV");
+	char devbuf[IFNAMSIZ + 1];
+	const char *dev = argc > 2 ? argv[2] : mira_env_dev(devbuf, sizeof(devbuf));
 	const char *sp = getenv("MIRA_PORT_SPEED");
 	char dir[256], path[320], cmd[512], qid[16];
 	unsigned long speed = sp && *sp ? strtoul(sp, NULL, 10) : 1000;
@@ -76,8 +77,6 @@ int main(int argc, char **argv)
 	struct pfc *skel;
 	int ifindex, err;
 
-	if (!dev || !*dev)
-		dev = "eth1";
 	if (!speed) {
 		fprintf(stderr, "mira-pfcd: MIRA_PORT_SPEED must be a positive number of Mb/s\n");
 		return 1;
