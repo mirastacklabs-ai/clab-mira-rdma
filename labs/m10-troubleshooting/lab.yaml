@@ -133,7 +133,7 @@ checks:
       - "h2: mira-dcqcn rp enable 3. After the run: mira-dcqcn -j show counters > /root/results/t2_cnt.json"
   - id: t2-fair
     task: t2
-    desc: "the two senders share the bottleneck: the smaller sender's ingress bytes at leaf1 are at least 0.5 of the larger one's (common window)"
+    desc: "guard (it also passes before the fix; t2-rp-h2 and t2-xoff discriminate): the two senders share the bottleneck: the smaller sender's ingress bytes at leaf1 are at least 0.5 of the larger one's (common window)"
     node: leaf1
     cmd: |-
       f=/root/results; [ -s $f/t2_w0.json ] && [ -s $f/t2_w1.json ] || { echo 0; exit 0; }
@@ -183,10 +183,10 @@ checks:
       - "Both spines announce the subnets of leaf2; ECMP needs both sessions up (as-path multipath-relax and maximum-paths are already set)."
   - id: t3-fields
     task: t3
-    desc: "leaf1 hashes the UDP source port too (ECMP.global.hash_fields contains src_port)"
+    desc: "leaf1 hashes the UDP source port too (ECMP.global.hash_fields in the saved config contains src_port)"
     node: leaf1
     cmd: |-
-      mira-cli config save >/dev/null 2>&1; jq -r '.ECMP.global.hash_fields' /etc/mira/config_db.json 2>/dev/null | grep -c src_port || true
+      jq -r '.ECMP.global.hash_fields' /etc/mira/config_db.json 2>/dev/null | grep -c src_port || true
     expect:
       number: {regex: '^(\d+)', op: ">=", value: 1}
     hints:
@@ -204,7 +204,7 @@ checks:
     expect:
       number: {regex: '^(-?[0-9.]+)', op: ">=", value: 0.25}
     hints:
-      - "Job of ticket 3: one flow with 16 queue pairs, h1 to h3 (README). Snapshots on leaf1: fabric-snap t3_w0, 10 s later fabric-snap t3_w1, after the flow runs for a few seconds. Restart the flow after the config reload."
+      - "Job of ticket 3: one flow with 32 queue pairs, h1 to h3 (README). Snapshots on leaf1: fabric-snap t3_w0, 10 s later fabric-snap t3_w1, after the flow runs for a few seconds. Restart the flow after the config reload."
       - "Ethernet8 is the uplink to spine1, Ethernet12 to spine2."
   - id: t4-speed
     task: t4
@@ -286,12 +286,26 @@ solution:
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.3.1 1 60 18515 </dev/null >/tmp/c.log 2>&1 &)
-      sleep 6
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet0
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
+      [ $n -lt 90 ]
   - node: h2
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.3.1 1 60 18516 </dev/null >/tmp/c.log 2>&1 &)
-      sleep 10
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet4
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
+      [ $n -lt 90 ]
   - node: leaf1
     cmd: |-
       fabric-snap t1_w0
@@ -343,12 +357,26 @@ solution:
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.3.1 1 60 18515 </dev/null >/tmp/c.log 2>&1 &)
-      sleep 6
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet0
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
+      [ $n -lt 90 ]
   - node: h2
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.3.1 1 60 18516 </dev/null >/tmp/c.log 2>&1 &)
-      sleep 10
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet4
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
+      [ $n -lt 90 ]
   - node: leaf1
     cmd: |-
       fabric-snap t2_w0
@@ -393,13 +421,20 @@ solution:
   - node: h3
     cmd: |-
       pkill -x ib_write_bw; true
-      (m10-flow serve 16 60 18515 </dev/null >/tmp/s1.log 2>&1 &)
+      (m10-flow serve 32 60 18515 </dev/null >/tmp/s1.log 2>&1 &)
       sleep 1
   - node: h1
     cmd: |-
       pkill -x ib_write_bw; true
-      (m10-flow send 10.0.3.1 16 60 18515 </dev/null >/tmp/c.log 2>&1 &)
-      sleep 10
+      (m10-flow send 10.0.3.1 32 60 18515 </dev/null >/tmp/c.log 2>&1 &)
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet0
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
+      [ $n -lt 90 ]
   - node: leaf1
     timeout: 60s
     cmd: |-
@@ -432,12 +467,26 @@ solution:
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.4.1 1 60 18517 </dev/null >/tmp/c.log 2>&1 &)
-      sleep 6
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet0
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
+      [ $n -lt 90 ]
   - node: h2
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.4.1 1 60 18518 </dev/null >/tmp/c.log 2>&1 &)
-      sleep 10
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      p=Ethernet4
+      rx() { mira-cli show interfaces counters --json | jq -r --arg p "$p" '[.ports[] | select(.port == $p)][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
+      [ $n -lt 90 ]
   - node: leaf2
     timeout: 60s
     cmd: |-

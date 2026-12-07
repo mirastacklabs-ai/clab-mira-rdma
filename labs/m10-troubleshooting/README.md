@@ -65,7 +65,7 @@ m10-flow send 10.0.3.1 1 60 18516 &      # h2
 # then on leaf2: mira-cli show queue counters --json > /root/results/<tag>_q.json
 ```
 
-Tickets 1, 2 and 4 use this job (ticket 4 into `h4`, `10.0.4.1`, ports 18517 and 18518); ticket 3 uses one flow with 16
+Tickets 1, 2 and 4 use this job (ticket 4 into `h4`, `10.0.4.1`, ports 18517 and 18518); ticket 3 uses one flow with 32
 queue pairs from `h1` to `h3`. Use the tag of the ticket (`t1`, `t2`, ...). A `config reload` disturbs running flows:
 restart them afterwards.
 
@@ -95,7 +95,7 @@ on both senders, a fair split, and the pause rate relative to the `t1` run.
 > carry half each, and when the busy spine had its maintenance window last week the job slowed down badly because the
 > other spine was never used.
 
-Evidence: `leaf1:/root/results/t3_w0.json` and `t3_w1.json` (a window with one flow of 16 queue pairs from `h1` to `h3`).
+Evidence: `leaf1:/root/results/t3_w0.json` and `t3_w1.json` (a window with one flow of 32 queue pairs from `h1` to `h3`).
 Checks: both uplinks are in use (their tx bytes within a factor of four), and each cause is fixed. Look at the routing
 table first, then at what the hash looks at.
 

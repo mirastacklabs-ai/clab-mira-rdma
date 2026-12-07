@@ -45,7 +45,7 @@ mira-cli config reload /tmp/c.json
 mira-cli config save
 ```
 
-One flow with 16 queue pairs from `h1` to `h3` (tag `t3` on `leaf1`): both uplinks (`Ethernet8`, `Ethernet12`) carry traffic,
+One flow with 32 queue pairs from `h1` to `h3` (tag `t3` on `leaf1`): both uplinks (`Ethernet8`, `Ethernet12`) carry traffic,
 the smaller at least a quarter of the larger. With only the BGP fix one uplink carries everything: the hash looks at
 the IP pair only, and all queue pairs share it.
 
