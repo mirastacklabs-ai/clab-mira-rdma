@@ -23,7 +23,7 @@ topology:
         - ip link set eth1 mtu 1500 up
         - ip addr add 10.0.2.1/24 dev eth2
         - ip link set eth2 mtu 1500 up
-        - timeout 90 sh -c 'until mira-dev eth1 >/dev/null 2>&1; do sleep 1; done; rdma link add siw-`hostname`-`mira-dev eth1 | sed s/.*-//` type siw netdev eth2'
+        - timeout 90 sh -c 'until mira-dev eth1 >/dev/null 2>&1; do sleep 1; done; until mira-dev eth2 >/dev/null 2>&1; do rdma link add siw-`hostname`-`mira-dev eth1 | sed s/.*-//` type siw netdev eth2 2>/dev/null; sleep 1; done'
         - "sh -c 'for d in /sys/class/infiniband_verbs/uverbs*; do n=/dev/infiniband/`basename $d`; [ -e $n ] || mknod $n c `cut -d: -f1 $d/dev` `cut -d: -f2 $d/dev`; done'"
         - ip route replace 10.0.3.0/24 via 10.0.1.254 dev eth1
         - ip route replace 10.0.4.0/24 via 10.0.2.254 dev eth2
@@ -40,7 +40,7 @@ topology:
         - ip link set eth1 mtu 1500 up
         - ip addr add 10.0.4.1/24 dev eth2
         - ip link set eth2 mtu 1500 up
-        - timeout 90 sh -c 'until mira-dev eth1 >/dev/null 2>&1; do sleep 1; done; rdma link add siw-`hostname`-`mira-dev eth1 | sed s/.*-//` type siw netdev eth2'
+        - timeout 90 sh -c 'until mira-dev eth1 >/dev/null 2>&1; do sleep 1; done; until mira-dev eth2 >/dev/null 2>&1; do rdma link add siw-`hostname`-`mira-dev eth1 | sed s/.*-//` type siw netdev eth2 2>/dev/null; sleep 1; done'
         - "sh -c 'for d in /sys/class/infiniband_verbs/uverbs*; do n=/dev/infiniband/`basename $d`; [ -e $n ] || mknod $n c `cut -d: -f1 $d/dev` `cut -d: -f2 $d/dev`; done'"
         - ip route replace 10.0.1.0/24 via 10.0.3.254 dev eth1
         - ip route replace 10.0.2.0/24 via 10.0.4.254 dev eth2
