@@ -13,3 +13,5 @@ rp/pfc/build/
 cli/bin/
 !gui/
 !labs/go.mod
+# mira-traffic sources (compiled in the traffic-build stage).
+!traffic/

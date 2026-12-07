@@ -63,6 +63,19 @@ RUN git clone --depth 1 --branch "${PERFTEST_TAG}" https://github.com/linux-rdma
 WORKDIR /src/perftest
 RUN ./autogen.sh && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install DESTDIR=/out
 
+# mira-traffic (traffic/, Apache-2.0): plain C against libibverbs + librdmacm. Compiled here for both BIN paths (a few
+# seconds even under QEMU), so `make rp-build` has nothing to stage for it.
+# hadolint ignore=DL3006
+FROM ${UBUNTU_IMAGE} AS traffic-build
+# hadolint ignore=DL3008
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential libibverbs-dev librdmacm-dev \
+    && rm -rf /var/lib/apt/lists/*
+COPY traffic/ /src/traffic/
+WORKDIR /src/traffic
+RUN make OUT=/build CFLAGS="-O2 -g -std=gnu11 -Wall -Wextra -Werror" /build/mira-traffic \
+    && mkdir -p /out/usr/local/bin && install -m 0755 /build/mira-traffic /out/usr/local/bin/mira-traffic
+
 # hadolint ignore=DL3006
 FROM ${UBUNTU_IMAGE}
 
@@ -80,6 +93,7 @@ RUN apt-get update \
 
 # perftest 26.04.17 from the build stage (/usr/local/bin precedes /usr/bin on PATH).
 COPY --from=perftest-build /out/usr/local/bin/ /usr/local/bin/
+COPY --from=traffic-build /out/usr/local/bin/mira-traffic /usr/local/bin/mira-traffic
 
 # Host PFC and DCQCN agents (rp/pfc, rp/dcqcn, GPL-2.0).
 COPY --from=bins /out/ /usr/local/sbin/
