@@ -72,12 +72,72 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "LC_h1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "C"
+                      },
+                      "to": 1000000000000000000
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "C_h1"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: C"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -121,12 +181,72 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "LC_h2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "C"
+                      },
+                      "to": 1000000000000000000
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "C_h2"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: C"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -225,17 +345,18 @@
                   "color": {
                     "fixed": "#808080"
                   },
+                  "direction": "none",
                   "path": "straight",
                   "size": {
                     "fixed": 3
                   },
                   "source": {
                     "x": 1,
-                    "y": 0
+                    "y": -0
                   },
                   "target": {
                     "x": -1,
-                    "y": 0
+                    "y": -0
                   },
                   "targetName": "h2"
                 }
@@ -316,7 +437,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LC_h1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LC_h1",
+              "placement": {
+                "height": 18,
+                "left": 321,
+                "top": 99,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#5794f2"
                 },
@@ -333,10 +490,10 @@
               },
               "name": "C_h1",
               "placement": {
-                "height": 16,
-                "left": 337,
-                "top": 108,
-                "width": 54
+                "height": 18,
+                "left": 340,
+                "top": 99,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -352,7 +509,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LC_h2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LC_h2",
+              "placement": {
+                "height": 18,
+                "left": 411,
+                "top": 99,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#5794f2"
                 },
@@ -369,10 +562,10 @@
               },
               "name": "C_h2",
               "placement": {
-                "height": 16,
-                "left": 409,
-                "top": 108,
-                "width": 54
+                "height": 18,
+                "left": 430,
+                "top": 99,
+                "width": 52
               },
               "type": "rectangle"
             }
@@ -390,9 +583,31 @@
           },
           "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h1\"}[10s])) or vector(0)",
           "interval": "2s",
-          "legendFormat": "C_h1",
+          "legendFormat": "LC_h1",
           "range": true,
           "refId": "Q001"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h1\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "C_h1",
+          "range": true,
+          "refId": "Q002"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h2\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "LC_h2",
+          "range": true,
+          "refId": "Q003"
         },
         {
           "datasource": {
@@ -403,7 +618,7 @@
           "interval": "2s",
           "legendFormat": "C_h2",
           "range": true,
-          "refId": "Q002"
+          "refId": "Q004"
         }
       ],
       "title": "m0-rdma-basics: link utilisation, % of 1000 Mb/s sim (= 400G real)",

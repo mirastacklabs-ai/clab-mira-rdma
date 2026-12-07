@@ -140,6 +140,26 @@ func TestFieldsUniqueAndBound(t *testing.T) {
 	}
 }
 
+// No arrowheads, and the links meeting one switch side land on distinct anchors.
+func TestNoArrowsSpreadAnchors(t *testing.T) {
+	b, err := Generate(Options{Lab: "m3", PortSpeed: 1000, Topology: readLab(t, "m3-pfc-lossless")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[float64]bool{}
+	for _, name := range []string{"h1", "h2", "h3", "h4"} {
+		c := asList(elements(t, b)[name]["connections"])[0].(map[string]any)
+		if c["direction"] != "none" {
+			t.Errorf("%s: direction %v, want none", name, c["direction"])
+		}
+		x := c["target"].(map[string]any)["x"].(float64)
+		if seen[x] {
+			t.Errorf("%s: leaf anchor x=%v reused", name, x)
+		}
+		seen[x] = true
+	}
+}
+
 func TestHostHostLinkIsGrey(t *testing.T) {
 	b, err := Generate(Options{Lab: "m0", PortSpeed: 1000, Topology: readLab(t, "m0-rdma-basics")})
 	if err != nil {

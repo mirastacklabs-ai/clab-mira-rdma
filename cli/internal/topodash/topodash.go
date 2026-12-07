@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -25,7 +26,8 @@ const (
 	hostPort   = 9102
 
 	nodeW, nodeH       = 120.0, 60.0
-	badgeW, badgeH     = 54.0, 16.0
+	letterW, valueW    = 16.0, 52.0
+	badgeW, badgeH     = letterW + valueW, 18.0
 	grey               = "#808080"
 	colSwitch, colHost = "#2b6cb0", "#4a5568"
 )
@@ -227,28 +229,41 @@ func sel(node, port string) string {
 	return fmt.Sprintf(`node=%q,port=%q`, node, port)
 }
 
-// badge adds a text-only badge element and its query/override; the badge is empty at zero.
+// badge adds a badge: a coloured letter element and a value element, each bound to its own field (so both are
+// empty at zero). The value is a short SI rate with one decimal ("3.5 K"); at is the badge centre.
 func (g *gen) badge(elems *[]obj, name, letter, color, expr string, at Pos) {
-	field := name
-	g.query(field, expr)
-	g.override(field,
-		prop("unit", "suffix: "+letter),
-		prop("decimals", 1),
+	hide := []obj{
+		{"type": "special", "options": obj{"match": "null+nan", "result": obj{"text": "", "index": 0}}},
+		{"type": "range", "options": obj{"from": 0, "to": 0.05, "result": obj{"text": "", "index": 1}}},
+	}
+	text := func(field, align string, left, width float64, size int) obj {
+		return obj{
+			"type": "rectangle", "name": field,
+			"config": obj{"text": obj{"mode": "field", "field": field}, "align": align, "valign": "middle",
+				"color": obj{"fixed": color}, "size": size},
+			"background": obj{"color": obj{"fixed": "transparent"}},
+			"border":     obj{"color": obj{"fixed": "transparent"}},
+			"constraint": obj{"horizontal": "left", "vertical": "top"},
+			"placement":  obj{"left": px(left), "top": px(at.Y - badgeH/2), "width": width, "height": badgeH},
+		}
+	}
+	x0 := at.X - badgeW/2
+	lf := "L" + name // letter field: its mapping shows the letter whenever the rate is above zero
+	g.query(lf, expr)
+	g.override(lf,
+		prop("unit", "none"), prop("decimals", 1),
 		prop("color", obj{"mode": "fixed", "fixedColor": color}),
 		prop("mappings", []obj{
 			{"type": "special", "options": obj{"match": "null+nan", "result": obj{"text": "", "index": 0}}},
 			{"type": "range", "options": obj{"from": 0, "to": 0.05, "result": obj{"text": "", "index": 1}}},
-		}),
-	)
-	*elems = append(*elems, obj{
-		"type": "rectangle", "name": name,
-		"config": obj{"text": obj{"mode": "field", "field": field}, "align": "center", "valign": "middle",
-			"color": obj{"fixed": color}, "size": 12},
-		"background": obj{"color": obj{"fixed": "transparent"}},
-		"border":     obj{"color": obj{"fixed": "transparent"}},
-		"constraint": obj{"horizontal": "left", "vertical": "top"},
-		"placement":  obj{"left": px(at.X - badgeW/2), "top": px(at.Y - badgeH/2), "width": badgeW, "height": badgeH},
-	})
+			{"type": "range", "options": obj{"from": 0.05, "to": 1e18, "result": obj{"text": letter, "index": 2}}},
+		}))
+	g.query(name, expr)
+	g.override(name,
+		prop("unit", "short"), prop("decimals", 1),
+		prop("color", obj{"mode": "fixed", "fixedColor": color}),
+		prop("mappings", hide))
+	*elems = append(*elems, text(lf, "right", x0, letterW, 13), text(name, "left", x0+letterW+3, valueW, 12))
 }
 
 func px(v float64) float64 { return math.Max(0, math.Round(v)) }
@@ -286,14 +301,26 @@ func Generate(o Options) ([]byte, error) {
 	cDone := map[string]bool{}
 
 	for _, l := range links {
+		if _, ok := byName[l.A]; !ok {
+			return nil, fmt.Errorf("link %s:%s - %s:%s references an unknown node", l.A, l.APort, l.B, l.BPort)
+		}
+		if _, ok := byName[l.B]; !ok {
+			return nil, fmt.Errorf("link %s:%s - %s:%s references an unknown node", l.A, l.APort, l.B, l.BPort)
+		}
+	}
+	anch := spreadAnchors(links, pos)
+
+	for li, l := range links {
 		a, okA := byName[l.A]
 		b, okB := byName[l.B]
 		if !okA || !okB {
 			return nil, fmt.Errorf("link %s:%s - %s:%s references an unknown node", l.A, l.APort, l.B, l.BPort)
 		}
-		conn := obj{"source": obj{"x": 1, "y": 0}, "target": obj{"x": -1, "y": 0}, "targetName": l.B, "path": "straight"}
-		// Anchor the connection on the box sides facing each other.
-		conn["source"], conn["target"] = anchors(pos[l.A], pos[l.B])
+		// "none": utilisation is the busier direction, not a flow direction, so no arrowheads.
+		conn := obj{"targetName": l.B, "path": "straight", "direction": "none"}
+		sa, ta := anch[li][0], anch[li][1]
+		conn["source"], conn["target"] = obj{"x": sa.x, "y": sa.y}, obj{"x": ta.x, "y": ta.y}
+		pa, pb := anchorPoint(pos[l.A], sa), anchorPoint(pos[l.B], ta)
 		var swEnd *Node
 		var swPort string
 		switch {
@@ -320,8 +347,11 @@ func Generate(o Options) ([]byte, error) {
 			n, port, peer string
 			sw            bool
 		}{{a.Name, l.APort, l.B, a.MiraSw}, {b.Name, l.BPort, l.A, b.MiraSw}} {
-			p := pos[end.n]
-			q := pos[end.peer]
+			// Switch badges sit 50 % along the link from the switch end, a host's C badge 25 % from the host.
+			from, to := pa, pb
+			if end.n == l.B {
+				from, to = pb, pa
+			}
 			if end.sw {
 				e, ok := EthernetName(end.port)
 				if !ok {
@@ -329,19 +359,19 @@ func Generate(o Options) ([]byte, error) {
 				}
 				s := sel(end.n, e)
 				tag := end.n + "_" + end.port
-				c := badgeCentre(p, q)
+				c := badgeCentre(from, to, 0.5)
 				g.badge(&badges, "P_"+tag, "P", "#f2495c",
 					fmt.Sprintf(`(sum(rate(mira_pfc_tx_total{%s,type="xoff"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{%s}[10s])) or vector(0))`, s, s),
-					Pos{c.X, c.Y - badgeH})
+					Pos{c.X, c.Y - badgeH - 1})
 				g.badge(&badges, "E_"+tag, "E", "#ff9830",
 					fmt.Sprintf(`sum(rate(mira_queue_ecn_marked_total{%s}[10s])) or vector(0)`, s), c)
 				g.badge(&badges, "D_"+tag, "D", "#e0b400",
 					fmt.Sprintf(`(sum(rate(mira_port_drops_total{%s}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{%s}[10s])) or vector(0))`, s, s),
-					Pos{c.X, c.Y + badgeH})
+					Pos{c.X, c.Y + badgeH + 1})
 			} else if byName[end.n].MiraHost && !cDone[end.n] {
 				cDone[end.n] = true
 				g.badge(&badges, "C_"+end.n, "C", "#5794f2",
-					fmt.Sprintf(`sum(rate(mira_host_cnp_rx_total{%s}[10s])) or vector(0)`, sel(end.n, "")), badgeCentre(p, q))
+					fmt.Sprintf(`sum(rate(mira_host_cnp_rx_total{%s}[10s])) or vector(0)`, sel(end.n, "")), badgeCentre(from, to, 0.25))
 			}
 		}
 	}
@@ -439,26 +469,86 @@ func realRate(speedMbps int) string {
 	return fmt.Sprintf("%.1fG", g)
 }
 
-// anchors returns the source and target connection anchors (-1..1 on the element boxes) for a link between two
-// element centres: the sides that face each other.
-func anchors(a, b Pos) (obj, obj) {
+type anchor struct{ x, y float64 }
+
+// side is the box side of a facing a link towards b: "r", "l", "t" or "b".
+func side(a, b Pos) string {
 	dx, dy := b.X-a.X, b.Y-a.Y
 	if math.Abs(dx)*nodeH >= math.Abs(dy)*nodeW { // mostly horizontal
 		if dx >= 0 {
-			return obj{"x": 1, "y": 0}, obj{"x": -1, "y": 0}
+			return "r"
 		}
-		return obj{"x": -1, "y": 0}, obj{"x": 1, "y": 0}
+		return "l"
 	}
-	// Canvas anchors: y = +1 is the top edge of the box and y = -1 the bottom edge (checked on Grafana 13.3.2).
 	if dy >= 0 {
-		return obj{"x": 0, "y": -1}, obj{"x": 0, "y": 1}
+		return "b"
 	}
-	return obj{"x": 0, "y": 1}, obj{"x": 0, "y": -1}
+	return "t"
 }
 
-// badgeCentre returns the centre of the badge stack for the link end at p towards q: 38 % of the way along the link
-// and 30 px to the side (up or right) so the stack does not sit on the line.
-func badgeCentre(p, q Pos) Pos {
+// spreadAnchors returns the (source, target) anchors of every link (-1..1 on the element boxes). Each end sits on the
+// box side facing its peer; the ends that share a side are spread evenly along it (central 80 %), ordered by the
+// peer's position along that side (so the lines do not cross), ties by interface number. Canvas anchors: y = +1 is the
+// top edge of the box and y = -1 the bottom edge (checked on Grafana 13.3.2).
+func spreadAnchors(links []Link, pos map[string]Pos) [][2]anchor {
+	type end struct {
+		link, e int
+		peer    Pos
+		port    int
+	}
+	groups := map[string][]end{}
+	sides := make([][2]string, len(links))
+	num := func(p string) int { n, _ := strconv.Atoi(strings.TrimPrefix(p, "eth")); return n }
+	for i, l := range links {
+		sa, sb := side(pos[l.A], pos[l.B]), side(pos[l.B], pos[l.A])
+		sides[i] = [2]string{sa, sb}
+		groups[l.A+"|"+sa] = append(groups[l.A+"|"+sa], end{i, 0, pos[l.B], num(l.APort)})
+		groups[l.B+"|"+sb] = append(groups[l.B+"|"+sb], end{i, 1, pos[l.A], num(l.BPort)})
+	}
+	out := make([][2]anchor, len(links))
+	for key, es := range groups {
+		sd := key[strings.LastIndex(key, "|")+1:]
+		vertical := sd == "t" || sd == "b" // the box side runs horizontally
+		sort.SliceStable(es, func(i, j int) bool {
+			ci, cj := es[i].peer.X, es[j].peer.X
+			if !vertical {
+				ci, cj = es[i].peer.Y, es[j].peer.Y
+			}
+			if ci != cj {
+				return ci < cj
+			}
+			return es[i].port < es[j].port
+		})
+		for k, e := range es {
+			t := 0.0
+			if len(es) > 1 {
+				t = (2*float64(k)/float64(len(es)-1) - 1) * 0.8
+			}
+			var a anchor
+			switch sd {
+			case "r":
+				a = anchor{1, -t} // peers further down get lower anchors
+			case "l":
+				a = anchor{-1, -t}
+			case "b":
+				a = anchor{t, -1}
+			default:
+				a = anchor{t, 1}
+			}
+			out[e.link][e.e] = a
+		}
+	}
+	return out
+}
+
+// anchorPoint is the canvas pixel of an anchor on the box centred at p.
+func anchorPoint(p Pos, a anchor) Pos {
+	return Pos{p.X + a.x*nodeW/2, p.Y - a.y*nodeH/2}
+}
+
+// badgeCentre returns the centre of the badge stack for the link end at p towards q: frac of the way along the link
+// and half a badge plus a margin to the side (up, or right when vertical), so the stack does not sit on the line.
+func badgeCentre(p, q Pos, frac float64) Pos {
 	dx, dy := q.X-p.X, q.Y-p.Y
 	l := math.Hypot(dx, dy)
 	if l == 0 {
@@ -468,5 +558,6 @@ func badgeCentre(p, q Pos) Pos {
 	if ny > 0 || (ny == 0 && nx < 0) {
 		nx, ny = -nx, -ny
 	}
-	return Pos{p.X + 0.38*dx + 34*nx, p.Y + 0.38*dy + 34*ny}
+	off := badgeW/2 + 8
+	return Pos{p.X + frac*dx + off*nx, p.Y + frac*dy + off*ny}
 }

@@ -72,12 +72,12 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "C_h1"
+              "options": "LC_h1"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: C"
+                "value": "none"
               },
               {
                 "id": "decimals",
@@ -111,6 +111,126 @@
                         "text": ""
                       },
                       "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "C"
+                      },
+                      "to": 1000000000000000000
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C_h1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LC_r1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "C"
+                      },
+                      "to": 1000000000000000000
                     },
                     "type": "range"
                   }
@@ -126,7 +246,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: C"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -160,6 +280,66 @@
                         "text": ""
                       },
                       "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LC_h2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "C"
+                      },
+                      "to": 1000000000000000000
                     },
                     "type": "range"
                   }
@@ -175,7 +355,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: C"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -219,12 +399,72 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "LC_h3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "C"
+                      },
+                      "to": 1000000000000000000
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "C_h3"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: C"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -323,6 +563,7 @@
                   "color": {
                     "fixed": "#808080"
                   },
+                  "direction": "none",
                   "path": "straight",
                   "size": {
                     "fixed": 3
@@ -332,7 +573,7 @@
                     "y": 1
                   },
                   "target": {
-                    "x": 0,
+                    "x": -0.8,
                     "y": -1
                   },
                   "targetName": "r1"
@@ -387,6 +628,7 @@
                   "color": {
                     "fixed": "#808080"
                   },
+                  "direction": "none",
                   "path": "straight",
                   "size": {
                     "fixed": 3
@@ -451,6 +693,7 @@
                   "color": {
                     "fixed": "#808080"
                   },
+                  "direction": "none",
                   "path": "straight",
                   "size": {
                     "fixed": 3
@@ -460,7 +703,7 @@
                     "y": 1
                   },
                   "target": {
-                    "x": 0,
+                    "x": 0.8,
                     "y": -1
                   },
                   "targetName": "r1"
@@ -542,7 +785,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LC_h1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LC_h1",
+              "placement": {
+                "height": 18,
+                "left": 176,
+                "top": 195,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#5794f2"
                 },
@@ -559,10 +838,10 @@
               },
               "name": "C_h1",
               "placement": {
-                "height": 16,
-                "left": 225,
-                "top": 192,
-                "width": 54
+                "height": 18,
+                "left": 195,
+                "top": 195,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -578,7 +857,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LC_r1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LC_r1",
+              "placement": {
+                "height": 18,
+                "left": 252,
+                "top": 125,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#5794f2"
                 },
@@ -595,10 +910,10 @@
               },
               "name": "C_r1",
               "placement": {
-                "height": 16,
-                "left": 273,
-                "top": 144,
-                "width": 54
+                "height": 18,
+                "left": 271,
+                "top": 125,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -614,7 +929,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LC_h2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LC_h2",
+              "placement": {
+                "height": 18,
+                "left": 408,
+                "top": 226,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#5794f2"
                 },
@@ -631,10 +982,10 @@
               },
               "name": "C_h2",
               "placement": {
-                "height": 16,
-                "left": 407,
-                "top": 216,
-                "width": 54
+                "height": 18,
+                "left": 427,
+                "top": 226,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -650,7 +1001,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LC_h3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LC_h3",
+              "placement": {
+                "height": 18,
+                "left": 556,
+                "top": 195,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#5794f2"
                 },
@@ -667,10 +1054,10 @@
               },
               "name": "C_h3",
               "placement": {
-                "height": 16,
-                "left": 521,
-                "top": 192,
-                "width": 54
+                "height": 18,
+                "left": 575,
+                "top": 195,
+                "width": 52
               },
               "type": "rectangle"
             }
@@ -688,9 +1075,31 @@
           },
           "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h1\"}[10s])) or vector(0)",
           "interval": "2s",
-          "legendFormat": "C_h1",
+          "legendFormat": "LC_h1",
           "range": true,
           "refId": "Q001"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h1\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "C_h1",
+          "range": true,
+          "refId": "Q002"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"r1\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "LC_r1",
+          "range": true,
+          "refId": "Q003"
         },
         {
           "datasource": {
@@ -701,7 +1110,18 @@
           "interval": "2s",
           "legendFormat": "C_r1",
           "range": true,
-          "refId": "Q002"
+          "refId": "Q004"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h2\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "LC_h2",
+          "range": true,
+          "refId": "Q005"
         },
         {
           "datasource": {
@@ -712,7 +1132,18 @@
           "interval": "2s",
           "legendFormat": "C_h2",
           "range": true,
-          "refId": "Q003"
+          "refId": "Q006"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h3\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "LC_h3",
+          "range": true,
+          "refId": "Q007"
         },
         {
           "datasource": {
@@ -723,7 +1154,7 @@
           "interval": "2s",
           "legendFormat": "C_h3",
           "range": true,
-          "refId": "Q004"
+          "refId": "Q008"
         }
       ],
       "title": "m1-lossy-roce: link utilisation, % of 1000 Mb/s sim (= 400G real)",

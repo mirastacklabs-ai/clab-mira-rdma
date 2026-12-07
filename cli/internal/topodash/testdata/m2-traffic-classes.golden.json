@@ -72,12 +72,12 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "C_h1"
+              "options": "LC_h1"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: C"
+                "value": "none"
               },
               {
                 "id": "decimals",
@@ -111,6 +111,126 @@
                         "text": ""
                       },
                       "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "C"
+                      },
+                      "to": 1000000000000000000
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C_h1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LP_leaf1_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "P"
+                      },
+                      "to": 1000000000000000000
                     },
                     "type": "range"
                   }
@@ -126,7 +246,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: P"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -160,6 +280,66 @@
                         "text": ""
                       },
                       "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LE_leaf1_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "E"
+                      },
+                      "to": 1000000000000000000
                     },
                     "type": "range"
                   }
@@ -175,7 +355,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: E"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -209,6 +389,66 @@
                         "text": ""
                       },
                       "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LD_leaf1_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "D"
+                      },
+                      "to": 1000000000000000000
                     },
                     "type": "range"
                   }
@@ -224,7 +464,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: D"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -258,6 +498,66 @@
                         "text": ""
                       },
                       "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LC_h2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "C"
+                      },
+                      "to": 1000000000000000000
                     },
                     "type": "range"
                   }
@@ -273,7 +573,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: C"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -317,12 +617,72 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "LP_leaf1_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "P"
+                      },
+                      "to": 1000000000000000000
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "P_leaf1_eth2"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: P"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -366,12 +726,72 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "LE_leaf1_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "E"
+                      },
+                      "to": 1000000000000000000
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "E_leaf1_eth2"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: E"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -415,12 +835,72 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "LD_leaf1_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "D"
+                      },
+                      "to": 1000000000000000000
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "D_leaf1_eth2"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: D"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -464,12 +944,72 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "LC_h3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "C"
+                      },
+                      "to": 1000000000000000000
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "C_h3"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: C"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -513,12 +1053,72 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "LP_leaf1_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "P"
+                      },
+                      "to": 1000000000000000000
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "P_leaf1_eth3"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: P"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -562,12 +1162,72 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "LE_leaf1_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "E"
+                      },
+                      "to": 1000000000000000000
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "E_leaf1_eth3"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: E"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -611,12 +1271,72 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "LD_leaf1_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  },
+                  {
+                    "options": {
+                      "from": 0.05,
+                      "result": {
+                        "index": 2,
+                        "text": "D"
+                      },
+                      "to": 1000000000000000000
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "D_leaf1_eth3"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "suffix: D"
+                "value": "short"
               },
               {
                 "id": "decimals",
@@ -758,6 +1478,7 @@
                     "field": "util_h1_eth1_leaf1_eth1",
                     "fixed": "#808080"
                   },
+                  "direction": "none",
                   "path": "straight",
                   "size": {
                     "field": "util_h1_eth1_leaf1_eth1",
@@ -770,7 +1491,7 @@
                     "y": 1
                   },
                   "target": {
-                    "x": 0,
+                    "x": -0.8,
                     "y": -1
                   },
                   "targetName": "leaf1"
@@ -826,6 +1547,7 @@
                     "field": "util_h2_eth1_leaf1_eth2",
                     "fixed": "#808080"
                   },
+                  "direction": "none",
                   "path": "straight",
                   "size": {
                     "field": "util_h2_eth1_leaf1_eth2",
@@ -894,6 +1616,7 @@
                     "field": "util_h3_eth1_leaf1_eth3",
                     "fixed": "#808080"
                   },
+                  "direction": "none",
                   "path": "straight",
                   "size": {
                     "field": "util_h3_eth1_leaf1_eth3",
@@ -906,7 +1629,7 @@
                     "y": 1
                   },
                   "target": {
-                    "x": 0,
+                    "x": 0.8,
                     "y": -1
                   },
                   "targetName": "leaf1"
@@ -989,7 +1712,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LC_h1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LC_h1",
+              "placement": {
+                "height": 18,
+                "left": 112,
+                "top": 193,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#5794f2"
                 },
@@ -1006,10 +1765,10 @@
               },
               "name": "C_h1",
               "placement": {
-                "height": 16,
-                "left": 164,
-                "top": 191,
-                "width": 54
+                "height": 18,
+                "left": 131,
+                "top": 193,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -1025,7 +1784,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LP_leaf1_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LP_leaf1_eth1",
+              "placement": {
+                "height": 18,
+                "left": 155,
+                "top": 139,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#f2495c"
                 },
@@ -1042,10 +1837,10 @@
               },
               "name": "P_leaf1_eth1",
               "placement": {
-                "height": 16,
-                "left": 217,
-                "top": 127,
-                "width": 54
+                "height": 18,
+                "left": 174,
+                "top": 139,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -1061,7 +1856,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LE_leaf1_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LE_leaf1_eth1",
+              "placement": {
+                "height": 18,
+                "left": 155,
+                "top": 158,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#ff9830"
                 },
@@ -1078,10 +1909,10 @@
               },
               "name": "E_leaf1_eth1",
               "placement": {
-                "height": 16,
-                "left": 217,
-                "top": 143,
-                "width": 54
+                "height": 18,
+                "left": 174,
+                "top": 158,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -1097,7 +1928,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LD_leaf1_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LD_leaf1_eth1",
+              "placement": {
+                "height": 18,
+                "left": 155,
+                "top": 177,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#e0b400"
                 },
@@ -1114,10 +1981,10 @@
               },
               "name": "D_leaf1_eth1",
               "placement": {
-                "height": 16,
-                "left": 217,
-                "top": 159,
-                "width": 54
+                "height": 18,
+                "left": 174,
+                "top": 177,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -1133,7 +2000,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LC_h2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LC_h2",
+              "placement": {
+                "height": 18,
+                "left": 358,
+                "top": 226,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#5794f2"
                 },
@@ -1150,10 +2053,10 @@
               },
               "name": "C_h2",
               "placement": {
-                "height": 16,
-                "left": 357,
-                "top": 216,
-                "width": 54
+                "height": 18,
+                "left": 377,
+                "top": 226,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -1169,7 +2072,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LP_leaf1_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LP_leaf1_eth2",
+              "placement": {
+                "height": 18,
+                "left": 358,
+                "top": 172,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#f2495c"
                 },
@@ -1186,10 +2125,10 @@
               },
               "name": "P_leaf1_eth2",
               "placement": {
-                "height": 16,
-                "left": 357,
-                "top": 152,
-                "width": 54
+                "height": 18,
+                "left": 377,
+                "top": 172,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -1205,7 +2144,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LE_leaf1_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LE_leaf1_eth2",
+              "placement": {
+                "height": 18,
+                "left": 358,
+                "top": 191,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#ff9830"
                 },
@@ -1222,10 +2197,10 @@
               },
               "name": "E_leaf1_eth2",
               "placement": {
-                "height": 16,
-                "left": 357,
-                "top": 168,
-                "width": 54
+                "height": 18,
+                "left": 377,
+                "top": 191,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -1241,7 +2216,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LD_leaf1_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LD_leaf1_eth2",
+              "placement": {
+                "height": 18,
+                "left": 358,
+                "top": 210,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#e0b400"
                 },
@@ -1258,10 +2269,10 @@
               },
               "name": "D_leaf1_eth2",
               "placement": {
-                "height": 16,
-                "left": 357,
-                "top": 184,
-                "width": 54
+                "height": 18,
+                "left": 377,
+                "top": 210,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -1277,7 +2288,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LC_h3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LC_h3",
+              "placement": {
+                "height": 18,
+                "left": 520,
+                "top": 193,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#5794f2"
                 },
@@ -1294,10 +2341,10 @@
               },
               "name": "C_h3",
               "placement": {
-                "height": 16,
-                "left": 482,
-                "top": 191,
-                "width": 54
+                "height": 18,
+                "left": 539,
+                "top": 193,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -1313,7 +2360,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LP_leaf1_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LP_leaf1_eth3",
+              "placement": {
+                "height": 18,
+                "left": 477,
+                "top": 139,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#f2495c"
                 },
@@ -1330,10 +2413,10 @@
               },
               "name": "P_leaf1_eth3",
               "placement": {
-                "height": 16,
-                "left": 429,
-                "top": 127,
-                "width": 54
+                "height": 18,
+                "left": 496,
+                "top": 139,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -1349,7 +2432,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LE_leaf1_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LE_leaf1_eth3",
+              "placement": {
+                "height": 18,
+                "left": 477,
+                "top": 158,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#ff9830"
                 },
@@ -1366,10 +2485,10 @@
               },
               "name": "E_leaf1_eth3",
               "placement": {
-                "height": 16,
-                "left": 429,
-                "top": 143,
-                "width": 54
+                "height": 18,
+                "left": 496,
+                "top": 158,
+                "width": 52
               },
               "type": "rectangle"
             },
@@ -1385,7 +2504,43 @@
                 }
               },
               "config": {
-                "align": "center",
+                "align": "right",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 13,
+                "text": {
+                  "field": "LD_leaf1_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "LD_leaf1_eth3",
+              "placement": {
+                "height": 18,
+                "left": 477,
+                "top": 177,
+                "width": 16
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "left",
                 "color": {
                   "fixed": "#e0b400"
                 },
@@ -1402,10 +2557,10 @@
               },
               "name": "D_leaf1_eth3",
               "placement": {
-                "height": 16,
-                "left": 429,
-                "top": 159,
-                "width": 54
+                "height": 18,
+                "left": 496,
+                "top": 177,
+                "width": 52
               },
               "type": "rectangle"
             }
@@ -1434,9 +2589,31 @@
           },
           "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h1\"}[10s])) or vector(0)",
           "interval": "2s",
-          "legendFormat": "C_h1",
+          "legendFormat": "LC_h1",
           "range": true,
           "refId": "Q002"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h1\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "C_h1",
+          "range": true,
+          "refId": "Q003"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"leaf1\",port=\"Ethernet0\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"leaf1\",port=\"Ethernet0\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "LP_leaf1_eth1",
+          "range": true,
+          "refId": "Q004"
         },
         {
           "datasource": {
@@ -1447,7 +2624,18 @@
           "interval": "2s",
           "legendFormat": "P_leaf1_eth1",
           "range": true,
-          "refId": "Q003"
+          "refId": "Q005"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"leaf1\",port=\"Ethernet0\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "LE_leaf1_eth1",
+          "range": true,
+          "refId": "Q006"
         },
         {
           "datasource": {
@@ -1458,7 +2646,18 @@
           "interval": "2s",
           "legendFormat": "E_leaf1_eth1",
           "range": true,
-          "refId": "Q004"
+          "refId": "Q007"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"leaf1\",port=\"Ethernet0\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"leaf1\",port=\"Ethernet0\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "LD_leaf1_eth1",
+          "range": true,
+          "refId": "Q008"
         },
         {
           "datasource": {
@@ -1469,7 +2668,7 @@
           "interval": "2s",
           "legendFormat": "D_leaf1_eth1",
           "range": true,
-          "refId": "Q005"
+          "refId": "Q009"
         },
         {
           "datasource": {
@@ -1480,7 +2679,18 @@
           "interval": "2s",
           "legendFormat": "util_h2_eth1_leaf1_eth2",
           "range": true,
-          "refId": "Q006"
+          "refId": "Q010"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h2\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "LC_h2",
+          "range": true,
+          "refId": "Q011"
         },
         {
           "datasource": {
@@ -1491,7 +2701,18 @@
           "interval": "2s",
           "legendFormat": "C_h2",
           "range": true,
-          "refId": "Q007"
+          "refId": "Q012"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"leaf1\",port=\"Ethernet4\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"leaf1\",port=\"Ethernet4\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "LP_leaf1_eth2",
+          "range": true,
+          "refId": "Q013"
         },
         {
           "datasource": {
@@ -1502,7 +2723,18 @@
           "interval": "2s",
           "legendFormat": "P_leaf1_eth2",
           "range": true,
-          "refId": "Q008"
+          "refId": "Q014"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"leaf1\",port=\"Ethernet4\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "LE_leaf1_eth2",
+          "range": true,
+          "refId": "Q015"
         },
         {
           "datasource": {
@@ -1513,7 +2745,18 @@
           "interval": "2s",
           "legendFormat": "E_leaf1_eth2",
           "range": true,
-          "refId": "Q009"
+          "refId": "Q016"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"leaf1\",port=\"Ethernet4\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"leaf1\",port=\"Ethernet4\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "LD_leaf1_eth2",
+          "range": true,
+          "refId": "Q017"
         },
         {
           "datasource": {
@@ -1524,7 +2767,7 @@
           "interval": "2s",
           "legendFormat": "D_leaf1_eth2",
           "range": true,
-          "refId": "Q010"
+          "refId": "Q018"
         },
         {
           "datasource": {
@@ -1535,7 +2778,18 @@
           "interval": "2s",
           "legendFormat": "util_h3_eth1_leaf1_eth3",
           "range": true,
-          "refId": "Q011"
+          "refId": "Q019"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h3\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "LC_h3",
+          "range": true,
+          "refId": "Q020"
         },
         {
           "datasource": {
@@ -1546,7 +2800,18 @@
           "interval": "2s",
           "legendFormat": "C_h3",
           "range": true,
-          "refId": "Q012"
+          "refId": "Q021"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"leaf1\",port=\"Ethernet8\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"leaf1\",port=\"Ethernet8\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "LP_leaf1_eth3",
+          "range": true,
+          "refId": "Q022"
         },
         {
           "datasource": {
@@ -1557,7 +2822,18 @@
           "interval": "2s",
           "legendFormat": "P_leaf1_eth3",
           "range": true,
-          "refId": "Q013"
+          "refId": "Q023"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"leaf1\",port=\"Ethernet8\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "LE_leaf1_eth3",
+          "range": true,
+          "refId": "Q024"
         },
         {
           "datasource": {
@@ -1568,7 +2844,18 @@
           "interval": "2s",
           "legendFormat": "E_leaf1_eth3",
           "range": true,
-          "refId": "Q014"
+          "refId": "Q025"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"leaf1\",port=\"Ethernet8\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"leaf1\",port=\"Ethernet8\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "LD_leaf1_eth3",
+          "range": true,
+          "refId": "Q026"
         },
         {
           "datasource": {
@@ -1579,7 +2866,7 @@
           "interval": "2s",
           "legendFormat": "D_leaf1_eth3",
           "range": true,
-          "refId": "Q015"
+          "refId": "Q027"
         },
         {
           "datasource": {
@@ -1590,7 +2877,7 @@
           "interval": "2s",
           "legendFormat": "storm_leaf1",
           "range": true,
-          "refId": "Q016"
+          "refId": "Q028"
         }
       ],
       "title": "m2-traffic-classes: link utilisation, % of 1000 Mb/s sim (= 400G real)",

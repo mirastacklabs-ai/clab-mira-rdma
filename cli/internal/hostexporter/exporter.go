@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -35,7 +36,7 @@ type Config struct {
 	DcbPath     string        // mira-dcb binary
 	RdmaPath    string        // rdma (iproute2) binary: fallback when sysfs has no hw_counters (rxe on kernel 7.x)
 	SysRoot     string        // root of /sys
-	RdmaDevFile string        // file naming this port's RDMA device (written by mira-host-init); empty or missing: all devices
+	RdmaDevFile string        // file naming this port's RDMA device (written by mira-host-init); empty or missing: the device whose netdev is Interface
 	Timeout     time.Duration // per-source budget, capped at 1 s
 }
 
@@ -91,8 +92,23 @@ func Collect(ctx context.Context, c Config) []byte {
 			defer wg.Done()
 			sctx, cancel := context.WithTimeout(ctx, c.timeout())
 			defer cancel()
-			regs[i] = newRegistry()
-			errs[i] = s.fn(sctx, c, regs[i])
+			// The source runs in its own goroutine with its own registry, so a read that hangs (sysfs ignores
+			// ctx) cannot block the scrape past the budget: on timeout the result is dropped, never shared.
+			type res struct {
+				reg *registry
+				err error
+			}
+			ch := make(chan res, 1)
+			go func() {
+				r := newRegistry()
+				ch <- res{r, s.fn(sctx, c, r)}
+			}()
+			select {
+			case r := <-ch:
+				regs[i], errs[i] = r.reg, r.err
+			case <-sctx.Done():
+				regs[i], errs[i] = newRegistry(), sctx.Err()
+			}
 		}()
 	}
 	wg.Wait()
@@ -109,6 +125,34 @@ func Collect(ctx context.Context, c Config) []byte {
 		out.add("mira_host_exporter_source_up", "gauge", "1 if the source was read in this scrape, else 0.", up, "source", s.name)
 	}
 	return out.render()
+}
+
+// finite reports whether v is a usable non-negative number.
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 }
+
+// capWriter keeps at most max bytes and fails the write beyond that, which makes the command fail.
+type capWriter struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (w *capWriter) Write(p []byte) (int, error) {
+	if w.buf.Len()+len(p) > w.max {
+		return 0, errors.New("output exceeds limit")
+	}
+	return w.buf.Write(p)
+}
+
+// runCapped runs a command and returns its stdout, at most maxReply bytes.
+func runCapped(ctx context.Context, path string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // path is configuration
+	cmd.WaitDelay = 100 * time.Millisecond
+	w := &capWriter{max: maxReply}
+	cmd.Stdout = w
+	if err := cmd.Run(); err != nil {
+		return nil, err
+	}
+	return w.buf.Bytes(), nil
 }
 
 // ---- DCQCN (rpd.sock) ----
@@ -190,6 +234,9 @@ func collectDCQCN(ctx context.Context, c Config, r *registry) error {
 	r.add("mira_host_rp_slots_full_total", "counter", "Flows not rate-limited because all RP slots were in use.", u(cnt.RpSlotsFull), "dev", dev)
 	f := func(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
 	for _, fw := range fl.Flows {
+		if !finite(fw.Alpha) {
+			continue
+		}
 		l := []string{"dev", dev, "peer", fw.Peer, "qpn", u(fw.Lqpn)}
 		r.add("mira_host_rp_rate_bps", "gauge", "Current DCQCN rate of a flow in bit/s.", u(fw.RcKbps*1000), l...)
 		r.add("mira_host_rp_target_bps", "gauge", "Current DCQCN target rate of a flow in bit/s.", u(fw.RtKbps*1000), l...)
@@ -210,9 +257,7 @@ type dcbPFC struct {
 }
 
 func collectPFC(ctx context.Context, c Config, r *registry) error {
-	cmd := exec.CommandContext(ctx, c.DcbPath, "-j", "pfc", "show", "dev", c.Interface) //nolint:gosec // path is configuration
-	cmd.WaitDelay = 100 * time.Millisecond
-	out, err := cmd.Output()
+	out, err := runCapped(ctx, c.DcbPath, "-j", "pfc", "show", "dev", c.Interface)
 	if err != nil {
 		return fmt.Errorf("mira-dcb: %w", err)
 	}
@@ -249,12 +294,17 @@ func rdmaDevices(c Config) []string {
 			return []string{n}
 		}
 	}
+	// Devices are visible in every netns: take only the one bound to this port's netdev, never all of them.
 	m, _ := filepath.Glob(filepath.Join(c.SysRoot, "class/infiniband/*"))
-	for i := range m {
-		m[i] = filepath.Base(m[i])
+	var own []string
+	for _, p := range m {
+		b, err := os.ReadFile(filepath.Join(p, "ports/1/gid_attrs/ndevs/0"))
+		if err == nil && strings.TrimSpace(string(b)) == c.Interface {
+			own = append(own, filepath.Base(p))
+		}
 	}
-	sort.Strings(m)
-	return m
+	sort.Strings(own)
+	return own
 }
 
 func collectRDMA(ctx context.Context, c Config, r *registry) error {
@@ -277,6 +327,9 @@ func collectRDMA(ctx context.Context, c Config, r *registry) error {
 			continue
 		}
 		for _, e := range ents {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			if v, ok := readUint(filepath.Join(dir, e.Name())); ok {
 				add(dev, e.Name(), v)
 			}
@@ -290,9 +343,7 @@ func collectRDMA(ctx context.Context, c Config, r *registry) error {
 
 // rdmaStat runs `rdma -j statistic show link <dev>/1` and returns its numeric fields.
 func rdmaStat(ctx context.Context, c Config, dev string) (map[string]string, error) {
-	cmd := exec.CommandContext(ctx, c.RdmaPath, "-j", "statistic", "show", "link", dev+"/1") //nolint:gosec // path is configuration
-	cmd.WaitDelay = 100 * time.Millisecond
-	out, err := cmd.Output()
+	out, err := runCapped(ctx, c.RdmaPath, "-j", "statistic", "show", "link", dev+"/1")
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +353,7 @@ func rdmaStat(ctx context.Context, c Config, dev string) (map[string]string, err
 	}
 	m := map[string]string{}
 	for k, v := range rows[0] {
-		if f, ok := v.(float64); ok && k != "port" {
+		if f, ok := v.(float64); ok && k != "port" && finite(f) && f < 1<<63 {
 			m[k] = strconv.FormatUint(uint64(f), 10)
 		}
 	}

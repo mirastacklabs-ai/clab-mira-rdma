@@ -8,7 +8,7 @@ ARG BIN=build
 ARG DEV_IMAGE=mira-dev-bpf-c:local
 # ubuntu:26.04 (multi-arch index digest), shared by the perftest build stage and the final image
 ARG UBUNTU_IMAGE=ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
-ARG GO_IMAGE=golang:1.26.11
+ARG GO_IMAGE=golang:1.26.11@sha256:dd1390438221f8eeb6ac8d2c298a22a55a7212a09d2e66bee100f6103e036d62
 ARG PERFTEST_TAG=26.04.17
 ARG PERFTEST_SHA=720b61082454e189b1f21835ec175536a944afc3
 
@@ -16,7 +16,9 @@ ARG PERFTEST_SHA=720b61082454e189b1f21835ec175536a944afc3
 # hadolint ignore=DL3006
 FROM ${GO_IMAGE} AS exporter-build
 COPY cli/ /src/cli/
-COPY labs/ /src/labs/
+# cli/go.mod replaces ../gui and ../labs; the exporter imports neither, labs only needs its go.mod to resolve.
+COPY gui/ /src/gui/
+COPY labs/go.mod /src/labs/go.mod
 WORKDIR /src/cli
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w" -o /out/mira-host-exporter ./cmd/mira-host-exporter
 

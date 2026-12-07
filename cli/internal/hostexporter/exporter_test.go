@@ -140,12 +140,22 @@ func TestHangingDcbTimesOut(t *testing.T) {
 	}
 }
 
-func TestRdmaDevicesFallbackAll(t *testing.T) {
+func TestRdmaDevicesFallbackOwnNetdev(t *testing.T) {
 	c := goodConfig(t)
 	c.RdmaDevFile = filepath.Join(t.TempDir(), "absent")
 	out := string(Collect(context.Background(), c))
-	if !strings.Contains(out, `dev="rxe-other"`) || !strings.Contains(out, `dev="rxe-lab-h1-abc123"`) {
-		t.Errorf("expected all devices:\n%s", out)
+	if strings.Contains(out, `dev="rxe-other"`) || !strings.Contains(out, `dev="rxe-lab-h1-abc123"`) {
+		t.Errorf("expected only the device bound to eth1:\n%s", out)
+	}
+	c.Interface = "eth9"
+	if out := string(Collect(context.Background(), c)); !strings.Contains(out, `source_up{source="rdma"} 0`) {
+		t.Errorf("no matching device must be source_up 0:\n%s", out)
+	}
+}
+
+func TestOutputCapped(t *testing.T) {
+	if _, err := runCapped(context.Background(), "/bin/sh", "-c", "head -c 3000000 /dev/zero"); err == nil {
+		t.Error("oversized output accepted")
 	}
 }
 

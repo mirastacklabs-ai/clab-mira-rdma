@@ -8,3 +8,8 @@ swd/target/*
 !rp/
 rp/pfc/build/
 !images/mira-host/
+# mira-host-exporter stage of BIN=build: cli sources plus the gui/labs modules its go.mod replaces.
+!cli/
+cli/bin/
+!gui/
+!labs/go.mod

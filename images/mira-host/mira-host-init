@@ -12,7 +12,7 @@
 #   MIRA_DCQCN_TIME_SCALE  DCQCN time scale S (set by `mira` per lab VM, D49)
 #   MIRA_DCQCN_STALL_MS  ACK stall allowance of the DCQCN R_min floor in ms (set by `mira`, D58; empty = 0)
 #   MIRA_EXPORTER      on|off (default on, D64): start mira-host-exporter (Prometheus /metrics on :9102; log in
-#                      /run/mira/exporter.log). Never fatal
+#                      /run/mira/exporter.log). Never fatal; restarted when it exits
 #   MIRA_PORT_SPEED    simulated port speed in Mb/s for pause quanta (default 1000)
 set -euo pipefail
 
@@ -120,12 +120,23 @@ case "${MIRA_EXPORTER:-on}" in
   0|off)
     log "MIRA_EXPORTER=${MIRA_EXPORTER}, skipping the host exporter" ;;
   *)
-    # Never fatal. Reads rpd.sock, mira-dcb and sysfs on each scrape; works with every agent off (source_up 0).
-    if [[ -x /usr/local/sbin/mira-host-exporter ]]; then
-      mkdir -p /run/mira
-      MIRA_RDMA_NETDEV="$NETDEV" nohup /usr/local/sbin/mira-host-exporter >/run/mira/exporter.log 2>&1 </dev/null &
-      log "host exporter started on :9102"
-    else log "WARNING: mira-host-exporter not in the image; no /metrics"; fi ;;
+    # Never fatal (every step is guarded against `set -e`). Reads rpd.sock, mira-dcb and sysfs on each scrape; works
+    # with every agent off (source_up 0). A small supervisor restarts it with a backoff (1 s, doubling to 16 s, reset
+    # after a run of 30 s); its output and the restarts go to /run/mira/exporter.log.
+    if [[ -x /usr/local/sbin/mira-host-exporter ]] && mkdir -p /run/mira; then
+      (
+        set +e
+        delay=1
+        while :; do
+          start=$SECONDS
+          MIRA_RDMA_NETDEV="$NETDEV" /usr/local/sbin/mira-host-exporter </dev/null
+          echo "mira-host-init: exporter exited ($?), restarting in ${delay}s"
+          sleep "$delay"
+          if ((SECONDS - start >= 30)); then delay=1; elif ((delay < 16)); then delay=$((delay * 2)); fi
+        done
+      ) >>/run/mira/exporter.log 2>&1 </dev/null &
+      log "host exporter started on :9102 (supervised)"
+    else log "WARNING: mira-host-exporter not available; no /metrics"; fi ;;
 esac
 
 log "starting: $*"
