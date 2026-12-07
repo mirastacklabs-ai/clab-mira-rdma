@@ -1,0 +1,40 @@
+{
+  "fileType": "clab-node-templates",
+  "version": 2,
+  "templates": [
+    {
+      "name": "Mira host",
+      "kind": "linux",
+      "image": "ghcr.io/mirastacklabs-ai/mira-host:edge",
+      "icon": "server",
+      "iconColor": "#1f6feb",
+      "baseName": "h",
+      "interfacePattern": "eth{n:1}"
+    },
+    {
+      "name": "Mira switch",
+      "kind": "linux",
+      "image": "ghcr.io/mirastacklabs-ai/mira-switch:edge",
+      "icon": "switch",
+      "iconColor": "#2da44e",
+      "baseName": "leaf",
+      "interfacePattern": "eth{n:1}"
+    },
+    {
+      "name": "Mira VictoriaMetrics",
+      "kind": "linux",
+      "image": "victoriametrics/victoria-metrics",
+      "icon": "container",
+      "iconColor": "#8250df",
+      "baseName": "vm"
+    },
+    {
+      "name": "Mira Grafana",
+      "kind": "linux",
+      "image": "grafana/grafana",
+      "icon": "container",
+      "iconColor": "#d29922",
+      "baseName": "grafana"
+    }
+  ]
+}
