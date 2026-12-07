@@ -17,9 +17,38 @@ MIRA_ARCH=x86_64 vm/colima/mira-vm.sh up   # optional: amd64 VM (QEMU), profile 
 
 On Linux skip this step; labs run on your own Docker.
 
-## 2. Build `mira`
+## 2. Get `mira`
 
-Prebuilt binaries are not published yet, so build from a clone. The build runs in a container:
+### Install a prebuilt `mira`
+
+Each tagged release on GitHub has `mira` archives for macOS Apple Silicon (`darwin_arm64`), Linux amd64 and Linux arm64,
+plus `checksums.txt`, its signature bundle and an SBOM per archive. Download the ones for your platform from the
+[releases page](https://github.com/mirastacklabs-ai/clab-mira-rdma/releases), set `TAG` (for example `v1.0.0-rc.1`) and
+`ARCHIVE` (for example `mira_1.0.0-rc.1_darwin_arm64.tar.gz`), then verify before you unpack:
+
+```sh
+# 1. The checksums file was signed by this repository's release workflow (keyless, GitHub OIDC)
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/mirastacklabs-ai/clab-mira-rdma/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+
+# 2. The archive matches the signed checksums (macOS: shasum -a 256 -c; Linux: sha256sum -c)
+grep " $ARCHIVE\$" checksums.txt | shasum -a 256 -c -
+
+# 3. Unpack and put it on PATH
+tar xzf "$ARCHIVE" mira
+sudo install -m 0755 mira /usr/local/bin/mira
+mira version
+```
+
+On macOS, a browser download may carry the quarantine flag; clear it with `xattr -d com.apple.quarantine mira`
+(not needed for `curl` downloads). The archive also holds `LICENSE` and `README.md`.
+
+### Build from source
+
+To build from a clone instead, the build runs in a container:
 
 ```sh
 make DOCKER="docker --context colima" go-build   # writes cli/bin/mira-<os>-<arch>
