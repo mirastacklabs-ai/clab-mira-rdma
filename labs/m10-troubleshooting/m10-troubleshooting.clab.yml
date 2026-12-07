@@ -8,7 +8,7 @@
 # spine1: eth1 leaf1, eth2 leaf2. spine2: eth1 leaf1, eth2 leaf2.
 # As in M5 the port toward h3 runs at a quarter of the port speed (an incast overloads it on every machine) and, on the
 # slower VM, the lossless ingress pool of leaf2 has the arm64 size (D58).
-name: m10-capstone-troubleshooting
+name: m10-troubleshooting
 
 topology:
   defaults:

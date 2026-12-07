@@ -22,7 +22,7 @@ arm64, 50 Mb/s on the amd64 VM), so that two senders always overload them, as in
 pool of `leaf2` has the arm64 size for the same reason (D58).
 
 ```sh
-docker exec -it clab-mira-m10-capstone-troubleshooting-leaf2 bash   # also leaf1, spine1, spine2, h1, h2, h3, h4
+docker exec -it clab-mira-m10-troubleshooting-leaf2 bash   # also leaf1, spine1, spine2, h1, h2, h3, h4
 ```
 
 Run `mira lab check` at any time and `mira lab hint` when stuck. **Work the tickets in order**: a later ticket's symptom

@@ -4683,7 +4683,7 @@
                 {
                   "targetBlank": false,
                   "title": "Open Per-Flow",
-                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m10-capstone-troubleshooting-h1:9102"
+                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m10-troubleshooting-h1:9102"
                 }
               ],
               "name": "h1",
@@ -4752,7 +4752,7 @@
                 {
                   "targetBlank": false,
                   "title": "Open Per-Flow",
-                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m10-capstone-troubleshooting-h2:9102"
+                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m10-troubleshooting-h2:9102"
                 }
               ],
               "name": "h2",
@@ -4821,7 +4821,7 @@
                 {
                   "targetBlank": false,
                   "title": "Open Per-Flow",
-                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m10-capstone-troubleshooting-h3:9102"
+                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m10-troubleshooting-h3:9102"
                 }
               ],
               "name": "h3",
@@ -4890,7 +4890,7 @@
                 {
                   "targetBlank": false,
                   "title": "Open Per-Flow",
-                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m10-capstone-troubleshooting-h4:9102"
+                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m10-troubleshooting-h4:9102"
                 }
               ],
               "name": "h4",
@@ -4935,7 +4935,7 @@
                 {
                   "targetBlank": false,
                   "title": "Open Fabric",
-                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m10-capstone-troubleshooting-spine1:9101"
+                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m10-troubleshooting-spine1:9101"
                 }
               ],
               "name": "spine1",
@@ -4980,7 +4980,7 @@
                 {
                   "targetBlank": false,
                   "title": "Open Fabric",
-                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m10-capstone-troubleshooting-spine2:9101"
+                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m10-troubleshooting-spine2:9101"
                 }
               ],
               "name": "spine2",
@@ -5073,7 +5073,7 @@
                 {
                   "targetBlank": false,
                   "title": "Open Fabric",
-                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m10-capstone-troubleshooting-leaf1:9101"
+                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m10-troubleshooting-leaf1:9101"
                 }
               ],
               "name": "leaf1",
@@ -5166,7 +5166,7 @@
                 {
                   "targetBlank": false,
                   "title": "Open Fabric",
-                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m10-capstone-troubleshooting-leaf2:9101"
+                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m10-troubleshooting-leaf2:9101"
                 }
               ],
               "name": "leaf2",
@@ -9078,7 +9078,7 @@
           "refId": "Q092"
         }
       ],
-      "title": "m10-capstone-troubleshooting: link utilisation, % of 1000 Mb/s sim (= 400G real)",
+      "title": "m10-troubleshooting: link utilisation, % of 1000 Mb/s sim (= 400G real)",
       "type": "canvas"
     }
   ],
@@ -9102,7 +9102,7 @@
       "30s"
     ]
   },
-  "title": "m10-capstone-troubleshooting topology",
+  "title": "m10-troubleshooting topology",
   "uid": "mira-topology",
   "version": 1
 }

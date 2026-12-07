@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-id: m10-capstone-troubleshooting
+id: m10-troubleshooting
 module: M10
 title: Capstone troubleshooting
 summary: Four tickets on one broken leaf-spine fabric, each a symptom report with two or three hidden faults across QoS, congestion control, routing and links. Observe, isolate, fix, verify with counters.
-topology: m10-capstone-troubleshooting.clab.yml
+topology: m10-troubleshooting.clab.yml
 ready:
   timeout: 240s
   probes:
