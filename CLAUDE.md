@@ -25,7 +25,7 @@ fabric design and troubleshooting for AI workloads. Real Linux RDMA stack on hos
 When no work is in progress locally, the workspace is clean:
 
 - everything is committed and pushed, with no stray branches or worktrees;
-- no build outputs (`cli/bin/`, `site/`) or scratch files;
+- no build outputs (`cli/bin/`, `site/`, `dist/`) or scratch files;
 - no waiters, lab containers or session leftovers in Docker;
 - lab VMs are stopped (`mira-vm.sh down`), and the docker context is `colima`.
 

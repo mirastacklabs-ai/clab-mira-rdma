@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -53,7 +54,8 @@ func TestDoctorExitCodes(t *testing.T) {
 
 func TestVersion(t *testing.T) {
 	out, err := run(t, "linux", "version")
-	if err != nil || out != "dev\n" {
+	want := "dev\ncommit: none\ndate: unknown\ngo: " + runtime.Version() + "\n"
+	if err != nil || out != want {
 		t.Errorf("out=%q err=%v", out, err)
 	}
 }

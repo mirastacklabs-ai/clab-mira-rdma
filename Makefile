@@ -11,6 +11,9 @@ MDLINT_IMAGE     ?= davidanson/markdownlint-cli2:v0.24.2
 HADOLINT_IMAGE   ?= hadolint/hadolint:v2.15.1
 SHELLCHECK_IMAGE ?= koalaman/shellcheck:v0.11.0
 MKDOCS_IMAGE     ?= squidfunk/mkdocs-material:9.7.7
+# goreleaser v2.20.5 (bundles Go 1.27.4, syft 1.57.2, cosign), pinned by digest.
+GORELEASER_IMAGE ?= goreleaser/goreleaser:v2.20.5@sha256:f7b88afd5a1bcb05c66068df2dd64b08a217587798d5d213d0bbc19029024b80
+ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
 GO_TARGETS       := linux/amd64 linux/arm64 darwin/arm64
 DOCS_PORT        ?= 8000
@@ -28,7 +31,7 @@ RUST_BPF_RUN     = $(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -v mira-car
                    -v "$(CURDIR)":/w -w /w/swd
 
 .DEFAULT_GOAL := help
-.PHONY: help lint lint-md lint-docker lint-sh go-test go-lint go-build go-vet-darwin rust-test rust-lint dev-image-rust-bpf swd-build swd-dist image-mira-switch docs-serve docs-build clean-cache _need-cli
+.PHONY: help lint lint-md lint-docker lint-sh go-test go-lint go-build go-vet-darwin release-snapshot lint-actions rust-test rust-lint dev-image-rust-bpf swd-build swd-dist image-mira-switch docs-serve docs-build clean-cache _need-cli
 
 help: ## Show this help
 	@awk 'BEGIN{FS=":.*## "} /^[a-zA-Z_-]+:.*## /{printf "  \033[36m%-12s\033[0m %s\n",$$1,$$2}' $(MAKEFILE_LIST)
@@ -61,6 +64,13 @@ go-build: _need-cli ## Cross-compile mira (linux/amd64, linux/arm64, darwin/arm6
 	@for t in $(GO_TARGETS); do os=$${t%/*}; arch=$${t#*/}; echo "build mira-$$os-$$arch"; \
 	  $(GO_RUN) -e CGO_ENABLED=0 -e GOOS=$$os -e GOARCH=$$arch $(GO_IMAGE) \
 	  go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$(VERSION)" -o bin/mira-$$os-$$arch ./cmd/mira || exit 1; done
+
+release-snapshot: _need-cli ## Dry-run the mira release (goreleaser snapshot: 3 archives, checksums, SBOMs; no signing, no publishing) into dist/ (gitignored; `rm -rf dist`)
+	$(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -e GOPATH=/go -e GOCACHE=/go/cache -e GOFLAGS=-buildvcs=false \
+	  -v mira-go:/go -v "$(CURDIR)":/w -w /w $(GORELEASER_IMAGE) release --snapshot --clean --skip=sign,publish
+
+lint-actions: ## Lint GitHub workflows with actionlint
+	$(DOCKER) run --rm -v "$(CURDIR)":/w -w /w $(ACTIONLINT_IMAGE) -color
 
 go-vet-darwin: _need-cli ## Run go vet for GOOS=darwin (compiles the !linux stubs)
 	$(GO_RUN) -e CGO_ENABLED=0 -e GOOS=darwin $(GO_IMAGE) go vet ./...

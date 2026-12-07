@@ -60,3 +60,6 @@ validation/**/clab-*/
 
 # smoke-all per-VM logs
 /.smoke/
+
+# goreleaser output (make release-snapshot)
+/dist/

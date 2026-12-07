@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 
 	"github.com/spf13/cobra"
 
@@ -15,8 +16,12 @@ import (
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/probe"
 )
 
-// version is injected with -ldflags "-X main.version=...".
-var version = "dev"
+// Build metadata, injected with -ldflags "-X main.version=... -X main.commit=... -X main.date=...".
+var (
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
+)
 
 // exitError carries a process exit code out of a command.
 type exitError struct{ code int }
@@ -87,7 +92,8 @@ func newVersion(out io.Writer) *cobra.Command {
 		Short: "Print the mira version",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			_, err := fmt.Fprintln(out, version)
+			// First line stays the bare version (scripts read it); the rest is build metadata.
+			_, err := fmt.Fprintf(out, "%s\ncommit: %s\ndate: %s\ngo: %s\n", version, commit, date, runtime.Version())
 			return err
 		},
 	}

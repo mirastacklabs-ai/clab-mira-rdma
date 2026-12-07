@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Prebuilt `mira` binaries (P6 task B, D79). Lives at the repo root, not in cli/, because the archives carry the root
+# LICENSE and README and the build needs the whole tree: cli/go.mod has `replace` directives to ../gui and ../labs
+# (embedded assets), so the module is built with `dir: cli` while the checkout stays whole.
+# Local dry run: `make release-snapshot` (pinned goreleaser container, no signing, no publishing).
+version: 2
+project_name: mira
+
+dist: dist
+
+before:
+  hooks:
+    - go -C cli mod verify
+
+builds:
+  - id: mira
+    binary: mira
+    dir: cli
+    main: ./cmd/mira
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    ignore:
+      - goos: darwin
+        goarch: amd64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.version={{ .Version }}
+      - -X main.commit={{ .FullCommit }}
+      - -X main.date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: mira
+    ids: [mira]
+    formats: [tar.gz]
+    name_template: "mira_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+sboms:
+  - id: archive
+    artifacts: archive
+    documents:
+      - "${artifact}.sbom.spdx.json"
+    cmd: syft
+    args: ["$artifact", "--output", "spdx-json=$document", "--enrich", "all"]
+
+# Keyless (OIDC) signature of checksums.txt: the Sigstore bundle holds signature, certificate and Rekor entry.
+# Skipped by the snapshot target (--skip=sign); in CI the job needs `id-token: write`.
+signs:
+  - id: checksums
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - --yes
+      - --bundle=${signature}
+      - ${artifact}
+    output: true
+
+release:
+  github:
+    owner: mirastacklabs-ai
+    name: clab-mira-rdma
+  prerelease: auto
+  name_template: "mira {{ .Tag }}"
+
+changelog:
+  disable: true
