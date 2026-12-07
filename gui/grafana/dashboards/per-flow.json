@@ -1,0 +1,600 @@
+{
+  "uid": "mira-flow",
+  "title": "Mira Per-Flow",
+  "tags": [
+    "mira"
+  ],
+  "schemaVersion": 42,
+  "version": 1,
+  "editable": true,
+  "refresh": "2s",
+  "time": {
+    "from": "now-5m",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "2s",
+      "5s",
+      "10s",
+      "30s"
+    ]
+  },
+  "graphTooltip": 1,
+  "links": [
+    {
+      "title": "Fabric",
+      "type": "link",
+      "url": "/d/mira-fabric",
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
+      "title": "Lossless Health",
+      "type": "link",
+      "url": "/d/mira-lossless",
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    },
+    {
+      "title": "Congestion Control",
+      "type": "link",
+      "url": "/d/mira-cc",
+      "includeVars": true,
+      "keepTime": true,
+      "icon": "dashboard"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "host",
+        "label": "host",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "mira-vm"
+        },
+        "definition": "label_values(up{job=\"mira-host\"}, instance)",
+        "query": {
+          "query": "label_values(up{job=\"mira-host\"}, instance)",
+          "refId": "vhost"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "regex": ""
+      },
+      {
+        "name": "qpn",
+        "label": "qpn",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "mira-vm"
+        },
+        "definition": "label_values(mira_host_rp_rate_bps{instance=~\"$host\"}, qpn)",
+        "query": {
+          "query": "label_values(mira_host_rp_rate_bps{instance=~\"$host\"}, qpn)",
+          "refId": "vqpn"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "regex": ""
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "QP rate vs target (sim Mb/s; 1000 Mb/s sim = 400G)",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mira-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "mira_host_rp_rate_bps{instance=~\"$host\",qpn=~\"$qpn\"} / 1e6",
+          "legendFormat": "rate {{instance}} qp{{qpn}}",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "mira_host_rp_target_bps{instance=~\"$host\",qpn=~\"$qpn\"} / 1e6",
+          "legendFormat": "target {{instance}} qp{{qpn}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Mbits",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "DCQCN alpha (0-1)",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mira-vm"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "mira_host_rp_alpha{instance=~\"$host\",qpn=~\"$qpn\"}",
+          "legendFormat": "{{instance}} qp{{qpn}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Host interface tx / rx Mb/s (sim)",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mira-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "rate(mira_host_if_tx_bytes_total{instance=~\"$host\"}[10s]) * 8 / 1e6",
+          "legendFormat": "tx {{instance}} {{if}}",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "rate(mira_host_if_rx_bytes_total{instance=~\"$host\"}[10s]) * 8 / 1e6",
+          "legendFormat": "rx {{instance}} {{if}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Mbits",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Host interface tx / rx packets per second",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mira-vm"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "rate(mira_host_if_tx_packets_total{instance=~\"$host\"}[10s])",
+          "legendFormat": "tx {{instance}} {{if}}",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "rate(mira_host_if_rx_packets_total{instance=~\"$host\"}[10s])",
+          "legendFormat": "rx {{instance}} {{if}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pps",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "rxe: retransmits / out-of-sequence / RNR per second",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mira-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "rate(mira_host_rdma_counter_total{instance=~\"$host\",counter=~\"retrans.*|out_of_seq.*|.*rnr.*|.*timeout.*\"}[10s])",
+          "legendFormat": "{{instance}} {{dev}} {{counter}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "All rxe/siw counters per second",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mira-vm"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "rate(mira_host_rdma_counter_total{instance=~\"$host\"}[10s]) > 0",
+          "legendFormat": "{{instance}} {{dev}} {{counter}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "CNPs received per second (this host)",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mira-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "rate(mira_host_cnp_rx_total{instance=~\"$host\"}[10s])",
+          "legendFormat": "{{instance}} {{dev}} p{{prio}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pps",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Host PFC rx indications per second",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mira-vm"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "rate(mira_host_pfc_rx_total{instance=~\"$host\"}[10s])",
+          "legendFormat": "{{instance}} {{dev}} p{{priority}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pps",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Exporter sources up (1 = readable)",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mira-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "mira_host_exporter_source_up{instance=~\"$host\"}",
+          "legendFormat": "{{instance}} {{source}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    }
+  ]
+}
