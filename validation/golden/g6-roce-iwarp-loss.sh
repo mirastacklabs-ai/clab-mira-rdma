@@ -82,7 +82,7 @@ run() {
     nd c2 sh -c "pkill -x ib_write_bw; true"
     dk exec -d "$(n c2)" sh -c "ib_write_bw -R -F -D $SECS -d \$(mira-dev $dev) --bind_source_ip=$sip </dev/null >/tmp/srv.log 2>&1"
     sleep 1
-    nd c1 sh -c "timeout $((SECS + 80)) ib_write_bw -R -F -D $SECS -d \$(mira-dev $dev) --bind_source_ip=$cip $sip 2>&1" >"$outf"
+    nd c1 sh -c "timeout $((SECS + 30)) ib_write_bw -R -F -D $SECS -d \$(mira-dev $dev) --bind_source_ip=$cip $sip 2>&1" >"$outf"
     grep -qE 'BW average|ompletion with error|etry' "$outf" && break
     sleep 2
   done
@@ -114,7 +114,7 @@ done
 check "lab ready (swd up, c1 reaches c2 over both NICs, rxe on eth1 and siw on eth2)" "$ready" "after ${i}s"
 if ((ready != 0)); then exit 1; fi
 
-declare -A R I # bandwidth (MiB/s) per loss, RoCE and iWARP
+r0=0 r1=0 i0=0 i1=0 # bandwidth (MiB/s) at 0% and 1% loss, RoCE (r) and iWARP (i)
 OOS_BEFORE=0 OOS_AFTER=0 RT_0=0 RT_1=0
 for L in $LOSSES; do
   netem "$L"
@@ -126,14 +126,15 @@ for L in $LOSSES; do
   rt=$(retrans)
   [[ "$L" == 0 ]] && RT_0=$rt
   [[ "$L" == 1 ]] && RT_1=$rt
-  R[$L]=$(bw "$OUT/roce_$L.txt")
-  I[$L]=$(bw "$OUT/iwarp_$L.txt")
-  ratio=$(awk -v r="${R[$L]}" -v i="${I[$L]}" 'BEGIN{ if (r > 0) printf "%.2f", i / r; else print "inf" }')
-  echo "loss ${L}%: RoCE ${R[$L]} MiB/s, iWARP ${I[$L]} MiB/s, iWARP/RoCE ${ratio}, TCP retransmits (iWARP run) ${rt}"
+  rb=$(bw "$OUT/roce_$L.txt")
+  ib=$(bw "$OUT/iwarp_$L.txt")
+  [[ "$L" == 0 ]] && { r0=$rb; i0=$ib; }
+  [[ "$L" == 1 ]] && { r1=$rb; i1=$ib; }
+  ratio=$(awk -v r="$rb" -v i="$ib" 'BEGIN{ if (r > 0) printf "%.2f", i / r; else print "inf" }')
+  echo "loss ${L}%: RoCE ${rb} MiB/s, iWARP ${ib} MiB/s, iWARP/RoCE ${ratio}, TCP retransmits (iWARP run) ${rt}"
 done
 netem 0
 
-r0=${R[0]:-0} r1=${R[1]:-0} i0=${I[0]:-0} i1=${I[1]:-0}
 ratio0=$(awk -v r="$r0" -v i="$i0" 'BEGIN{ if (r > 0) printf "%.2f", i / r; else print 0 }')
 ratio1=$(awk -v r="$r1" -v i="$i1" 'BEGIN{ if (r > 0) printf "%.2f", i / r; else print 99 }')
 growth=$(awk -v a="$ratio1" -v b="$ratio0" 'BEGIN{ if (b > 0) printf "%.2f", a / b; else print 0 }')
