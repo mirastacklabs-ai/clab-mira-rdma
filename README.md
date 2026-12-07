@@ -10,7 +10,8 @@ fabric on your laptop, break it, and learn to fix it, with no hardware and no ve
 
 ## Status
 
-P4 (DCQCN) is complete in v0.4.0-alpha.1: a host agent (eBPF plus the `mira-rpd` daemon) plays the NIC's notification
+P5 (telemetry, dashboards, a live topology overlay and the lab panel) is built on the `p5-observability` branch; the next release is v0.5.0-alpha.1.
+Last release: P4 (DCQCN) is complete in v0.4.0-alpha.1: a host agent (eBPF plus the `mira-rpd` daemon) plays the NIC's notification
 and reaction point (ECT marking, CNPs, per-queue-pair rate limiting), with lab M5 (ECN and DCQCN) and golden scenarios
 g2 (DCQCN repairs the parking lot) and g3 (incast with and without ECN), checked on arm64 and amd64 lab VMs (macOS Apple
 Silicon via Colima, and Linux). The cost is stated in the lab: with DCQCN the sim's bottleneck runs at about 66-79% of

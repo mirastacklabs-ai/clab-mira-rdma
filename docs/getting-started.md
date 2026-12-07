@@ -54,6 +54,10 @@ mira lab stop            # destroy the lab
 
 Only one lab is active per Docker context. The lab text, with the tasks, is in the [lab pages](labs/index.md).
 
+**See it live.** `mira lab start` also starts VictoriaMetrics and Grafana and prints the Grafana URL (port 13000 on the
+arm64 VM, 13001 on amd64). Open its Topology dashboard to watch link load, PFC, ECN and drops, or run `mira lab panel`
+for tasks, checks and the overlay in one page. See [Telemetry and dashboards](gui/grafana.md); `--no-telemetry` turns it off.
+
 ## 5. Work inside the nodes
 
 Open a shell in a lab node with `docker exec`. On macOS use the VM context:

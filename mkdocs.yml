@@ -43,6 +43,7 @@ nav:
       - "M5: ECN and DCQCN": labs/m5-ecn-dcqcn.md
   - GUI:
       - Open a lab in TopoViewer: gui/topoviewer.md
-      - Grafana dashboards: gui/grafana.md
+      - Telemetry and dashboards: gui/grafana.md
+      - Lab panel: gui/panel.md
   - Engineering plan: plan.md
   - P1 spec: specs/p1-mvp.md

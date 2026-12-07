@@ -1,6 +1,6 @@
 # P5 spec: GUI and observability (telemetry nodes, Grafana, live overlay, lab panel, host `/metrics`)
 
-Status: **agreed 2026-12-07**; decisions D64–D75 in [plan §14](../plan.md#14-decisions-decided-2026-11-29) (§9).
+Status: **agreed 2026-12-07; built on branch `p5-observability` (T1-T8, T9 docs; release pending)**; decisions D64–D75 in [plan §14](../plan.md#14-decisions-decided-2026-11-29) (§9).
 Exit criterion (plan §8): a live pause/ECN overlay on the lab topology. Release: tag `v0.5.0-alpha.1`.
 
 **Inputs (2026-12-07).** The switch already exports stable `mira_*` names on `:9101/metrics` (P2/P3). The host has no
@@ -184,3 +184,19 @@ request input, state file races). Then full `caffeinate -i make smoke-all`, PR, 
 | D73 | TopoViewer pack = per-lab annotations + `graph-icon` labels + node-template snippet + docs; no fork |
 | D74 | Upstream: Claude drafts a containerlab-app Discussion on external metric feeds, the user posts it; P5 doesn't wait (user, 2026-12-07) |
 | D75 | P5 release tag `v0.5.0-alpha.1` (P4 already took v0.4) |
+
+## 12. As built (deviations)
+
+- **rdma counters:** rxe on 7.3.6 has no sysfs `hw_counters`, so the exporter falls back to `rdma -j statistic`
+  (same `mira_host_rdma_counter_total{dev,counter}` names).
+- **CNP `prio` label** is the constant `"6"`.
+- **Custom containerlab `prefix:`** in a lab topology is rejected for telemetry (only the default `clab` is supported).
+- **Injection failure** (start or reset) falls back to no telemetry, with a warning.
+- **Grafana:** minimum refresh interval set to 2 s; plugin preinstall off (`GF_PLUGINS_PREINSTALL_DISABLED`).
+- **Overlay badges** are a letter element plus a value element; switch badges sit halfway along the link.
+- **Dashboards:** `$speed_mbps` is rewritten per lab from the sim port speed.
+- **VictoriaMetrics** runs with `-search.latencyOffset=1s` (the 30 s default hid the last 30 s from a 2 s overlay).
+- **Build:** `.dockerignore` fixed for the `BIN=build` path.
+- **`mira-vm.sh`:** DNS self-heal (the amd64 VM's `resolv.conf` pointed at a dead resolver); `status` shows dns.
+- **Hardening (F1/F2):** exporter sources bounded and output capped, exporter supervised, `GO_IMAGE` pinned,
+  per-metric label allowlist; check results are tied to the lab instance and never record cancelled or errored runs.
