@@ -84,7 +84,8 @@ deadlock-free on lossless InfiniBand. A consequence you can read in a table: a s
 2. Set `routing_engine ftree` in `/etc/opensm/opensm.conf` on **both** SMs (a failover must not change the routing) and
    `mira-sm restart` both. A routing engine change needs a restart. OpenSM logs the engine it uses
    (`mira-sm log`, line `ucast_mgr_route: building routing with 'ftree' routing algorithm`); `mira-sm engine` prints it
-   for the master and `standby` for a standby, which does not route.
+   for the master and `standby` for a standby, which does not route (`stopped` if OpenSM is not running; only the log since its last
+   start counts). The check wants `routing_engine ftree` in the config of both SMs.
 3. See ftree: `ibroute 1` now has 13 entries (no route to spine 2), and `ibroute 3` still alternates over both uplinks.
    Wait for the sweep after the restart before you look.
 

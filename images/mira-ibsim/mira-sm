@@ -9,7 +9,8 @@ usage: mira-sm restart | reload | stop | start | status | engine | log [lines]
             priority of the running master)
   stop      stop OpenSM and keep it stopped; start runs it again
   status    process state, then sminfo
-  engine    the routing engine of the last routing run if this SM is the master, else its state (standby, ...)
+  engine    the routing engine of the last routing run if this SM is the master, else its state (standby, ...);
+            only the log since the last start counts, and a stopped OpenSM prints 'stopped'
   log       tail of /var/log/opensm.log
 USAGE
   exit 2
@@ -35,11 +36,16 @@ case $cmd in
     if pgrep -x opensm >/dev/null 2>&1; then echo "opensm running (pid $(pgrep -x opensm | head -1))"; else echo "opensm not running"; fi
     sminfo ;;
   engine)
-    st=$(grep -o 'Entering [A-Z]* state' /var/log/opensm.log | tail -1 | awk '{print $2}')
+    # the routing engine of the last routing run of the CURRENT opensm run (log since the last start marker);
+    # a stopped or crashed opensm prints "stopped", never a stale answer
+    if ! pgrep -x opensm >/dev/null 2>&1; then echo stopped; exit 0; fi
+    first=$(grep -n 'mira-sm: starting opensm' /var/log/opensm.log | tail -1 | cut -d: -f1)
+    cur=$(tail -n "+${first:-1}" /var/log/opensm.log)
+    st=$(echo "$cur" | grep -o 'Entering [A-Z]* state' | tail -1 | awk '{print $2}')
     if [ "$st" = MASTER ]; then
-      eng=$(grep -o "building routing with '[a-z_]*'" /var/log/opensm.log | tail -1 | cut -d"'" -f2)
+      eng=$(echo "$cur" | grep -o "building routing with '[a-z_]*'" | tail -1 | cut -d"'" -f2)
       echo "${eng:-minhop}"
-    else echo "$st" | tr '[:upper:]' '[:lower:]'; fi ;;
+    else echo "${st:-unknown}" | tr '[:upper:]' '[:lower:]'; fi ;;
   log) tail -n "${2:-30}" /var/log/opensm.log ;;
   *) usage ;;
 esac

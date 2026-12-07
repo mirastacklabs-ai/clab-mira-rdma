@@ -53,7 +53,8 @@ checks:
     node: admin
     cmd: |-
       f=/root/results/t1_host5_lid; [ -s $f ] || { echo none; exit 0; }
-      live=$(ibnetdiscover | grep 'host5 HCA-1' | grep -o 'lid [0-9]*' | head -1 | cut -d' ' -f2)
+      t=$(mktemp); ibnetdiscover > $t 2>/dev/null
+      live=$(grep 'host5 HCA-1' $t | grep -o 'lid [0-9]*' | head -1 | cut -d' ' -f2); rm -f $t
       if [ -n "$live" ] && [ "$(tr -d ' \n' < $f)" = "$live" ]; then echo ok; else echo "wrong ($(cat $f))"; fi
     expect:
       regex: '(?m)^ok$'
@@ -95,23 +96,27 @@ checks:
       - "sminfo <lid> prints the priority of one SM. Edit sm_priority in /etc/opensm/opensm.conf on sm2 and run mira-sm reload."
   - id: t3-log-sm1
     task: t3
-    desc: "sm1 is a standby, or the master that routed with ftree"
+    desc: "sm1 is configured with routing_engine ftree, and is a standby or the master that routed with ftree"
     node: sm1
     cmd: |-
-      mira-sm engine
+      c=$(grep -Ec '^[[:space:]]*routing_engine[[:space:]]+ftree([[:space:]]|$)' /etc/opensm/opensm.conf)
+      e=$(mira-sm engine)
+      if [ "$c" -ge 1 ] && { [ "$e" = ftree ] || [ "$e" = standby ]; }; then echo ok; else echo "no: conf=$c engine=$e"; fi
     expect:
-      regex: '(?m)^(ftree|standby)$'
+      regex: '(?m)^ok$'
     hints:
       - "Set routing_engine ftree in /etc/opensm/opensm.conf on sm1 and sm2 (both: a failover must not change the routing), then mira-sm restart on both. A routing_engine change needs a restart, not a reload."
       - "mira-sm engine prints the engine of the last routing run (the OpenSM log line 'building routing with ...') for a master, 'standby' for a standby."
   - id: t3-log-sm2
     task: t3
-    desc: "sm2 is a standby, or the master that routed with ftree"
+    desc: "sm2 is configured with routing_engine ftree, and is a standby or the master that routed with ftree"
     node: sm2
     cmd: |-
-      mira-sm engine
+      c=$(grep -Ec '^[[:space:]]*routing_engine[[:space:]]+ftree([[:space:]]|$)' /etc/opensm/opensm.conf)
+      e=$(mira-sm engine)
+      if [ "$c" -ge 1 ] && { [ "$e" = ftree ] || [ "$e" = standby ]; }; then echo ok; else echo "no: conf=$c engine=$e"; fi
     expect:
-      regex: '(?m)^(ftree|standby)$'
+      regex: '(?m)^ok$'
     hints:
       - "Set routing_engine ftree in /etc/opensm/opensm.conf on sm1 and sm2, then mira-sm restart on both. After task 2 sm2 is the master and wins the election again."
       - "mira-sm log shows the OpenSM log; look for 'building routing with'."
@@ -179,7 +184,7 @@ checks:
     desc: "sm1 carries both tenant partitions in its partitions.conf (after a failover its config must match)"
     node: sm1
     cmd: |-
-      if grep -q '^TenantA=0x8001' /etc/opensm/partitions.conf && grep -q '^TenantB=0x8002' /etc/opensm/partitions.conf; then echo yes; else echo no; fi
+      if grep -Eq '^[[:space:]]*[A-Za-z0-9_]+[[:space:]]*=[[:space:]]*0x8001([^0-9a-fA-F]|$)' /etc/opensm/partitions.conf && grep -Eq '^[[:space:]]*[A-Za-z0-9_]+[[:space:]]*=[[:space:]]*0x8002([^0-9a-fA-F]|$)' /etc/opensm/partitions.conf; then echo yes; else echo no; fi
     expect:
       regex: '(?m)^yes$'
     hints:
@@ -189,7 +194,7 @@ checks:
     desc: "sm2 carries both tenant partitions in its partitions.conf"
     node: sm2
     cmd: |-
-      if grep -q '^TenantA=0x8001' /etc/opensm/partitions.conf && grep -q '^TenantB=0x8002' /etc/opensm/partitions.conf; then echo yes; else echo no; fi
+      if grep -Eq '^[[:space:]]*[A-Za-z0-9_]+[[:space:]]*=[[:space:]]*0x8001([^0-9a-fA-F]|$)' /etc/opensm/partitions.conf && grep -Eq '^[[:space:]]*[A-Za-z0-9_]+[[:space:]]*=[[:space:]]*0x8002([^0-9a-fA-F]|$)' /etc/opensm/partitions.conf; then echo yes; else echo no; fi
     expect:
       regex: '(?m)^yes$'
     hints:
@@ -208,11 +213,11 @@ checks:
       - "The SM learns about the dead link from a trap and sweeps at once; the next light sweep (every 10 s) is the fallback."
   - id: t5-down-path
     task: t5
-    desc: "with the link down, the path from host1 to host7 avoided spine1: your saved ibtracert"
+    desc: "with the link down, the path from host1 to host7 avoided spine1 and still reached host7: your saved ibtracert"
     node: admin
     cmd: |-
       f=/root/results/t5_trace.txt; [ -s $f ] || { echo none; exit 0; }
-      if grep -q '"spine2"' $f && ! grep -q '"spine1"' $f; then echo yes; else echo no; fi
+      if grep -q '"spine2"' $f && ! grep -q '"spine1"' $f && tail -n 1 $f | grep -q '"host7 HCA-1"'; then echo yes; else echo no; fi
     expect:
       regex: '(?m)^yes$'
     hints:
@@ -232,7 +237,7 @@ solution:
   - node: admin
     cmd: |-
       ibnetdiscover > /root/results/t1_ibnetdiscover.txt
-      ibnetdiscover | grep 'host5 HCA-1' | grep -o 'lid [0-9]*' | head -1 | cut -d' ' -f2 > /root/results/t1_host5_lid
+      grep 'host5 HCA-1' /root/results/t1_ibnetdiscover.txt | grep -o 'lid [0-9]*' | head -1 | cut -d' ' -f2 > /root/results/t1_host5_lid
   - node: sm2
     cmd: |-
       sed -i 's/^sm_priority .*/sm_priority 15/' /etc/opensm/opensm.conf

@@ -80,7 +80,7 @@ mira-sm restart | reload | stop | start | status | engine | log [lines]
 | `reload` | SIGHUP: re-read `opensm.conf` and sweep (a standby's `sm_priority`; not `routing_engine`, and not the priority of the running master). |
 | `stop`, `start` | Stop OpenSM and keep it stopped, then run it again. |
 | `status` | Process state, then `sminfo`. |
-| `engine` | The routing engine of the last routing run if this SM is the master, else its state (standby, ...). |
+| `engine` | The routing engine of the last routing run if this SM is the master, else its state (standby, ...); `stopped` if OpenSM is not running. Only the log since the last start counts. |
 | `log` | Tail of `/var/log/opensm.log`. |
 
 The standard `infiniband-diags` tools (`ibnetdiscover`, `ibstat`, `sminfo`, `perfquery`, ...) work as typed in the

@@ -7,7 +7,7 @@ The numbered blocks match the tasks. The comment on the first line of each block
 ```sh
 # admin
 ibnetdiscover > /root/results/t1_ibnetdiscover.txt
-ibnetdiscover | grep 'host5 HCA-1' | grep -o 'lid [0-9]*' | head -1 | cut -d' ' -f2 > /root/results/t1_host5_lid   # 11
+grep 'host5 HCA-1' /root/results/t1_ibnetdiscover.txt | grep -o 'lid [0-9]*' | head -1 | cut -d' ' -f2 > /root/results/t1_host5_lid   # 11
 ```
 
 The fat-tree has 2 spines, 4 leaves and 8 HCAs: 6 `Switch` lines and 8 `Ca` lines. `host5` is on port 1 of `leaf3`
