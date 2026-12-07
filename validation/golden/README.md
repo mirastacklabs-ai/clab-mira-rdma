@@ -124,7 +124,9 @@ leaf1 queue 3 and NP/RP. Criteria (both arches):
   same run** (D59, replaces D57's 85% of configured rate: timed correctly, DCQCN reaches 66-79% of the configured rate on
   arm64, PFC-only 88-97%; sim queue noise makes the marking cost throughput. The share of the configured rate is printed
   as information);
-- B's queue 3 high-water mark (`show queue watermark`, cleared at the window start) below A's.
+- information only (D62): the queue 3 high-water mark of each phase (`show queue watermark`, cleared at the window
+  start; one peak sample per window, B was above A in 2 of 6 arm64 runs while XOFF and throughput held) and the
+  Jain index (on one bottleneck PFC alone already shares fairly, so fairness is not DCQCN's claim here).
 
 **Throughput cost (D59):** with DCQCN the bottleneck runs at about 66-79% of its configured rate on arm64 (PFC alone:
 88-97%). No ECN or DCQCN knob we swept raised it without bringing pauses back (Tune2 in

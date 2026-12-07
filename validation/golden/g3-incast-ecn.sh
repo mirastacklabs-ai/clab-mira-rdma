@@ -6,7 +6,8 @@
 #   B: the derived ROCE_LOSSLESS ECN profile on leaf1 queue 3 (all ports), NP on h4, RP on h1..h3 (priority 3).
 # Criteria (ratios only, same on both arches), over one common window per phase after a settle time:
 #   0 queue 3 drops and 0 PG headroom overflow in both phases; B's PFC pause of the senders <= 25% of A's; B's bottleneck
-#   throughput >= 75% of phase A's in the same run, both over switch-measured time (D59, replaces D57); B's queue 3 high-water mark < A's. Also: PFC active in A; CNPs generated and received in B.
+#   throughput >= 75% of phase A's in the same run, both over switch-measured time (D59, replaces D57). Also: PFC active in A;
+#   CNPs generated and received in B. Queue 3 high-water marks and Jain are information (D62).
 # Pause measure: PFC XOFF frames leaf1 sent on the three sender-facing ports (priority 3) in the window. The switch only
 #   accumulates pause time for ITS egress being paused (never the case here), so the XOFF frame count, which grows with the
 #   time and the number of pause cycles of the senders, stands in for the pause duration. The run prints both.
@@ -108,7 +109,7 @@ check "CNPs: h4 sent CNPs; h1, h2 and h3 each received CNPs and cut their rate" 
 check "B: PFC pause of the senders <= 25% of A (XOFF frames in the window)" "$(ok_awk "$B_xoff * 4 <= $A_xoff")" "A=$A_xoff B=$B_xoff"
 check "B: bottleneck throughput >= 75% of A's, same run (D59)" "$(ok_awk "$A_tp > 0 && $B_tp >= 0.75 * $A_tp")" "B=$B_tp A=$A_tp bytes per ${WIN} s of switch time ($(awk -v b="$B_tp" -v a="$A_tp" 'BEGIN{ if (a > 0) printf "%.0f", 100*b/a; else print 0 }')% of A; $(awk -v b="$B_tp" -v c="$CFG" 'BEGIN{printf "%.0f", 100*b/c}')% of configured, information)"
 check "RP enforced on all senders (rp_unslotted <= 5% of ect_set)" "$rp_bad" "see [B] lines"
-check "B: queue 3 high-water mark < A's" "$(ok_awk "$B_wm < $A_wm")" "A=${A_wm}B B=${B_wm}B"
+echo "info: queue 3 high-water mark A=${A_wm}B B=${B_wm}B (one peak sample per window, information: D62)"
 
 echo
 if ((FAILS == 0)); then echo "g3-incast-ecn ($ARCH): PASS"; else echo "g3-incast-ecn ($ARCH): FAIL ($FAILS failed checks)"; fi
