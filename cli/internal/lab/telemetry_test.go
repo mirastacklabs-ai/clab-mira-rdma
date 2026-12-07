@@ -44,7 +44,7 @@ func TestStartWithTelemetry(t *testing.T) {
 	if !a.Telemetry || a.GrafanaURL != "http://127.0.0.1:13000" {
 		t.Fatalf("state %+v", a)
 	}
-	dir := h.e.dir(a.Name)
+	dir := h.e.activeDir(a)
 	for _, f := range []string{"telemetry/scrape.yml", "telemetry/grafana/dashboards/fabric.json"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Error(err)
@@ -60,7 +60,7 @@ func TestStartWithTelemetry(t *testing.T) {
 	if err := h.e.Stop(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	if ents, err := os.ReadDir(dir); err != nil || len(ents) != 0 {
+	if ents, err := os.ReadDir(h.e.dir(a.Name)); err != nil || len(ents) != 0 {
 		t.Errorf("lab dir must be emptied: %v %v", ents, err)
 	}
 }

@@ -200,6 +200,31 @@ func (e *Engine) safeDir(name string) (string, error) {
 	return d, nil
 }
 
+// runDir returns the directory of one run of a lab: <lab dir>/<runID>. Every start and reset extracts into a
+// fresh run directory and a path is never reused after it was deleted: containerlab runs through
+// `docker -v dir:dir` on the lab VM, which reaches the Mac home over a shared mount, and that mount can keep a
+// stale (negative) entry for a path that was deleted and re-created, so the bind mount came up empty
+// ("topology file missing"). An empty runID (verify, or a state file from before run ids) is the lab dir itself.
+func (e *Engine) runDir(name, runID string) (string, error) {
+	base, err := e.safeDir(name)
+	if err != nil || runID == "" {
+		return base, err
+	}
+	if ValidName(runID) != nil {
+		return "", fmt.Errorf("refusing unsafe run id %q", runID)
+	}
+	return filepath.Join(base, runID), nil
+}
+
+// activeDir is where the active lab's files live.
+func (e *Engine) activeDir(a *Active) string {
+	d, err := e.runDir(a.Name, a.RunID)
+	if err != nil {
+		return e.dir(a.Name)
+	}
+	return d
+}
+
 // emptyDir removes everything inside dir but keeps dir itself.
 func emptyDir(dir string) error {
 	ents, err := os.ReadDir(dir)
@@ -217,16 +242,12 @@ func emptyDir(dir string) error {
 	return nil
 }
 
-// extract replaces the contents of dir(name) with a fresh copy of the lab files (the directory itself is kept).
-func (e *Engine) extract(l *labspec.Lab, name string) (string, error) {
-	dst, err := e.safeDir(name)
+// extract writes a fresh copy of the lab files into the run directory (created if missing).
+func (e *Engine) extract(l *labspec.Lab, name, runID string) (string, error) {
+	dst, err := e.runDir(name, runID)
 	if err != nil {
 		return "", err
 	}
-	// Never remove and recreate dst itself: containerlab runs through `docker -v dst:dst` and the docker daemon
-	// (on the lab VM, reaching the Mac home over a shared mount) can hold a stale entry for a path that was
-	// deleted and re-created moments ago, then bind-mounts an empty directory ("topology file missing").
-	// Only the contents are replaced, so the directory keeps its identity across stop/start/reset.
 	err = os.MkdirAll(dst, 0o755)
 	if err == nil {
 		err = emptyDir(dst)
@@ -286,15 +307,15 @@ func setTopologyName(path, name string) error {
 
 // destroy tears the lab down even when ctx is cancelled (SIGINT) and removes its directory. A lab that is already
 // gone (no containers left) counts as destroyed.
-func (e *Engine) destroy(ctx context.Context, l *labspec.Lab, name string) error {
-	dir, err := e.safeDir(name)
+func (e *Engine) destroy(ctx context.Context, l *labspec.Lab, name, runID string) error {
+	dir, err := e.runDir(name, runID)
 	if err != nil {
 		return err
 	}
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupLimit)
 	defer cancel()
 	if _, err := os.Stat(filepath.Join(dir, l.Topology)); err != nil {
-		if _, err := e.extract(l, name); err != nil {
+		if _, err := e.extract(l, name, runID); err != nil {
 			return err
 		}
 	}
@@ -316,12 +337,17 @@ func (e *Engine) destroy(ctx context.Context, l *labspec.Lab, name string) error
 		rerr := e.Clab.Remove(cctx, names)
 		return errors.Join(fmt.Errorf("destroy was incomplete; force-removed leftover containers %s", strings.Join(names, ", ")), derr, rerr)
 	}
-	return emptyDir(dir)
+	// Remove every run directory of this lab, now that nothing uses them.
+	base, err := e.safeDir(name)
+	if err != nil {
+		return err
+	}
+	return emptyDir(base)
 }
 
 // injectOrFallback injects telemetry into the extracted lab in dir. A failure is a warning, not an error: the
 // pristine lab is extracted again and the lab continues without telemetry (the returned result is nil).
-func (e *Engine) injectOrFallback(l *labspec.Lab, name, dir string) (*telemetry.Result, string, error) {
+func (e *Engine) injectOrFallback(l *labspec.Lab, name, runID, dir string) (*telemetry.Result, string, error) {
 	res, err := e.inject(l, name, dir)
 	if err == nil {
 		for _, w := range res.Warnings {
@@ -330,20 +356,20 @@ func (e *Engine) injectOrFallback(l *labspec.Lab, name, dir string) (*telemetry.
 		return &res, dir, nil
 	}
 	e.printf("warning: telemetry setup failed (%v); continuing without telemetry\n", err)
-	dir, err = e.extract(l, name) // drop any partial edit of the topology
+	dir, err = e.extract(l, name, runID) // drop any partial edit of the topology
 	return nil, dir, err
 }
 
 // deploy re-extracts the lab and deploys it. With withTelemetry it injects the telemetry nodes; the result is nil
 // when telemetry is off or its setup failed (the lab is then deployed without it).
-func (e *Engine) deploy(ctx context.Context, l *labspec.Lab, name string, withTelemetry bool) (*telemetry.Result, error) {
-	dir, err := e.extract(l, name)
+func (e *Engine) deploy(ctx context.Context, l *labspec.Lab, name, runID string, withTelemetry bool) (*telemetry.Result, error) {
+	dir, err := e.extract(l, name, runID)
 	if err != nil {
 		return nil, err
 	}
 	var res *telemetry.Result
 	if withTelemetry {
-		if res, dir, err = e.injectOrFallback(l, name, dir); err != nil {
+		if res, dir, err = e.injectOrFallback(l, name, runID, dir); err != nil {
 			return nil, err
 		}
 	}
@@ -424,16 +450,16 @@ func (e *Engine) Start(ctx context.Context, labName, nameOverride string) error 
 		return fmt.Errorf("a containerlab lab named %q already exists; choose another --name or remove it", name)
 	}
 	// Record the lab before deploying so `mira lab stop` can always find (and clean up) a half-started lab.
-	act := &Active{Lab: l.ID, Name: name, Context: e.Context, Started: e.Now(), Hints: map[string]int{}}
+	act := &Active{Lab: l.ID, Name: name, Context: e.Context, Started: e.Now(), RunID: e.Rand(), Hints: map[string]int{}}
 	st.Active[key(e.Context)] = act
 	if err := e.Store.Save(st); err != nil {
 		return err
 	}
 	e.printf("Deploying %s as %q (this can take a minute)...\n", l.ID, name)
-	dir, err := e.extract(l, name)
+	dir, err := e.extract(l, name, act.RunID)
 	if err == nil && e.Telemetry.Enabled && l.TelemetryEnabled() {
 		var res *telemetry.Result
-		if res, dir, err = e.injectOrFallback(l, name, dir); err == nil && res != nil {
+		if res, dir, err = e.injectOrFallback(l, name, act.RunID, dir); err == nil && res != nil {
 			act.Telemetry, act.GrafanaURL = true, res.URL
 			err = e.Store.Save(st)
 		}
@@ -442,7 +468,7 @@ func (e *Engine) Start(ctx context.Context, labName, nameOverride string) error 
 		err = e.Clab.Deploy(ctx, dir, l.Topology, name)
 	}
 	if err != nil {
-		if derr := e.destroy(ctx, l, name); derr != nil {
+		if derr := e.destroy(ctx, l, name, act.RunID); derr != nil {
 			return fmt.Errorf("%w (cleanup also failed: %v; run `mira lab stop --force`)", err, derr)
 		}
 		delete(st.Active, key(e.Context))
@@ -473,7 +499,7 @@ func (e *Engine) Status(ctx context.Context) error {
 		return err
 	}
 	e.printf("Lab:      %s (%s)\nName:     %s\nContext:  %s\nStarted:  %s\nTask sheet: %s\n\n",
-		l.ID, l.Title, a.Name, orCurrent(a.Context), a.Started.Format(time.RFC3339), filepath.Join(e.dir(a.Name), "README.md"))
+		l.ID, l.Title, a.Name, orCurrent(a.Context), a.Started.Format(time.RFC3339), filepath.Join(e.activeDir(a), "README.md"))
 	if len(cs) == 0 {
 		e.println("No containers found; the lab may have been removed. Run `mira lab stop`, then start it again.")
 	}
@@ -595,16 +621,17 @@ func (e *Engine) Reset(ctx context.Context) error {
 		return err
 	}
 	e.printf("Resetting %s...\n", l.ID)
-	if err := e.destroy(ctx, l, a.Name); err != nil {
+	if err := e.destroy(ctx, l, a.Name, a.RunID); err != nil {
 		return err
 	}
+	a.RunID = e.Rand()
 	a.Hints = map[string]int{}
 	a.Results = nil
 	a.Started = e.Now()
 	if err := e.Store.Save(st); err != nil {
 		return err
 	}
-	res, err := e.deploy(ctx, l, a.Name, a.Telemetry)
+	res, err := e.deploy(ctx, l, a.Name, a.RunID, a.Telemetry)
 	if res != nil {
 		a.Telemetry, a.GrafanaURL = true, res.URL
 	} else if a.Telemetry {
@@ -681,7 +708,7 @@ func (e *Engine) Stop(ctx context.Context, force bool) error {
 		}
 		return e.forgetActive(a, err)
 	}
-	if err := e.destroy(ctx, l, a.Name); err != nil {
+	if err := e.destroy(ctx, l, a.Name, a.RunID); err != nil {
 		if !force {
 			return fmt.Errorf("%w; run `mira lab stop --force` to clear the state anyway", err)
 		}
@@ -723,7 +750,7 @@ func (e *Engine) Verify(ctx context.Context, l *labspec.Lab) (err error) {
 	}
 	defer func() {
 		done := e.phase("destroy")
-		derr := e.destroy(ctx, l, name)
+		derr := e.destroy(ctx, l, name, "")
 		if derr == nil { // the name is unique to this run, so the directory can go
 			if d, serr := e.safeDir(name); serr == nil {
 				_ = os.RemoveAll(d)
@@ -734,7 +761,7 @@ func (e *Engine) Verify(ctx context.Context, l *labspec.Lab) (err error) {
 			err = errors.Join(err, fmt.Errorf("cleanup: %w", derr))
 		}
 	}()
-	dir, err := e.extract(l, name)
+	dir, err := e.extract(l, name, "")
 	if err != nil {
 		return err
 	}

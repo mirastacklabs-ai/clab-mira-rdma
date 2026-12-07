@@ -3,7 +3,7 @@
 package lab
 
 import (
-	"syscall"
+	"fmt"
 	"bytes"
 	"context"
 	"errors"
@@ -695,46 +695,56 @@ func TestVerboseReadyProbeOneLine(t *testing.T) {
 	}
 }
 
-// Regression: the lab directory is bind-mounted into the containerlab container by path. Deleting and re-creating
-// it between stop and start let the docker daemon see a stale entry (intermittent "topology file missing").
-// The directory must keep its identity across extract, stop, start and reset.
-func TestLabDirKeepsIdentityAcrossStopStart(t *testing.T) {
+// Regression: the lab directory is bind-mounted into the containerlab container by path, and on the lab VM a path
+// that was deleted and re-created can be seen empty (intermittent "topology file missing"). Emptying the
+// directory in place did not help, so no path is ever reused: every start and reset extracts into a fresh run dir.
+func TestEveryRunUsesAFreshDir(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	name := "mira-t0-fixture"
-	ino := func() uint64 {
+	n := 0
+	h.e.Rand = func() string { n++; return fmt.Sprintf("r%04d", n) }
+	seen := map[string]bool{}
+	cur := func() string {
 		t.Helper()
-		fi, err := os.Stat(h.e.dir(name))
-		if err != nil {
+		st, _ := h.e.Store.Load()
+		a := st.Active["ctx"]
+		if a == nil || a.RunID == "" {
+			t.Fatalf("no run id in state: %+v", a)
+		}
+		d := h.e.activeDir(a)
+		if _, err := os.Stat(filepath.Join(d, h.e.Labs[0].Topology)); err != nil {
+			t.Fatalf("topology missing in %s: %v", d, err)
+		}
+		if seen[d] {
+			t.Fatalf("path %s was reused", d)
+		}
+		seen[d] = true
+		return d
+	}
+	for i := 0; i < 3; i++ {
+		if err := h.e.Start(ctx, "t0-fixture", ""); err != nil {
 			t.Fatal(err)
 		}
-		return fi.Sys().(*syscall.Stat_t).Ino
+		cur()
+		if err := h.e.Stop(ctx, false); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := h.e.Start(ctx, "t0-fixture", ""); err != nil {
 		t.Fatal(err)
 	}
-	first := ino()
-	for i := 0; i < 3; i++ {
-		if err := h.e.Stop(ctx, false); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Stat(h.e.dir(name)); err != nil {
-			t.Fatalf("dir must exist after stop: %v", err)
-		}
-		if err := h.e.Start(ctx, "t0-fixture", ""); err != nil {
-			t.Fatal(err)
-		}
-		if got := ino(); got != first {
-			t.Fatalf("round %d: dir was recreated (inode %d -> %d)", i, first, got)
-		}
-		if _, err := os.Stat(filepath.Join(h.e.dir(name), h.e.Labs[0].Topology)); err != nil {
-			t.Fatalf("topology missing after restart: %v", err)
-		}
-	}
+	old := cur()
 	if err := h.e.Reset(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := ino(); got != first {
-		t.Fatalf("reset recreated the dir (inode %d -> %d)", first, got)
+	cur()
+	if _, err := os.Stat(old); err == nil {
+		t.Errorf("old run dir %s must be removed after reset", old)
+	}
+	if err := h.e.Stop(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if ents, _ := os.ReadDir(h.e.dir("mira-t0-fixture")); len(ents) != 0 {
+		t.Errorf("stop must remove every run dir: %v", ents)
 	}
 }
