@@ -5,7 +5,7 @@
 # (leaf1 over 2 uplinks, then the spine over 2 parallel links), which task 4 needs.
 # Addressing: rail 0 = 10.0.<n>.0/24 (host n on leaf1, leaf1 is .254), rail 1 = 10.1.<n>.0/24 (leaf2), fabric links
 # 10.255.<k>.0/31 (leaf/spine .0, spine .1). Hosts route by source address (one table per NIC), so a NIC always uses
-# its own leaf, also for cross-rail traffic. No PFC: this lab is about path choice, not loss (M3 and M5 own that).
+# its own leaf, also for cross-rail traffic. PFC is on for priority 3 (as at the end of M3, set at start) so overload shows as pauses, not drops; the lab is about path choice (M3 and M5 own PFC and ECN).
 # The leaves start with ECMP.hash_fields = src_ip,dst_ip (task 3 fixes it); every switch has hash_seed 0 (task 4).
 # leaf1: eth1..eth4 = Ethernet0,4,8,12 (h1..h4), eth5 = Ethernet16 (spine1), eth6 = Ethernet20 (spine2).
 # leaf2: eth1..eth4 = h1..h4 (Ethernet0..12), eth5,eth6 = Ethernet16,20 (spine1 x2), eth7,eth8 = Ethernet24,28 (spine2 x2).

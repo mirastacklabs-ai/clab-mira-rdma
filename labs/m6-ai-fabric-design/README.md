@@ -130,7 +130,7 @@ a quarter (32 random queue pairs on two links always give a split far from 0%), 
 Traffic from `leaf1` to `leaf2` crosses **two ECMP stages in series**: `leaf1` picks a spine, then the spine picks one of
 two parallel links to `leaf2`. If both stages hash the same fields with the **same seed**, they compute the same
 number, so every flow that took the first uplink also takes the first parallel link, and the second link of every spine
-carries nothing. Real fabrics built from identical switches with identical configuration do exactly this.
+carries nothing. Identical switches with identical hashing and seeds polarise like this; real ASICs usually differ in seed or hash function to avoid it.
 
 All switches start with seed 0 (and `leaf1` hashes all five fields after task 3). Run the cross-rail flow and save the
 window on **leaf2**, whose `Ethernet16`, `20`, `24`, `28` are the four links from the spines (tag `t4a`): two of them stay idle.
@@ -143,7 +143,7 @@ jq '.ECMP.global.hash_seed = "11"' /etc/mira/config_db.json > /tmp/c.json && mir
 ```
 
 Run the flow again and save the window on `leaf2` as `t4b`. Checks: with one seed at least 2 of the 4 links carried under 1% of
-the bytes, with different seeds none did, and `leaf1` runs a non-zero seed.
+the bytes, with different seeds none did, and every switch runs a non-zero seed.
 
 ## Task 5: Oversubscription
 
@@ -154,14 +154,15 @@ servers actually offer:
 1. Start four cross-rail flows at once (every server sends from `eth1` to the next server's `eth2`):
    `h1` to `h2` (`10.1.2.1`), `h2` to `h1` (`10.1.1.1`), `h3` to `h4` (`10.1.4.1`), `h4` to `h3` (`10.1.3.1`). Use 8 queue
    pairs per flow here and **start the servers on `eth2` first**. Window on `leaf1` with tag `t5a`: the sum of
-   the uplink tx bytes over the window, as Mb/s (`bytes * 8 / seconds / 1e6`), is the **non-blocking baseline**.
+   the uplink tx bytes over the window, as Mb/s (`bytes * 8 / seconds / 1e6`), is the **baseline** (on a fast VM a single flow can already fill a server port, so the baseline may pause a little).
 2. Make the uplinks 2:1: set `Ethernet16` and `Ethernet20` of `leaf1` to **a quarter of the baseline each** (half in total),
    with `.PORT.Ethernet16.speed` and `.PORT.Ethernet20.speed` as strings in the saved config, then reload.
 3. Repeat the four flows, tag `t5b`.
 
 The same four flows now get about half of the baseline, and because priority 3 is lossless the pressure shows as
 **PFC pauses** toward the servers (the `xoff` field of the snapshot) instead of drops. Checks: your uplinks are
-at 50% of the baseline (within 10 points), the throughput of `t5b` is about half of `t5a` (within 20 points), and `leaf1` sent XOFF to its servers.
+at 50% of the baseline (within 10 points), the throughput of `t5b` is 25 to 65% of `t5a`, and `leaf1` sent at least twice the XOFF per second to its servers in `t5b` than in `t5a`.
+The ratio sits below 50% on purpose: with several flows per uplink the busier uplink blocks the head of its queue (head-of-line blocking), so the aggregate falls a bit short of the sum of the uplink speeds.
 Per-flow shares are not checked: on the slow VM they depend on which sender starts first.
 
 ## What's real vs modelled
