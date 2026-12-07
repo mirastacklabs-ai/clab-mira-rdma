@@ -25,11 +25,11 @@ Users verify downloads as described in [Getting started](getting-started.md#inst
 - `docs.yml` has `contents: write` only in its deploy job. Checkout stores no credentials; the token is passed to
   the single `git push origin gh-pages` explicitly. A failed build job stops the deploy.
 - Republish a version by hand: Actions, docs, Run workflow, on the tag (or on `main` with the `version` input `X.Y`).
-- Dry run, no push, into a throwaway clone (needs only Docker):
+- Dry run, no push, into a throwaway clone (needs only Docker; under Colima put the clone below your home directory):
 
   ```sh
   make docs-image
-  git clone --no-local . /tmp/docs-dry && cd /tmp/docs-dry
+  git clone --no-local . ~/docs-dry && cd ~/docs-dry
   git config user.name dry && git config user.email dry@example.invalid
   docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/docs -w /docs --entrypoint mike \
     mira-dev-docs:local deploy --update-aliases 1.0 latest

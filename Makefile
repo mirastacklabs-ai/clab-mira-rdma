@@ -14,7 +14,7 @@ RUST_IMAGE       ?= rust:1.100.0
 MDLINT_IMAGE     ?= davidanson/markdownlint-cli2:v0.24.2
 HADOLINT_IMAGE   ?= hadolint/hadolint:v2.15.1
 SHELLCHECK_IMAGE ?= koalaman/shellcheck:v0.11.0
-# Docs image = pinned mkdocs-material + mike (images/dev/docs/Dockerfile); its FROM must match this tag.
+# Docs image = pinned mkdocs-material + mike (images/dev/docs/Dockerfile).
 DOCS_IMAGE       ?= mira-dev-docs:local
 # goreleaser v2.20.5 (syft 1.57.2, cosign), pinned by digest. The image bundles a newer Go, so the snapshot pins
 # GOTOOLCHAIN=go$(GO_VERSION) (= `go` in cli/go.mod, keep in sync); release.yml gets the same Go from setup-go.

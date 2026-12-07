@@ -55,7 +55,7 @@ Everything builds in containers; nothing is installed on your machine.
 |---|---|
 | Go (`mira`) | 1.26.11 |
 | Rust (`mira-swd`, `mira-cli`) | 1.100.0 |
-| MkDocs Material | 9.7.7, with `mike` 2.2.0 for versioned publishing |
+| MkDocs Material | 9.7.7, with `mike` 2.1.4 for versioned publishing |
 
 ## Documentation versions
 
