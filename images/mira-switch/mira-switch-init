@@ -7,6 +7,15 @@
 #   MIRA_PORT_SPEED      sim speed in Mb/s of every port for the generated default config (default 1000)
 #   MIRA_PORT_MTU        MTU for the ports (default 1500; native XDP on veth caps it near 3500)
 #   MIRA_SWD_ARGS        extra arguments for `mira-swd run` (e.g. "--shaper-mbps 1000")
+#   MIRA_FRR             0|1 (default 0, D80): 1 starts FRR (zebra, mgmtd, staticd, bgpd) in this container's netns,
+#                        supervised by watchfrr; the container exits (non-zero) if watchfrr dies. FRR installs its
+#                        routes in the kernel FIB, which mira-swd follows (ECMP via multipath next hops). Unset or 0
+#                        changes nothing: no FRR process, no file touched.
+#                        Contract: the lab provides /etc/frr/frr.conf (bind mount, or written by `exec` before FRR
+#                        is needed; with a bind mount it is read at start). It must exist when MIRA_FRR=1, else the
+#                        container fails at start. vtysh works inside the container (`vtysh -c 'show bgp summary'`).
+#                        Logs: /var/log/frr/*.log and /var/log/mira/frr.log. Other daemons stay off.
+#   MIRA_FRR_WAIT        seconds to wait for zebra's vty after starting FRR (default 30)
 set -euo pipefail
 
 log() { echo "mira-switch-init: $*"; }
@@ -48,6 +57,25 @@ for p in $(list_ports); do
 done
 
 mkdir -p /var/log/mira /run/mira
+
+frr_up() {
+  [[ -s /etc/frr/frr.conf ]] || die "MIRA_FRR=1 but /etc/frr/frr.conf is missing or empty (the lab must provide it)"
+  # bgpd is the only extra daemon; zebra, mgmtd and staticd are always started by frrinit.
+  sed -i -e 's/^bgpd=.*/bgpd=yes/' /etc/frr/daemons
+  mkdir -p /var/run/frr /var/log/frr
+  chown frr:frr /var/run/frr /var/log/frr
+  # Not `service frr start`: watchfrr (started by frrinit) restarts crashed daemons and is checked below.
+  /usr/lib/frr/frrinit.sh start >>/var/log/mira/frr.log 2>&1 || {
+    tail -n 20 /var/log/mira/frr.log >&2
+    die "FRR failed to start (see /var/log/mira/frr.log)"
+  }
+  local i
+  for ((i = 0; i < ${MIRA_FRR_WAIT:-30}; i++)); do
+    vtysh -c 'show version' >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  die "FRR did not answer vtysh within ${MIRA_FRR_WAIT:-30}s"
+}
 export MIRA_PORT_SPEED="${MIRA_PORT_SPEED:-1000}" MIRA_PORT_MTU="${MIRA_PORT_MTU:-1500}"
 args=()
 [[ -n "$ports" ]] && args+=(--ports "$ports")
@@ -58,6 +86,16 @@ mira-swd run "${args[@]}" > >(tee -a /var/log/mira/swd.log) 2>&1 &
 swd=$!
 log "mira-swd pid $swd"
 
+frr_failed=0
+case "${MIRA_FRR:-0}" in
+  1) frr_up; log "FRR started ($(vtysh -c 'show version' 2>/dev/null | awk '/^FRRouting/{print $2; exit}'))"
+     # PID 1 is told (USR1) when watchfrr is gone, which ends the container like a dead mira-swd does.
+     ( while pgrep -x watchfrr >/dev/null 2>&1; do sleep 2; done; kill -USR1 $$ 2>/dev/null ) &
+     trap 'frr_failed=1; kill "$swd" "$cmd" 2>/dev/null' USR1 ;;
+  0) ;;
+  *) die "MIRA_FRR must be 0 or 1 (got '${MIRA_FRR}')" ;;
+esac
+
 # PID 1 supervises: the container exits (non-zero) if mira-swd dies, so a broken switch is never left "running".
 log "starting: $*"
 "$@" &
@@ -65,7 +103,8 @@ cmd=$!
 trap 'kill "$swd" "$cmd" 2>/dev/null' TERM INT
 rc=0
 wait -n "$swd" "$cmd" || rc=$?
-if ! kill -0 "$swd" 2>/dev/null; then echo "mira-switch-init: ERROR: mira-swd exited (status $rc)" >&2; rc=${rc:-1}; ((rc == 0)) && rc=1; fi
+if ((! frr_failed)) && ! kill -0 "$swd" 2>/dev/null; then echo "mira-switch-init: ERROR: mira-swd exited (status $rc)" >&2; rc=${rc:-1}; ((rc == 0)) && rc=1; fi
+if ((frr_failed)); then echo "mira-switch-init: ERROR: FRR (watchfrr) exited" >&2; rc=1; fi
 kill "$swd" "$cmd" 2>/dev/null
 wait 2>/dev/null
 exit "$rc"
