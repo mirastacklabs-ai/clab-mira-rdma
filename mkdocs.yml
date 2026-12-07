@@ -50,6 +50,7 @@ nav:
       - "M7: AI traffic patterns": labs/m7-ai-traffic.md
       - "M8: iWARP vs RoCEv2": labs/m8-iwarp-vs-roce.md
       - "M9: InfiniBand management": labs/m9-infiniband-mgmt.md
+      - "M10: Capstone troubleshooting": labs/m10-capstone-troubleshooting.md
   - GUI:
       - Open a lab in TopoViewer: gui/topoviewer.md
       - Telemetry and dashboards: gui/grafana.md

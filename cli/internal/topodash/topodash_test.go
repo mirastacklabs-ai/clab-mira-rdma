@@ -172,7 +172,7 @@ func TestHostHostLinkIsGrey(t *testing.T) {
 }
 
 func TestGolden(t *testing.T) {
-	for _, id := range []string{"m0-rdma-basics", "m1-lossy-roce", "m2-traffic-classes", "m3-pfc-lossless", "m4-pfc-failure-modes", "m5-ecn-dcqcn", "m6-ai-fabric-design", "m7-ai-traffic", "m8-iwarp-vs-roce"} {
+	for _, id := range []string{"m0-rdma-basics", "m1-lossy-roce", "m2-traffic-classes", "m3-pfc-lossless", "m4-pfc-failure-modes", "m5-ecn-dcqcn", "m6-ai-fabric-design", "m7-ai-traffic", "m8-iwarp-vs-roce", "m10-capstone-troubleshooting"} {
 		t.Run(id, func(t *testing.T) {
 			ann, err := os.ReadFile(filepath.Join(labsDir, id, id+".clab.yml.annotations.json"))
 			if err != nil {

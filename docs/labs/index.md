@@ -16,5 +16,6 @@ real and what is modelled.
 | [M7: AI traffic patterns](m7-ai-traffic.md) | `m7-ai-traffic` | Run allreduce, all-to-all, incast and elephant plus mice on a lossless fabric; see how a slow link, PFC and DCQCN change job completion time and the tail latency of small messages. |
 | [M8: iWARP vs RoCEv2](m8-iwarp-vs-roce.md) | `m8-iwarp-vs-roce` | Run one RDMA test over RoCEv2 (rxe) and iWARP (siw), sweep random loss, see that PFC fixes congestion loss but not bit errors, and compare latency. |
 | [M9: InfiniBand management](m9-infiniband-mgmt.md) | `m9-infiniband-mgmt` | Discover a simulated InfiniBand fat-tree, hand the subnet manager over, switch the routing engine, build partitions, and watch OpenSM route around a failed link. |
+| [M10: Capstone troubleshooting](m10-capstone-troubleshooting.md) | `m10-capstone-troubleshooting` | Four symptom tickets on one broken leaf-spine fabric: find two or three hidden faults in each across QoS, PFC, ECN, DCQCN, BGP, ECMP and link speed, fix them, and verify with counters. |
 
 More labs (topologies, telemetry) arrive in later phases; see the [engineering plan](../plan.md).
