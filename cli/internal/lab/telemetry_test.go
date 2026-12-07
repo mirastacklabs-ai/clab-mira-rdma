@@ -166,3 +166,20 @@ func TestResetUsesNewInjectURL(t *testing.T) {
 		t.Fatalf("url %q", st.Active["colima-mira"].GrafanaURL)
 	}
 }
+
+func TestStartLabOptsOutOfTelemetry(t *testing.T) {
+	h, probed := telemetryHarness(t, true)
+	off := false
+	h.e.Labs[0].Telemetry = &off
+	defer func() { h.e.Labs[0].Telemetry = nil }()
+	if err := h.e.Start(context.Background(), "t0", ""); err != nil {
+		t.Fatal(err)
+	}
+	if hasTelemetryNodes(h.clab.topos[0]) || len(*probed) != 0 || strings.Contains(h.out.String(), "Grafana") {
+		t.Fatalf("telemetry injected into a lab with telemetry: false:\n%s", h.clab.topos[0])
+	}
+	st, _ := h.e.Store.Load()
+	if a := st.Active["colima-mira"]; a.Telemetry || a.GrafanaURL != "" {
+		t.Fatalf("state %+v", a)
+	}
+}

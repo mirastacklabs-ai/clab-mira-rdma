@@ -135,3 +135,26 @@ func TestEmbeddedLabs(t *testing.T) {
 		}
 	}
 }
+
+func TestTelemetryField(t *testing.T) {
+	m := fixture(t)
+	ls, err := Load(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ls[0].TelemetryEnabled() {
+		t.Error("telemetry should default to enabled")
+	}
+	for p, f := range m {
+		if strings.HasSuffix(p, "/lab.yaml") {
+			m[p] = &fstest.MapFile{Data: append([]byte("telemetry: false\n"), f.Data...)}
+		}
+	}
+	ls, err = Load(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ls[0].TelemetryEnabled() {
+		t.Error("telemetry: false not honoured")
+	}
+}

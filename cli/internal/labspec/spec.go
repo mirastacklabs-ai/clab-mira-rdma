@@ -43,15 +43,18 @@ func (d Duration) Std() time.Duration { return time.Duration(d) }
 
 // Manifest is the content of lab.yaml.
 type Manifest struct {
-	ID       string  `yaml:"id" json:"id"`
-	Module   string  `yaml:"module" json:"module"`
-	Title    string  `yaml:"title" json:"title"`
-	Summary  string  `yaml:"summary" json:"summary"`
-	Topology string  `yaml:"topology" json:"-"`
-	Ready    Ready   `yaml:"ready" json:"-"`
-	Tasks    []Task  `yaml:"tasks" json:"-"`
-	Checks   []Check `yaml:"checks" json:"-"`
-	Solution []Step  `yaml:"solution" json:"-"`
+	ID       string `yaml:"id" json:"id"`
+	Module   string `yaml:"module" json:"module"`
+	Title    string `yaml:"title" json:"title"`
+	Summary  string `yaml:"summary" json:"summary"`
+	Topology string `yaml:"topology" json:"-"`
+	// Telemetry false opts the lab out of the VictoriaMetrics/Grafana injection of `mira lab start` (no exporters to
+	// scrape, e.g. M9). Absent means true.
+	Telemetry *bool   `yaml:"telemetry" json:"-"`
+	Ready     Ready   `yaml:"ready" json:"-"`
+	Tasks     []Task  `yaml:"tasks" json:"-"`
+	Checks    []Check `yaml:"checks" json:"-"`
+	Solution  []Step  `yaml:"solution" json:"-"`
 }
 
 // Ready lists probes that must all pass before `start` returns.
@@ -111,6 +114,9 @@ type Lab struct {
 	Manifest
 	FS fs.FS
 }
+
+// TelemetryEnabled reports whether `mira lab start` may inject the telemetry nodes (default true).
+func (m *Manifest) TelemetryEnabled() bool { return m.Telemetry == nil || *m.Telemetry }
 
 // Alias returns the lowercase module name ("m1"), which `mira lab` accepts in place of the id.
 func (l *Lab) Alias() string { return strings.ToLower(l.Module) }

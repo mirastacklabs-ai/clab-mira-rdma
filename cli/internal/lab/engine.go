@@ -415,7 +415,7 @@ func (e *Engine) Start(ctx context.Context, labName, nameOverride string) error 
 	}
 	e.printf("Deploying %s as %q (this can take a minute)...\n", l.ID, name)
 	dir, err := e.extract(l, name)
-	if err == nil && e.Telemetry.Enabled {
+	if err == nil && e.Telemetry.Enabled && l.TelemetryEnabled() {
 		var res *telemetry.Result
 		if res, dir, err = e.injectOrFallback(l, name, dir); err == nil && res != nil {
 			act.Telemetry, act.GrafanaURL = true, res.URL
