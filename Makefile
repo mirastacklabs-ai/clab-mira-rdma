@@ -48,8 +48,9 @@ lint-sh: ## Lint shell scripts with shellcheck (no-op if none)
 	if [ -z "$$files" ]; then echo "lint-sh: no *.sh files, skipping"; else \
 	$(DOCKER) run --rm -v "$(CURDIR)":/mnt -w /mnt $(SHELLCHECK_IMAGE) $$files; fi
 
-go-test: _need-cli ## Run Go tests in cli/
+go-test: _need-cli ## Run Go tests in cli/ and gui/
 	$(GO_RUN) $(GO_IMAGE) go test ./...
+	$(GO_RUN) -w /w/gui $(GO_IMAGE) go test ./...
 
 go-lint: _need-cli ## Run golangci-lint in cli/
 	$(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -e GOPATH=/tmp/go -e GOCACHE=/tmp/gocache \
