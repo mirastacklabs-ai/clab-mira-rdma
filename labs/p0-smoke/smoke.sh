@@ -12,18 +12,21 @@ MODES="${MODES:-rxe siw}"
 LAB=p0-smoke
 TOPO=p0-smoke.clab.yml
 LOG="$(mktemp)"
+# A fresh containerlab lab directory per run: smoke-all runs this script for both lab VMs at once from the same
+# checkout, and containerlab deletes and recreates its lab directory on deploy (the runs would delete each other's).
+RUN="$(mktemp -d "$HERE/.run.XXXXXX")" || exit 1
 
 # shellcheck disable=SC2086 # DOCKER is intentionally word-split ("docker --context x")
 dk() { $DOCKER "$@"; }
 
 clab() {
-  dk run --rm --privileged --network host --pid host -e MIRA_RDMA \
+  dk run --rm --privileged --network host --pid host -e MIRA_RDMA -e CLAB_LABDIR_BASE="$RUN" \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v "$HERE":"$HERE" -w "$HERE" "$CLAB_IMAGE" containerlab "$@"
 }
 
 destroy() { clab destroy -t "$TOPO" --cleanup >/dev/null 2>&1 || true; }
-trap 'destroy; rm -f "$LOG"' EXIT
+trap 'destroy; rm -f "$LOG"; rm -rf "$RUN"' EXIT
 
 # Name of the RDMA device attached to eth1 in the given container (devices are shared across netns,
 # but only the local one shows a netdev). Prints nothing if absent.

@@ -27,6 +27,7 @@ images/mira-ibsim/dist/
 # Containerlab runtime dirs
 /clab-*/
 labs/**/clab-*/
+labs/p0-smoke/.run.*/
 .*.clab.yml.bak
 
 # VM image builds (Packer)
