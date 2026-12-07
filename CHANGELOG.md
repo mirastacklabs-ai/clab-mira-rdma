@@ -24,10 +24,17 @@ Phase P6: the curriculum is complete, and the project is installable and documen
 - Documentation site, versioned with mike and published to GitHub Pages: install guides for macOS and Linux,
   reference (generated `mira` CLI, `mira-cli`, CONFIG_DB schema, metrics, host tools, environment variables),
   troubleshooting, FAQ, compatibility and this changelog.
+- Golden scenarios g5 (ECMP polarisation) and g6 (RoCE against iWARP under random loss), and the `traffic-it` gate
+  (every `mira-traffic` pattern on a lossless fabric), run by `make smoke-all`.
 
 ### Changed
 
 - The public docs navigation no longer lists the engineering plan and the P1 spec; they stay in the repository.
+
+### Fixed
+
+- `mira lab start` or `mira lab reset` right after `mira lab stop` could fail with "Failed to read topology file".
+  Every start and reset now extracts the lab into a fresh run directory.
 
 ## v0.5.0-alpha.1 (2026-12-07)
 

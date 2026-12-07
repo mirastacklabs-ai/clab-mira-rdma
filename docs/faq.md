@@ -23,9 +23,13 @@ Every lab page ends with its own **What's real vs modelled** section. Read it be
 - [M3: Lossless RoCE with PFC](labs/m3-pfc-lossless.md#whats-real-vs-modelled)
 - [M4: PFC deadlock and watchdog](labs/m4-pfc-failure-modes.md#whats-real-vs-modelled)
 - [M5: ECN and DCQCN](labs/m5-ecn-dcqcn.md#whats-real-vs-modelled)
+- [M6: AI fabric design](labs/m6-ai-fabric-design.md#whats-real-vs-modelled)
+- [M7: AI traffic patterns](labs/m7-ai-traffic.md#whats-real-vs-modelled)
+- [M8: iWARP vs RoCEv2](labs/m8-iwarp-vs-roce.md#whats-real-vs-modelled)
 - [M9: InfiniBand management](labs/m9-infiniband-mgmt.md#whats-real-vs-modelled)
+- [M10: Capstone troubleshooting](labs/m10-troubleshooting.md#whats-real-vs-modelled)
 
-The lab index lists the remaining labs: [Labs](labs/index.md).
+The lab index lists every lab: [Labs](labs/index.md).
 
 ## Why a VM on macOS?
 
