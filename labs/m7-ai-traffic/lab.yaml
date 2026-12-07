@@ -1,0 +1,451 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m7-ai-traffic
+module: M7
+title: AI traffic patterns
+summary: Run the collective patterns of AI training on a lossless fabric, ring allreduce, all-to-all, incast and elephant plus mice, and see what an oversubscribed link, PFC and DCQCN do to job completion time and to the tail latency of small messages.
+topology: m7-ai-traffic.clab.yml
+ready:
+  timeout: 150s
+  probes:
+    - {node: h1, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev && command -v mira-traffic && command -v mt-get && test -s /root/job.env && command -v mira-dcqcn"}
+    - {node: h2, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev && command -v mira-traffic && command -v mt-get && test -s /root/job.env && command -v mira-dcqcn"}
+    - {node: h3, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev && command -v mira-traffic && command -v mt-get && test -s /root/job.env && command -v mira-dcqcn"}
+    - {node: h4, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev && command -v mira-traffic && command -v mt-get && test -s /root/job.env && command -v mira-dcqcn"}
+    - {node: leaf1, cmd: "test -d /root/results && mira-cli show version >/dev/null && mira-cli show buffer information --json | jq -e '[.ports[] | select(.pfc_enable | index(3))] | length == 4' >/dev/null && mira-cli show interfaces status --json | jq -e --argjson s ${MIRA_PORT_SPEED:-1000} '[.[] | select(.speed_mbps >= $s)] | length == 4' >/dev/null"}
+tasks:
+  - id: t1
+    title: "Ring allreduce: baseline and bus bandwidth"
+  - id: t2
+    title: "All-to-all on an oversubscribed link"
+  - id: t3
+    title: "Incast: PFC alone and with DCQCN"
+  - id: t4
+    title: "Elephant and mice: tail latency"
+checks:
+  - id: t1-job
+    task: t1
+    desc: "the allreduce ran on 4 ranks with the ring schedule (bytes per link = iterations x 2(N-1) x size / N, exact) and a positive JCT"
+    node: h1
+    cmd: |-
+      f=/root/results/t1.json; [ -s $f ] || { echo 0; exit 0; }
+      [ "$(mt-get $f pattern)" = allreduce ] && [ "$(mt-get $f ranks)" = 4 ] || { echo 0; exit 0; }
+      n=$(mt-get $f ranks); s=$(mt-get $f size_bytes); i=$(mt-get $f iters)
+      [ "$(mt-get $f peers.0.bytes)" = "$((i * 2 * (n - 1) * s / n))" ] || { echo 0; exit 0; }
+      awk -v j="$(mt-get $f jct_p50_s)" 'BEGIN{ if (j > 0) print 1; else print 0 }'
+    expect:
+      number: {regex: '^([0-9.]+)', op: "==", value: 1}
+    hints:
+      - "Start the four ranks with the same parameters (README, \"Run a job\"): pattern allreduce, rank 0 on h1 with --out /root/results/t1.json."
+      - "Ring allreduce has 2(N-1) = 6 steps; in each, every rank writes size/N to its right neighbour."
+  - id: t1-busbw
+    task: t1
+    desc: "your bus bandwidth, computed from the JCT (2(N-1)/N x size / JCT, in Gb/s, in /root/results/t1_busbw.txt), matches the tool within 5% (percent difference)"
+    node: h1
+    cmd: |-
+      f=/root/results/t1.json; g=/root/results/t1_busbw.txt; [ -s $f ] && [ -s $g ] || { echo 999; exit 0; }
+      awk -v a="$(cat $g)" -v b="$(mt-get $f bus_gbps)" 'BEGIN{ if (a > 0 && b > 0) { d = (a - b) / b; if (d < 0) d = -d; printf "%.2f", 100 * d } else print 999 }'
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 5}
+    hints:
+      - "Bus bandwidth = 2(N-1)/N x size_bits / JCT: the data each link carries per second. Use the median JCT (jct_p50_s) from /root/results/t1.json: mt-get /root/results/t1.json jct_p50_s."
+      - "Example: awk -v j=$(mt-get /root/results/t1.json jct_p50_s) -v s=$(mt-get /root/results/t1.json size_bytes) 'BEGIN{ print 2*3/4*s*8/j/1e9 }' > /root/results/t1_busbw.txt"
+  - id: t1-below-line
+    task: t1
+    desc: "the bus bandwidth is a share of the line rate: above 0 and at most 100 percent of the port speed"
+    node: h1
+    cmd: |-
+      f=/root/results/t1.json; [ -s $f ] || { echo 999; exit 0; }
+      awk -v b="$(mt-get $f bus_gbps)" -v s="${MIRA_PORT_SPEED:-1000}" 'BEGIN{ if (b > 0) printf "%.1f", 100 * b * 1000 / s; else print 999 }'
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 100}
+    hints:
+      - "The ring cannot move more than the port speed per link; if the share is above 100 the numbers come from a different run."
+  - id: t2-jct
+    task: t2
+    desc: "all-to-all JCT with the slowed link is at least 1.5 times the baseline of the same run (ratio over / base)"
+    node: h1
+    cmd: |-
+      b=/root/results/t2_base.json; o=/root/results/t2_over.json; [ -s $b ] && [ -s $o ] || { echo 0; exit 0; }
+      [ "$(mt-get $b pattern)" = alltoall ] && [ "$(mt-get $o pattern)" = alltoall ] && [ "$(mt-get $b size_bytes)" = "$(mt-get $o size_bytes)" ] || { echo 0; exit 0; }
+      awk -v a="$(mt-get $b jct_p50_s)" -v c="$(mt-get $o jct_p50_s)" 'BEGIN{ if (a > 0) printf "%.2f", c / a; else print 0 }'
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">=", value: 1.5}
+    hints:
+      - "Run the all-to-all twice with the same size: first as it is (t2_base.json), then after slowing Ethernet0 to a quarter of the port speed (t2_over.json)."
+      - "Slow the port in the running config: mira-cli config save; jq on /etc/mira/config_db.json (.PORT.Ethernet0.speed); mira-cli config reload; then turn PFC for priority 3 on again on every port."
+  - id: t2-slowed
+    task: t2
+    desc: "Ethernet0 runs at most half as fast as the other ports (percent of Ethernet4)"
+    node: leaf1
+    cmd: |-
+      mira-cli show interfaces status --json | jq -r '(map(select(.interface == "Ethernet0"))[0].speed_mbps) as $a | (map(select(.interface == "Ethernet4"))[0].speed_mbps) as $b | if $b > 0 then (100 * $a / $b | floor) else 999 end'
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 50}
+    hints:
+      - "The port toward h1 is the oversubscribed link: three hosts send to it, it drains at a quarter of the speed."
+  - id: t2-pfc
+    task: t2
+    desc: "during the slowed run leaf1 paused the senders: XOFF for priority 3 on Ethernet4, Ethernet8 and Ethernet12 above 0"
+    node: leaf1
+    cmd: |-
+      f=/root/results/t2_over_pfc.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.ports[] | select(.port != "Ethernet0") | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0' $f
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">", value: 0}
+    hints:
+      - "Clear the counters before the run and save mira-cli show pfc counters --json to /root/results/t2_over_pfc.json right after it."
+      - "The fabric pauses in the baseline too (three senders share each port); what the slowed link changes is how long the jobs wait."
+  - id: t2-lossless
+    task: t2
+    desc: "the slowed run lost nothing: no queue drops on leaf1 while it carried more than 1000 packets"
+    node: leaf1
+    cmd: |-
+      f=/root/results/t2_over_q.json; [ -s $f ] || { echo 999999; exit 0; }
+      t=$(jq -r '[.ports[].queues[] | select(.queue == 3) | .tx_packets] | add // 0' $f)
+      if [ "${t:-0}" -gt 1000 ]; then jq -r '[.ports[].queues[].drops | (.tail // 0) + (.wred // 0)] | add // 0' $f; else echo 999999; fi
+    expect:
+      number: {regex: '^([0-9.]+)', op: "==", value: 0}
+    hints:
+      - "Save mira-cli show queue counters --json to /root/results/t2_over_q.json right after the run (counters cleared before it)."
+  - id: t3-xoff
+    task: t3
+    desc: "with DCQCN the incast needed fewer XOFF than PFC alone, same run: at most 90 percent of the PFC-only count"
+    node: leaf1
+    cmd: |-
+      x() { jq -r '[.ports[] | select(.port != "Ethernet0") | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0' "$1"; }
+      a=/root/results/t3_off_pfc.json; b=/root/results/t3_on_pfc.json; [ -s $a ] && [ -s $b ] || { echo 999; exit 0; }
+      awk -v a="$(x $a)" -v b="$(x $b)" 'BEGIN{ if (a > 0) printf "%.1f", 100 * b / a; else print 999 }'
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 90}
+    hints:
+      - "Run the incast twice with the same size and iterations: t3_off (no ECN profile on the queue toward h1, DCQCN agents off), then t3_on (ROCE_LOSSLESS on queue Ethernet0|3, NP on h1, RP on h2, h3, h4). Clear counters before each run."
+      - "Save mira-cli show pfc counters --json to /root/results/t3_off_pfc.json and t3_on_pfc.json after the runs."
+  - id: t3-marks
+    task: t3
+    desc: "in the DCQCN run queue 3 of Ethernet0 ECN-marked packets, and in the PFC-only run it marked none"
+    node: leaf1
+    cmd: |-
+      f=/root/results/t3_on_q.json; g=/root/results/t3_off_q.json; [ -s $f ] && [ -s $g ] || { echo 0; exit 0; }
+      m() { jq -r '[.ports[] | select(.port == "Ethernet0") | .queues[] | select(.queue == 3) | .ecn_marked] | add // 0' "$1"; }
+      if [ "$(m $f)" -gt 0 ] && [ "$(m $g)" -eq 0 ]; then echo 1; else echo 0; fi
+    expect:
+      number: {regex: '^([0-9.]+)', op: "==", value: 1}
+    hints:
+      - "Save mira-cli show queue counters --json to /root/results/t3_off_q.json and t3_on_q.json right after each run (counters cleared before it)."
+  - id: t3-cnp
+    task: t3
+    desc: "h1 (notification point) sent CNPs for the marked packets (cnp_sent above 0)"
+    node: h1
+    cmd: |-
+      f=/root/results/t3_cnp.json; [ -s $f ] || { echo 0; exit 0; }
+      v=$(grep -o '"cnp_sent": *[0-9]*' $f | head -1 | grep -o '[0-9]*$'); echo ${v:-0}
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">", value: 0}
+    hints:
+      - "Enable the NP on h1 for priority 3 before the DCQCN run (mira-dcqcn np enable 3) and the RP on h2, h3 and h4 (mira-dcqcn rp enable 3). After the run on h1: mira-dcqcn -j show counters > /root/results/t3_cnp.json."
+  - id: t3-jct
+    task: t3
+    desc: "DCQCN trades time for fewer pauses but the job still finishes: JCT with DCQCN at most 2 times the PFC-only JCT"
+    node: h1
+    cmd: |-
+      a=/root/results/t3_off.json; b=/root/results/t3_on.json; [ -s $a ] && [ -s $b ] || { echo 999; exit 0; }
+      [ "$(mt-get $a pattern)" = incast ] && [ "$(mt-get $b pattern)" = incast ] && [ "$(mt-get $a size_bytes)" = "$(mt-get $b size_bytes)" ] || { echo 999; exit 0; }
+      awk -v a="$(mt-get $a jct_p50_s)" -v b="$(mt-get $b jct_p50_s)" 'BEGIN{ if (a > 0) printf "%.2f", b / a; else print 999 }'
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 2}
+    hints:
+      - "Same incast, same size, both runs written by rank 0 to /root/results/t3_off.json and t3_on.json on h1."
+  - id: t4-queue
+    task: t4
+    desc: "an elephant on the same queue raises the median latency of 4 KB mice to at least 3 times the idle value (same run)"
+    node: h1
+    cmd: |-
+      a=/root/results/t4_idle.json; b=/root/results/t4_off.json; [ -s $a ] && [ -s $b ] || { echo 0; exit 0; }
+      [ "$(mt-get $a mice.all.samples)" -ge 1000 ] && [ "$(mt-get $b mice.all.samples)" -ge 1000 ] || { echo 0; exit 0; }
+      awk -v a="$(mt-get $a mice.all.p50_us)" -v b="$(mt-get $b mice.all.p50_us)" 'BEGIN{ if (a > 0) printf "%.1f", b / a; else print 0 }'
+    expect:
+      number: {regex: '^([0-9.]+)', op: ">=", value: 3}
+    hints:
+      - "Three mice runs: t4_idle (--size 0 --mice-ms 2000: no elephant), t4_off (elephant, ECN profile removed from the queue toward h1), t4_on (elephant, ROCE_LOSSLESS on that queue)."
+      - "mt-get /root/results/t4_off.json mice.all.p50_us prints the median write latency of the mice in microseconds."
+  - id: t4-p99
+    task: t4
+    desc: "ECN and DCQCN cut the tail: mice p99 with ECN at most 95 percent of the p99 without (same run)"
+    node: h1
+    cmd: |-
+      a=/root/results/t4_off.json; b=/root/results/t4_on.json; [ -s $a ] && [ -s $b ] || { echo 999; exit 0; }
+      [ "$(mt-get $a mice.all.samples)" -ge 1000 ] && [ "$(mt-get $b mice.all.samples)" -ge 1000 ] || { echo 999; exit 0; }
+      awk -v a="$(mt-get $a mice.all.p99_us)" -v b="$(mt-get $b mice.all.p99_us)" 'BEGIN{ if (a > 0) printf "%.1f", 100 * b / a; else print 999 }'
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 95}
+    hints:
+      - "Apply the profile again for the last run: mira-cli config queue Ethernet0|3 --wred-profile ROCE_LOSSLESS. NP on h1 and RP on h2, h3, h4 stay enabled from task 3."
+  - id: t4-p50
+    task: t4
+    desc: "and the median: mice p50 with ECN at most 60 percent of the p50 without (same run)"
+    node: h1
+    cmd: |-
+      a=/root/results/t4_off.json; b=/root/results/t4_on.json; [ -s $a ] && [ -s $b ] || { echo 999; exit 0; }
+      awk -v a="$(mt-get $a mice.all.p50_us)" -v b="$(mt-get $b mice.all.p50_us)" 'BEGIN{ if (a > 0) printf "%.1f", 100 * b / a; else print 999 }'
+    expect:
+      number: {regex: '^([0-9.]+)', op: "<=", value: 60}
+    hints:
+      - "The mice share the queue with the elephant: while DCQCN keeps the queue short they wait behind fewer bytes."
+solution:
+  - node: h1
+    cmd: |-
+      . /root/job.env
+      rm -f /root/results/*.json /root/results/*.log
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters; mira-cli clear watermarks
+
+  - node: h2
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern allreduce --rank 1 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t1.rank1.log 2>&1 </dev/null &)
+
+  - node: h3
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern allreduce --rank 2 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t1.rank2.log 2>&1 </dev/null &)
+
+  - node: h4
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern allreduce --rank 3 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t1.rank3.log 2>&1 </dev/null &)
+
+  - node: h1
+    timeout: 250s
+    cmd: |-
+      . /root/job.env; timeout 240 mira-traffic run --pattern allreduce --rank 0 --hosts $HOSTS --size $SZ --iters $ITERS --out /root/results/t1.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli show pfc counters --json > /root/results/t1_pfc.json; mira-cli show queue counters --json > /root/results/t1_q.json
+
+  - node: h1
+    cmd: |-
+      . /root/job.env
+      f=/root/results/t1.json
+      awk -v j="$(mt-get $f jct_p50_s)" -v s="$(mt-get $f size_bytes)" 'BEGIN{ print 2 * 3 / 4 * s * 8 / j / 1e9 }' > /root/results/t1_busbw.txt
+      cat /root/results/t1_busbw.txt
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters; mira-cli clear watermarks
+
+  - node: h2
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern alltoall --rank 1 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t2_base.rank1.log 2>&1 </dev/null &)
+
+  - node: h3
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern alltoall --rank 2 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t2_base.rank2.log 2>&1 </dev/null &)
+
+  - node: h4
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern alltoall --rank 3 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t2_base.rank3.log 2>&1 </dev/null &)
+
+  - node: h1
+    timeout: 250s
+    cmd: |-
+      . /root/job.env; timeout 240 mira-traffic run --pattern alltoall --rank 0 --hosts $HOSTS --size $SZ --iters $ITERS --out /root/results/t2_base.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli show pfc counters --json > /root/results/t2_base_pfc.json; mira-cli show queue counters --json > /root/results/t2_base_q.json
+
+  - node: leaf1
+    timeout: 60s
+    cmd: |-
+      mira-cli config save >/dev/null
+      jq --arg s "$(( ${MIRA_PORT_SPEED:-1000} / 4 ))" '.PORT.Ethernet0.speed = $s' /etc/mira/config_db.json > /tmp/over.json
+      mira-cli config reload /tmp/over.json
+      for p in Ethernet0 Ethernet4 Ethernet8 Ethernet12; do mira-cli config interface pfc priority $p 3 on; done
+      sleep 3
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters; mira-cli clear watermarks
+
+  - node: h2
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern alltoall --rank 1 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t2_over.rank1.log 2>&1 </dev/null &)
+
+  - node: h3
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern alltoall --rank 2 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t2_over.rank2.log 2>&1 </dev/null &)
+
+  - node: h4
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern alltoall --rank 3 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t2_over.rank3.log 2>&1 </dev/null &)
+
+  - node: h1
+    timeout: 250s
+    cmd: |-
+      . /root/job.env; timeout 240 mira-traffic run --pattern alltoall --rank 0 --hosts $HOSTS --size $SZ --iters $ITERS --out /root/results/t2_over.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli show pfc counters --json > /root/results/t2_over_pfc.json; mira-cli show queue counters --json > /root/results/t2_over_q.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters; mira-cli clear watermarks
+
+  - node: h2
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern incast --rank 1 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t3_off.rank1.log 2>&1 </dev/null &)
+
+  - node: h3
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern incast --rank 2 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t3_off.rank2.log 2>&1 </dev/null &)
+
+  - node: h4
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern incast --rank 3 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t3_off.rank3.log 2>&1 </dev/null &)
+
+  - node: h1
+    timeout: 250s
+    cmd: |-
+      . /root/job.env; timeout 240 mira-traffic run --pattern incast --rank 0 --hosts $HOSTS --size $SZ --iters $ITERS --out /root/results/t3_off.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli show pfc counters --json > /root/results/t3_off_pfc.json; mira-cli show queue counters --json > /root/results/t3_off_q.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli config queue 'Ethernet0|3' --wred-profile ROCE_LOSSLESS
+
+  - node: h1
+    cmd: |-
+      mira-dcqcn np enable 3
+
+  - node: h2
+    cmd: |-
+      mira-dcqcn rp enable 3
+
+  - node: h3
+    cmd: |-
+      mira-dcqcn rp enable 3
+
+  - node: h4
+    cmd: |-
+      mira-dcqcn rp enable 3
+
+  - node: leaf1
+    cmd: |-
+      sleep 2
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters; mira-cli clear watermarks
+
+  - node: h2
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern incast --rank 1 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t3_on.rank1.log 2>&1 </dev/null &)
+
+  - node: h3
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern incast --rank 2 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t3_on.rank2.log 2>&1 </dev/null &)
+
+  - node: h4
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern incast --rank 3 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t3_on.rank3.log 2>&1 </dev/null &)
+
+  - node: h1
+    timeout: 250s
+    cmd: |-
+      . /root/job.env; timeout 240 mira-traffic run --pattern incast --rank 0 --hosts $HOSTS --size $SZ --iters $ITERS --out /root/results/t3_on.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli show pfc counters --json > /root/results/t3_on_pfc.json; mira-cli show queue counters --json > /root/results/t3_on_q.json
+
+  - node: h1
+    cmd: |-
+      mira-dcqcn -j show counters > /root/results/t3_cnp.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli config queue 'Ethernet0|3' --wred-profile none
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters; mira-cli clear watermarks
+
+  - node: h2
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 1 --hosts $HOSTS --size 0 --mice-ms 2000 --iters 3 >/root/results/t4_idle.rank1.log 2>&1 </dev/null &)
+
+  - node: h3
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 2 --hosts $HOSTS --size 0 --mice-ms 2000 --iters 3 >/root/results/t4_idle.rank2.log 2>&1 </dev/null &)
+
+  - node: h4
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 3 --hosts $HOSTS --size 0 --mice-ms 2000 --iters 3 >/root/results/t4_idle.rank3.log 2>&1 </dev/null &)
+
+  - node: h1
+    timeout: 250s
+    cmd: |-
+      . /root/job.env; timeout 240 mira-traffic run --pattern mice --rank 0 --hosts $HOSTS --size 0 --mice-ms 2000 --iters 3 --out /root/results/t4_idle.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli show pfc counters --json > /root/results/t4_idle_pfc.json; mira-cli show queue counters --json > /root/results/t4_idle_q.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters; mira-cli clear watermarks
+
+  - node: h2
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 1 --hosts $HOSTS --size $SZ --iters 3 >/root/results/t4_off.rank1.log 2>&1 </dev/null &)
+
+  - node: h3
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 2 --hosts $HOSTS --size $SZ --iters 3 >/root/results/t4_off.rank2.log 2>&1 </dev/null &)
+
+  - node: h4
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 3 --hosts $HOSTS --size $SZ --iters 3 >/root/results/t4_off.rank3.log 2>&1 </dev/null &)
+
+  - node: h1
+    timeout: 250s
+    cmd: |-
+      . /root/job.env; timeout 240 mira-traffic run --pattern mice --rank 0 --hosts $HOSTS --size $SZ --iters 3 --out /root/results/t4_off.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli show pfc counters --json > /root/results/t4_off_pfc.json; mira-cli show queue counters --json > /root/results/t4_off_q.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli config queue 'Ethernet0|3' --wred-profile ROCE_LOSSLESS
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters; mira-cli clear watermarks
+
+  - node: h2
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 1 --hosts $HOSTS --size $SZ --iters 3 >/root/results/t4_on.rank1.log 2>&1 </dev/null &)
+
+  - node: h3
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 2 --hosts $HOSTS --size $SZ --iters 3 >/root/results/t4_on.rank2.log 2>&1 </dev/null &)
+
+  - node: h4
+    cmd: |-
+      . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 3 --hosts $HOSTS --size $SZ --iters 3 >/root/results/t4_on.rank3.log 2>&1 </dev/null &)
+
+  - node: h1
+    timeout: 250s
+    cmd: |-
+      . /root/job.env; timeout 240 mira-traffic run --pattern mice --rank 0 --hosts $HOSTS --size $SZ --iters 3 --out /root/results/t4_on.json
+
+  - node: leaf1
+    cmd: |-
+      mira-cli show pfc counters --json > /root/results/t4_on_pfc.json; mira-cli show queue counters --json > /root/results/t4_on_q.json
+
