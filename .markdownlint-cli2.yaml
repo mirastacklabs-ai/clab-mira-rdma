@@ -5,3 +5,5 @@ config:
 ignores:
   - "site/**"
   - "**/target/**"
+  - ".claude/**"
+  - "dist/**"
