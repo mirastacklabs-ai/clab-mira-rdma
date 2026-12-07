@@ -186,6 +186,7 @@ checks:
     node: h1
     cmd: |-
       a=/root/results/t4_off.json; b=/root/results/t4_on.json; [ -s $a ] && [ -s $b ] || { echo 999; exit 0; }
+      [ "$(mt-get $a mice.all.samples)" -ge 1000 ] && [ "$(mt-get $b mice.all.samples)" -ge 1000 ] || { echo 999; exit 0; }
       awk -v a="$(mt-get $a mice.all.p50_us)" -v b="$(mt-get $b mice.all.p50_us)" 'BEGIN{ if (a > 0) printf "%.1f", 100 * b / a; else print 999 }'
     expect:
       number: {regex: '^([0-9.]+)', op: "<=", value: 60}

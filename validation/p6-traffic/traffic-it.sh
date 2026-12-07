@@ -118,7 +118,7 @@ else:
 if pat == "allreduce" and not d.get("bus_gbps", 0) > 0: errs.append("bus_gbps")
 if pat == "mice":
     m = d.get("mice", {}).get("all", {})
-    if not (m.get("samples", 0) > 0 and m.get("p50_us", 0) > 0 and m.get("p99_us", 0) >= m.get("p50_us", 0)):
+    if not (m.get("samples", 0) > 0 and (m.get("p50_us") or 0) > 0 and (m.get("p99_us") or 0) >= (m.get("p50_us") or 0)):
         errs.append("mice stats %s" % m)
     if not d.get("mice", {}).get("per_rank"): errs.append("no per-rank mice stats")
 print("; ".join(errs) if errs else "jct_p50=%.3fs" % d["jct_p50_s"] + (" mice p50=%dus p99=%dus" % (m["p50_us"], m["p99_us"]) if pat == "mice" else ""))
