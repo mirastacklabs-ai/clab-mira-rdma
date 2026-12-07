@@ -1,8 +1,7 @@
 # Handoff
 
-Last updated 2026-12-07 09:40. Start here when resuming. **P5 (GUI + observability) in progress** on branch
-`p5-observability`; spec [specs/p5-observability.md](specs/p5-observability.md) (agreed, D64–D75). P4 is complete:
-`v0.4.0-alpha.1`.
+Last updated 2026-12-07 11:00. Start here when resuming. **P5 (GUI + observability) is complete: `v0.5.0-alpha.1`**
+(PR #8 merged, `main` at `ed4b69c`, images published). **Next is P6.** Start with "Starting P6 (new chat)" below.
 
 ## Task list
 
@@ -15,7 +14,7 @@ Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days again
 | P2 | Switch v1: `mira-swd`, QoS, WRED/ECN, `mira-cli`, `/metrics`, M2 | Done, `v0.2.0-alpha.1` | 12-03 | `main` |
 | P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4, golden g1/g4 | Done, `v0.3.0-alpha.1` | 12-05 | `main` |
 | P4 | DCQCN `mira-rpd`, CNP path; M5, g2/g3 | Done, `v0.4.0-alpha.1` | 12-07 | `main` |
-| P5 | TopoViewer pack, Grafana, lab panel, host `/metrics` (D47) | In progress (spec agreed 12-07) | 12-08 | `p5-observability` |
+| P5 | Telemetry nodes, Grafana dashboards, live topology overlay, lab panel, host exporter | Done, `v0.5.0-alpha.1` | 12-07 | `main` |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | 12-12 | — |
 | B | Prebuilt `mira` binaries (release workflow) | Queued (with P6) | 12-12 | — |
 | C | Close-out: diagrams refresh | Queued (last) | 12-13; v1.0 ~12-13 (buffer 12-15) | — |
@@ -40,7 +39,7 @@ P5 tasks (spec [specs/p5-observability.md](specs/p5-observability.md) §9), 2026
 | T9 | Docs: dashboards, panel, real vs modelled, spec §12 as-built | Done (`2535f06`) |
 | Infra | amd64 VM DNS: stale resolv.conf pointed at dead 192.168.5.5; `mira-vm.sh up` now repairs it, `status` shows `dns:` | Done (`e05c42d`) |
 | Gate | `caffeinate -i make smoke-all`, both VMs (now with obs-it) | PASS at `b6c4cdf` (10:35), all 10 legs; no D63 WARN on amd64 |
-| Rel | PR, CI, merge (user OK), tag `v0.5.0-alpha.1`, publish | Queued |
+| Rel | PR, CI, merge, tag, publish | Done: PR #8 (CI green), `main` fast-forwarded to `ed4b69c` (`--no-verify`, gate passed on the same lab tree; user 2026-12-07), tag pushed, mira-host/mira-switch `0.5.0-alpha.1` on GHCR and Docker Hub (amd64 + arm64, signed) |
 | — | Upstream question (D74): posted by the user as [containerlab-app#178](https://github.com/srl-labs/containerlab-app/issues/178) and [containerlab#3674](https://github.com/srl-labs/containerlab/issues/3674) (2026-12-07); check for replies, P5 doesn't wait | Done |
 
 P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), final 2026-12-07:
@@ -104,16 +103,25 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 2. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.
 3. P6 → prebuilt binaries → close-out diagrams → v1.0. Parking lot: amd64 rp-it residual reorder (D63).
 
-## Starting P5 (new chat)
+## Starting P6 (new chat)
 
-Kickoff prompt: "Start clab-mira-rdma P5: read CLAUDE.md and docs/handoff.md (top, 'Starting P5'), then plan and continue."
+Kickoff prompt: "Start clab-mira-rdma P6: read CLAUDE.md and docs/handoff.md (top, 'Starting P6'), then plan and continue."
 
-1. **State check:** `main` clean and in sync, tag `v0.4.0-alpha.1` present; `docker ps` on both lab contexts empty; VMs
-   (`vm/colima/mira-vm.sh status`, `MIRA_ARCH=x86_64` for amd64).
-2. **Plan first:** P5 has no spec yet. Write `docs/specs/p5-*.md` from plan §8 (P5 row) and D47, raise open questions
-   in one batch, then branch `p5-*` off `main`. Phase cadence as above (D23).
-3. **P4 gate facts:** `smoke-all` takes about 12 min with both VMs in parallel; the amd64 `rp-it` may log the D63 WARN
-   (does not fail the gate).
+1. **State check:** `main` clean and in sync, tag `v0.5.0-alpha.1` present; `docker ps` on both lab contexts empty; VMs
+   (`vm/colima/mira-vm.sh status`, `MIRA_ARCH=x86_64` for amd64; check the `dns:` line).
+2. **Plan first:** P6 (M6–M10, `mira-traffic`, `mira-ibsim`, docs → v1.0) has no spec. Write `docs/specs/p6-*.md` from
+   plan §8 (P6 row), §4.3 (ibsim) and §4.1 (`mira-traffic`), raise open questions in one batch, branch `p6-*` off `main`.
+   Task B (prebuilt `mira` binaries) ships with P6. Phase cadence (D23).
+3. **Gate facts:** `smoke-all` now includes `obs-it` and takes about 20 min with both VMs in parallel.
+4. **Upstream (D74):** check [containerlab-app#178](https://github.com/srl-labs/containerlab-app/issues/178) and
+   [containerlab#3674](https://github.com/srl-labs/containerlab/issues/3674) for replies (no replies at 11:00 on 12-07).
+5. **Parallel agents:** each runs `mira` from its own scratch copy (a shared `cli/bin` was deleted mid-run once).
+
+## P5 notes (history)
+
+Spec `docs/specs/p5-observability.md` (§12 as built); decisions D64–D75 in plan §14. Gate `smoke-all` at `b6c4cdf`
+(10:35), all 10 legs PASS on both arches. The overlay is a generated Grafana Canvas dashboard (no TopoViewer plugin
+API). amd64 VM DNS fixed (`e05c42d`).
 
 ## P4 notes (history)
 
