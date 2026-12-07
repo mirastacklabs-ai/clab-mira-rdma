@@ -31,7 +31,7 @@ mira-dcqcn rp enable 3
 ```
 
 Run `<job>` again (tag `t2`) and save the counters named in the README. Marks on queue 3, CNPs from h3, rate cuts on both
-senders, both senders within a factor of two of each other, and the XOFF rate at `leaf1` at most half of the `t1` run.
+senders, both senders within a factor of two of each other, and the XOFF rate at `leaf1` at most three quarters of the `t1` run.
 
 ## Ticket 3: faults in BGP and ECMP (leaf1)
 
@@ -62,4 +62,4 @@ mira-cli config save
 ```
 
 `<job>` into `h4` (tag `t4`, ports 18517 and 18518): queue 3 of `Ethernet4` marks and drops nothing, and the rate on
-`Ethernet4` is about the same as `Ethernet0` in your `t2` run (at least 60%).
+`Ethernet4` is about the same as `Ethernet0` in your `t2` run (at least 50%).

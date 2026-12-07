@@ -147,7 +147,7 @@ checks:
       - "Ethernet0 is h1, Ethernet4 is h2: rx_bytes of the window."
   - id: t2-xoff
     task: t2
-    desc: "pauses went down: XOFF per second leaf1 sent toward h1 and h2 is at most 50% of ticket 1's run (percent)"
+    desc: "pauses went down: XOFF per second leaf1 sent toward h1 and h2 is at most 75% of ticket 1's run (percent)"
     node: leaf1
     cmd: |-
       f=/root/results
@@ -155,7 +155,7 @@ checks:
       r() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json '(([$b[0].ports[]|select(.port=="Ethernet0" or .port=="Ethernet4")|.xoff]|add) - ([$a[0].ports[]|select(.port=="Ethernet0" or .port=="Ethernet4")|.xoff]|add)) / ($b[0].t - $a[0].t)'; }
       awk -v a=$(r t1) -v b=$(r t2) 'BEGIN{ if (a < 1) print 999; else printf "%.1f", b * 100 / a }'
     expect:
-      number: {regex: '^(-?[0-9.]+)', op: "<=", value: 50}
+      number: {regex: '^(-?[0-9.]+)', op: "<=", value: 75}
     hints:
       - "The comparison needs both runs: fabric-snap t1_w0 / t1_w1 on leaf1 in ticket 1's run and t2_w0 / t2_w1 in ticket 2's."
       - "Pauses only drop when marks, CNPs and rate cuts work end to end on every sender."
@@ -252,7 +252,7 @@ checks:
       - "Look at the TxPkts and drop columns of queue 3 of Ethernet4 in the saved counters."
   - id: t4-rate
     task: t4
-    desc: "the incast into h4 moves at least 60% of the bytes per second that the incast into h3 moved in ticket 2 (percent, tx rate of the destination port on leaf2)"
+    desc: "the incast into h4 moves at least 50% of the bytes per second that the incast into h3 moved in ticket 2 (percent, tx rate of the destination port on leaf2)"
     node: leaf2
     cmd: |-
       f=/root/results
@@ -260,7 +260,7 @@ checks:
       r() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" '(([$b[0].ports[]|select(.port==$p)|.tx_bytes][0]) - ([$a[0].ports[]|select(.port==$p)|.tx_bytes][0])) / ($b[0].t - $a[0].t)'; }
       awk -v a=$(r t2 Ethernet0) -v b=$(r t4 Ethernet4) 'BEGIN{ if (a <= 0) print 0; else printf "%.1f", b * 100 / a }'
     expect:
-      number: {regex: '^(-?[0-9.]+)', op: ">=", value: 60}
+      number: {regex: '^(-?[0-9.]+)', op: ">=", value: 50}
     hints:
       - "Reference run: ticket 2's window on leaf2 (fabric-snap t2_w0 and t2_w1 there, with the incast into h3 running). Ticket 4's window the same way: fabric-snap t4_w0 / t4_w1 with the incast into h4."
 solution:

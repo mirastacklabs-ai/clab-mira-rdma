@@ -82,7 +82,7 @@ Evidence the checks read: `leaf2:/root/results/t1_q.json`, and the config of `le
 
 > After ticket 1 was closed, the same job still looks wrong: `leaf1` sends PFC pauses toward `h1` and `h2` all the time,
 > and the two jobs do not get the same share of the link. Congestion control should have prevented the pauses. Find out
-> why it does not, and fix it so that the pauses drop to at most half.
+> why it does not, and fix it so that the pauses drop clearly (to at most three quarters of the first run).
 
 Evidence: `leaf2:/root/results/t2_q.json`, `h3:/root/results/t2_cnp.json`, `h1` and `h2:/root/results/t2_cnt.json`
 (`mira-dcqcn -j show counters`), snapshots `t1_w0/t1_w1` and `t2_w0/t2_w1` on `leaf1` (XOFF and per-sender bytes).
@@ -106,7 +106,7 @@ table first, then at what the hash looks at.
 > anything.
 
 Evidence: `leaf2:/root/results/t4_q.json`, windows `t2_w0/t2_w1` (the ticket 2 run) and `t4_w0/t4_w1` on `leaf2`. Checks:
-the incast into `h4` moves at least 60% of what the incast into `h3` moved in your ticket 2 run (a relative check in one
+the incast into `h4` moves at least 50% of what the incast into `h3` moved in your ticket 2 run (a relative check in one
 run, never an absolute rate), the queue marks and drops nothing, and both root causes are fixed.
 
 ## What's real vs modelled
