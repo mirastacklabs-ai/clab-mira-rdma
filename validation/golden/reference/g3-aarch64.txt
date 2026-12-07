@@ -1,0 +1,56 @@
+# g3 incast with/without ECN aarch64 (colima-mira, 1000 Mb/s sim, no bottleneck shaping, default pool, S=4)
+# date: 2026-12-07 08:09 IST; git: b24e408 (images built from that tree; mira-switch from bfe716a, swd/ unchanged since)
+# recorded run 3 of 3, all PASS (D59, D62). Range over the 3 runs: B throughput 82-83% of A (80-81% of configured),
+# sender XOFF B/A 4.8-7.2%, Jain 1.000 (A) and 0.999-1.000 (B); queue 3 high-water mark B/A 67-81% (information, D62)
+# kernel: 7.3.6-070306-generic
+# images:
+#   ghcr.io/mirastacklabs-ai/mira-switch:dev sha256:ab9b42e5678158f9f89e04db6a2fe226852739b0ba38c56373053b1b42940d09
+#   ghcr.io/mirastacklabs-ai/mira-host:dev sha256:c0a5911a2f59d5befbfe10e9b32684900380a39c06f9fc92112e6ff309d79a6b
+
+=== g3 incast with/without ECN: aarch64 via 'docker --context colima-mira', port speed 1000 Mb/s, S=4, lab g3-aarch64-33681 ===
+PASS  lab ready (swd up on leaf1, h1..h3 reach h4) (after 1s)
+PASS  DCQCN agent (mira-rpd) answers on h1..h4 (S=4)
+PASS  switch setup: bottleneck unchanged Mb/s, ingress lossless pool default B (both phases) (D58)
+--- phase A: PFC only ---
+PASS  A: all three flows are sending (each ingress moved > 50 KB in 1 s) (started one at a time)
+[A] window 10s ingress bytes: h1=438765800 h2=436134850 h3=435701954; measured 41.84 41.59 41.55 MB/s, Jain 1.000 (information)
+[A] leaf1 Ethernet12: tx bytes in window=1339049518 over 11.01 s switch time (normalised to 10 s: 1216212096 B, 115.99 MB/s), queue 3 high-water mark in window=319270 B (persistent peak 319270 B)
+[A] leaf1: queue 3 drops=0 headroom_overflow=0 sender-port pfc_tx_xoff in window=74121 pause_duration_us in window (switch egress, information)=0 queue 0 drops=0
+[A] headroom (pg 3 peak/overflow per port): Ethernet0=114724B/ovf0 Ethernet4=120118B/ovf0 Ethernet8=96330B/ovf0 Ethernet12=0B/ovf0
+[A] CPU in window (% of one core): h1: mira-rpd=0.0% ib_write_bw=107.7%; h2: mira-rpd=0.0% ib_write_bw=106.6%; h3: mira-rpd=0.0% ib_write_bw=108.0%;
+--- phase B: ROCE_LOSSLESS ECN on leaf1 queue 3, NP on h4, RP on h1..h3 ---
+PASS  B: ROCE_LOSSLESS applied to queue 3 of every leaf1 port (mira-cli config queue <port>|3 --wred-profile ROCE_LOSSLESS)
+Profile        ECN      WRED   MinBytes  MaxBytes  MaxProb  Real-eq min / max   Queues                                            Source
+-------------  -------  -----  --------  --------  -------  ------------------  ------------------------------------------------  -------
+ROCE_LOSSLESS  ecn_all  false      3036     27000       1%  1.2 MiB / 10.3 MiB  Ethernet0|3,Ethernet4|3,Ethernet8|3,Ethernet12|3  derived
+PASS  B: NP enabled on h4, RP on h1..h3 (priority 3) (mira-dcqcn np|rp enable 3)
+PASS  B: all three flows are sending (each ingress moved > 50 KB in 1 s) (started one at a time)
+[B] window 10s ingress bytes: h1=378003944 h2=362626254 h3=350628434; measured 36.05 34.58 33.44 MB/s, Jain 0.999 (information)
+[B] leaf1 Ethernet12: tx bytes in window=1100902574 over 10.94 s switch time (normalised to 10 s: 1006309483 B, 95.97 MB/s), queue 3 high-water mark in window=255432 B (persistent peak 319270 B)
+[B] leaf1: queue 3 drops=0 headroom_overflow=0 sender-port pfc_tx_xoff in window=4049 pause_duration_us in window (switch egress, information)=0 queue 0 drops=0
+[B] headroom (pg 3 peak/overflow per port): Ethernet0=114724B/ovf0 Ethernet4=120118B/ovf0 Ethernet8=96330B/ovf0 Ethernet12=0B/ovf0
+[B] CPU in window (% of one core): h1: mira-rpd=2.2% ib_write_bw=107.5%; h2: mira-rpd=2.1% ib_write_bw=107.6%; h3: mira-rpd=1.6% ib_write_bw=107.6%;
+[B] DCQCN: h4 cnp_sent=64620 cnp_suppressed=417819 np_unmapped=21; leaf1 Ethernet12 ecn_marked=482460
+[B] h1: cnp_rx=21868 rate_cuts=21868 ect_set=953924 rp_slots_full=0 rp_unslotted=1460 rp_rekeyed=0
+peer                lqpn     rqpn slot    rc_mbps    rt_mbps    alpha stage              cnp_rx  cuts
+10.0.4.1              20       24    0    270.362    295.913   0.1759 cut                 21449 21449
+[B] h2: cnp_rx=21669 rate_cuts=21669 ect_set=798724 rp_slots_full=0 rp_unslotted=493 rp_rekeyed=0
+peer                lqpn     rqpn slot    rc_mbps    rt_mbps    alpha stage              cnp_rx  cuts
+10.0.4.1              20       26    0    240.206    245.188   0.1923 additive_increase   21253 21253
+[B] h3: cnp_rx=21083 rate_cuts=21083 ect_set=716804 rp_slots_full=0 rp_unslotted=166 rp_rekeyed=0
+peer                lqpn     rqpn slot    rc_mbps    rt_mbps    alpha stage              cnp_rx  cuts
+10.0.4.1              20       28    0    438.052    443.051   0.1600 additive_increase   20701 20701
+[B] h1: rp_unslotted=1460 ect_set=953924 rp_rekeyed=0
+[B] h2: rp_unslotted=493 ect_set=798724 rp_rekeyed=0
+[B] h3: rp_unslotted=166 ect_set=716804 rp_rekeyed=0
+--- criteria ---
+PASS  lossless in both phases: 0 queue 3 drops at the bottleneck and 0 PG headroom overflow (A drops=0 ovf=0, B drops=0 ovf=0)
+PASS  PFC was active in A (leaf1 sent XOFF to the senders) (A xoff=74121)
+PASS  CNPs: h4 sent CNPs; h1, h2 and h3 each received CNPs and cut their rate (cnp_sent=64620 ecn_marked=482460)
+PASS  B: PFC pause of the senders <= 25% of A (XOFF frames in the window) (A=74121 B=4049)
+PASS  B: bottleneck throughput >= 75% of A's, same run (D59) (B=1006309483 A=1216212096 bytes per 10 s of switch time (83% of A; 81% of configured, information))
+PASS  RP enforced on all senders (rp_unslotted <= 5% of ect_set) (see [B] lines)
+info: queue 3 high-water mark A=319270B B=255432B (one peak sample per window, information: D62)
+
+g3-incast-ecn (aarch64): PASS
+PASS  all counter reads numeric (a failed read counts as FAIL)

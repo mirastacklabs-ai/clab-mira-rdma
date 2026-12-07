@@ -1,0 +1,64 @@
+# g2 DCQCN fairness aarch64 (colima-mira, 1000 Mb/s sim, no bottleneck shaping, default pool, S=4)
+# date: 2026-12-07 08:06 IST; git: b24e408 (images built from that tree; mira-switch from bfe716a, swd/ unchanged since)
+# recorded run 3 of 3, all PASS (D56 relative criteria). Range over the 3 runs: A Jain 0.726-0.737, ratio 2.63-2.71;
+# B Jain 0.884-0.898, ratio 1.76-1.89; sw3 XOFF B/A 11%. D53 absolute fairness not reached on the multi-hop topology (information)
+# kernel: 7.3.6-070306-generic
+# images:
+#   ghcr.io/mirastacklabs-ai/mira-switch:dev sha256:ab9b42e5678158f9f89e04db6a2fe226852739b0ba38c56373053b1b42940d09
+#   ghcr.io/mirastacklabs-ai/mira-host:dev sha256:c0a5911a2f59d5befbfe10e9b32684900380a39c06f9fc92112e6ff309d79a6b
+
+=== g2 DCQCN fairness: aarch64 via 'docker --context colima-mira', port speed 1000 Mb/s, S=4, lab g2-aarch64-30700 ===
+PASS  lab ready (swd up on sw1..sw3, h1..h3 reach h4) (after 1s)
+PASS  DCQCN agent (mira-rpd) answers on h1..h4 (S=4)
+PASS  switch setup: bottleneck unchanged Mb/s, ingress lossless pool default B on sw1..sw3 (both phases) (D58)
+--- phase A: PFC only (g1 configuration) ---
+PASS  A: all three flows are sending (each ingress moved > 50 KB in 1 s) (started one at a time)
+[A] window 10s ingress bytes: h1=272791928 h2=183418646 h3=718211400
+[A] measured: h1(3 hops)=26.02 h2(2 hops)=17.49 h3(1 hop)=68.49 MB/s (ingress counters, common window)
+[A] shares: h1=23.2% h2=15.6% h3=61.2% (fair 33.3%), Jain 0.737, max deviation from fair 83.5%, h3 / max(h1,h2) = 2.63
+[A] switch: queue 3 drops on the h4 path (sw1/sw2 Ethernet4, sw3 Ethernet4)=0 headroom_overflow(all)=0 sw3 pfc_tx_xoff in window=79246 queue 0 drops sw1/sw2/sw3=0/0/0
+[A] headroom sw1 (pg 3 peak/overflow per port): Ethernet0=93084B/ovf0 Ethernet4=0B/ovf0
+[A] headroom sw2 (pg 3 peak/overflow per port): Ethernet0=117970B/ovf0 Ethernet4=0B/ovf0 Ethernet8=117970B/ovf0
+[A] headroom sw3 (pg 3 peak/overflow per port): Ethernet0=112560B/ovf0 Ethernet4=0B/ovf0 Ethernet8=256498B/ovf0
+[A] CPU in window (% of one core): h1: mira-rpd=0.0% ib_write_bw=104.1%; h2: mira-rpd=0.0% ib_write_bw=103.6%; h3: mira-rpd=0.0% ib_write_bw=103.0%;
+--- phase B: ROCE_LOSSLESS ECN on every switch queue 3, NP on h4, RP on h1..h3 ---
+PASS  B: ROCE_LOSSLESS applied to queue 3 of all 8 switch ports (mira-cli config queue <port>|3 --wred-profile ROCE_LOSSLESS)
+Profile        ECN      WRED   MinBytes  MaxBytes  MaxProb  Real-eq min / max   Queues                               Source
+-------------  -------  -----  --------  --------  -------  ------------------  -----------------------------------  -------
+ROCE_LOSSLESS  ecn_all  false      3036     27000       1%  1.2 MiB / 10.3 MiB  Ethernet0|3,Ethernet4|3,Ethernet8|3  derived
+PASS  B: NP enabled on h4, RP on h1..h3 (priority 3) (mira-dcqcn np|rp enable 3)
+PASS  B: all three flows are sending (each ingress moved > 50 KB in 1 s) (started one at a time)
+[B] window 10s ingress bytes: h1=207058228 h2=246844994 h3=446351282
+[B] measured: h1(3 hops)=19.75 h2(2 hops)=23.54 h3(1 hop)=42.57 MB/s (ingress counters, common window)
+[B] shares: h1=23.0% h2=27.4% h3=49.6% (fair 33.3%), Jain 0.891, max deviation from fair 48.7%, h3 / max(h1,h2) = 1.81
+[B] switch: queue 3 drops on the h4 path (sw1/sw2 Ethernet4, sw3 Ethernet4)=0 headroom_overflow(all)=0 sw3 pfc_tx_xoff in window=8526 queue 0 drops sw1/sw2/sw3=0/0/0
+[B] headroom sw1 (pg 3 peak/overflow per port): Ethernet0=93084B/ovf0 Ethernet4=0B/ovf0
+[B] headroom sw2 (pg 3 peak/overflow per port): Ethernet0=117970B/ovf0 Ethernet4=0B/ovf0 Ethernet8=119052B/ovf0
+[B] headroom sw3 (pg 3 peak/overflow per port): Ethernet0=112560B/ovf0 Ethernet4=0B/ovf0 Ethernet8=256498B/ovf0
+[B] CPU in window (% of one core): h1: mira-rpd=1.5% ib_write_bw=103.5%; h2: mira-rpd=1.4% ib_write_bw=102.7%; h3: mira-rpd=1.4% ib_write_bw=97.7%;
+[B] DCQCN: h4 cnp_sent=71228 cnp_suppressed=588683 np_unmapped=38; switch ecn_marked(sw1+sw2+sw3 egress)=878114
+[B] h1: cnp_rx=26274 rate_cuts=26271 ect_set=615364 rp_slots_full=0 rp_unslotted=425 rp_rekeyed=0
+peer                lqpn     rqpn slot    rc_mbps    rt_mbps    alpha stage              cnp_rx  cuts
+10.0.4.1              20       24    0    102.200    114.753   0.2218 cut                 26018 26018
+[B] h2: cnp_rx=25048 rate_cuts=25043 ect_set=585092 rp_slots_full=0 rp_unslotted=836 rp_rekeyed=0
+peer                lqpn     rqpn slot    rc_mbps    rt_mbps    alpha stage              cnp_rx  cuts
+10.0.4.1              20       26    0    252.219    257.202   0.1939 additive_increase   24830 24830
+[B] h3: cnp_rx=19906 rate_cuts=19906 ect_set=944517 rp_slots_full=0 rp_unslotted=170 rp_rekeyed=0
+peer                lqpn     rqpn slot    rc_mbps    rt_mbps    alpha stage              cnp_rx  cuts
+10.0.4.1              21       28    0    493.949    498.948   0.1466 additive_increase   19766 19766
+[B] h1: rp_unslotted=425 ect_set=615364 rp_rekeyed=0
+[B] h2: rp_unslotted=836 ect_set=585092 rp_rekeyed=0
+[B] h3: rp_unslotted=170 ect_set=944517 rp_rekeyed=0
+--- criteria (D56: DCQCN must beat PFC-only in the same script; D53 values are information) ---
+info: A (g1 config) ratio=2.63 jfi=0.737; B ratio=1.81 jfi=0.891 max deviation 48.7% (D53 single-bottleneck targets: Jain >= 0.95, +-20%; g2 is multi-hop)
+PASS  all flows progress in B (each above 5% of the sum) (min share 23.0%)
+PASS  lossless in both phases: 0 queue 3 drops at the bottleneck and 0 PG headroom overflow (A drops=0 ovf=0, B drops=0 ovf=0)
+PASS  CNPs: h4 sent CNPs; h1, h2 and h3 each received CNPs and cut their rate (cnp_sent=71228)
+PASS  RP enforced on all senders (rp_unslotted <= 5% of ect_set) (see [B] lines)
+PASS  B: Jain index above A's (A=0.737 B=0.891)
+PASS  B: h3 / max(h1,h2) below A's (A=2.63 B=1.81)
+PASS  PFC was active in A (sw3 sent XOFF) (A xoff=79246)
+PASS  B: sw3 PFC XOFF frames <= 50% of A (ECN acts before PFC) (A=79246 B=8526)
+
+g2-dcqcn-fairness (aarch64): PASS
+PASS  all counter reads numeric (a failed read counts as FAIL)

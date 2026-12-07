@@ -107,7 +107,9 @@ The DCQCN time scale S is `MIRA_DCQCN_TIME_SCALE` (default 4 on aarch64, 32 on x
 `docs/findings/p4-calibration.md`, D49). The run prints the per-flow `mira-dcqcn show flows` (information) and the PG 3
 headroom peaks.
 
-Measured: (pending reruns at HEAD)
+Measured at `b24e408` (2026-12-07, 3 runs per arch, all PASS): aarch64 A Jain 0.726-0.737, h3 ratio 2.63-2.71; B Jain
+0.884-0.898, ratio 1.76-1.89; sw3 XOFF B/A 11%. x86_64 A Jain 0.883-0.933, ratio 1.70-1.99; B Jain 0.998-0.999, ratio
+1.05-1.06; XOFF B/A 6-8%. On aarch64 B stays short of D53's absolute targets (multi-hop bias, information).
 
 ## g3: incast with and without ECN
 
@@ -133,7 +135,10 @@ leaf1 queue 3 and NP/RP. Criteria (both arches):
 `docs/findings/p4-dcqcn-tuning.md`). The 75% floor is relative to A of the same run: it catches a loop that stalls
 without pretending the sim keeps hardware throughput.
 
-Measured: (pending reruns at HEAD)
+Measured at `b24e408` (2026-12-07, 3 runs per arch, all PASS): aarch64 B throughput 82-83% of A (80-81% of configured),
+sender XOFF B/A 4.8-7.2%, Jain 1.000 / 0.999-1.000. x86_64 B 101-116% of A (71-76% of configured; PFC-only A is the
+weaker phase under QEMU), XOFF B/A 0.4-3.1%, Jain 1.000 / 0.990-0.995. High-water mark B/A (information): aarch64
+67-81%, x86_64 23-27%; in earlier aarch64 runs B was above A twice (D62).
 
 The bottleneck is shaped to `SPEED/4` on x86_64 and the amd64 pool is the arm64-size 83886 B in both phases (D58), as in g2.
 
