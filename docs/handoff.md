@@ -28,10 +28,11 @@ P5 tasks (spec [specs/p5-observability.md](specs/p5-observability.md) §9), 2026
 | # | Task | Status |
 |---|---|---|
 | — | Spec, D64–D75 (plan §14) | Done |
-| T1 | Spike: Grafana 13 Canvas data-driven connections, Lima port forward, image digests | Running |
+| T1 | Spike: Grafana 13 Canvas data-driven connections, Lima port forward, image digests | Done ([finding](findings/p5-canvas-spike.md)): Canvas works, no Node Graph fallback |
 | T2 | `mira-host-exporter` (`:9102`) | Running |
-| T3–T9 | Telemetry injection, dashboards, topology generator, lab panel, `obs-it`, TopoViewer pack, docs | Queued |
-| — | Upstream Discussion draft for containerlab-app (D74): user to post | Queued (T8) |
+| T3, T4 | Telemetry injection (arm64 VM), dashboard bundles (containers) | Running |
+| T5–T9 | Topology generator, lab panel, `obs-it`, TopoViewer pack, docs | Queued |
+| — | Upstream question (D74): posted by the user as [containerlab-app#178](https://github.com/srl-labs/containerlab-app/issues/178) (2026-12-07); check for replies, P5 doesn't wait | Done |
 
 P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), final 2026-12-07:
 
