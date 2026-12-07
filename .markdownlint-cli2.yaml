@@ -1,5 +1,6 @@
 config:
   MD013: false   # line length: tables and ASCII diagrams
+  MD024: {siblings_only: true}   # changelog repeats Added/Changed under each release
   MD033: false   # inline HTML allowed in docs
   MD060: false   # compact |---| table separators are fine
 ignores:

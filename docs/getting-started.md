@@ -8,6 +8,9 @@
   rxe inside container network namespaces.
 - Windows is not supported.
 
+This page is the quick path. The [Install](install/index.md) pages have the details for each platform, and
+[Troubleshooting](troubleshooting.md) covers common failures.
+
 ## 1. Create the lab VM (macOS)
 
 ```sh
