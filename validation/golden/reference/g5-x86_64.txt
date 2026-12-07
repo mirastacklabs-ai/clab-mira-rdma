@@ -1,0 +1,19 @@
+# g5 ECMP polarisation, x86_64 (colima-mira-amd64, 200 Mb/s sim), accepted run 1 of 2 (both PASS)
+# date: 2026-12-07 IST; commit 58c480d (M6 lab, P6); images: mira-host:p6t8, mira-switch:p6t8 built from this branch
+# note: phase B min/max was 0.54 and 0.36 in the two runs; criteria are idle-link counts
+
+=== g5 ECMP polarisation: x86_64 via 'docker --context colima-mira-amd64', port speed 200 Mb/s, window 8s, lab g5-x8664-82384 ===
+PASS  lab ready (swd and FRR up on all 4 switches, PFC on h1 and h2) (after 0s)
+PASS  underlay converged (leaf1 2 next hops, leaf2 4 next hops to the other rail) (after 2s)
+PASS  h1 reaches h2 across the fabric (ping rc=0)
+PASS  phase A: the flow is sending (leaf1 Ethernet0 moved > 200 KB in 1 s) (after 0s)
+phase A (same seed on every switch): leaf2 rx bytes Ethernet16/20/24/28 = 0 75252002 0 51272592, total=126524594, idle links=2, min/max=0.00
+PASS  phase A: the flow moved data (> 1 MB over the window) (total=126524594)
+PASS  phase A polarised: at least 2 of the 4 spine-to-leaf2 links idle (under 1% of the bytes) (idle=2)
+PASS  phase B: the flow is sending (leaf1 Ethernet0 moved > 200 KB in 1 s) (after 0s)
+phase B (seed per switch): leaf2 rx bytes Ethernet16/20/24/28 = 24904712 33189342 45963132 29288902, total=133346088, idle links=0, min/max=0.54
+PASS  phase B: the flow moved data (> 1 MB over the window) (total=133346088)
+PASS  phase B spread: no spine-to-leaf2 link idle (idle=0)
+PASS  per-switch seeds fixed it: fewer idle links than phase A (idle 2 -> 0)
+
+g5-ecmp-polarisation (x86_64): PASS
