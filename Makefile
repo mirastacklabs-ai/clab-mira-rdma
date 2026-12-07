@@ -14,7 +14,8 @@ RUST_IMAGE       ?= rust:1.100.0
 MDLINT_IMAGE     ?= davidanson/markdownlint-cli2:v0.24.2
 HADOLINT_IMAGE   ?= hadolint/hadolint:v2.15.1
 SHELLCHECK_IMAGE ?= koalaman/shellcheck:v0.11.0
-MKDOCS_IMAGE     ?= squidfunk/mkdocs-material:9.7.7
+# Docs image = pinned mkdocs-material + mike (images/dev/docs/Dockerfile); its FROM must match this tag.
+DOCS_IMAGE       ?= mira-dev-docs:local
 # goreleaser v2.20.5 (syft 1.57.2, cosign), pinned by digest. The image bundles a newer Go, so the snapshot pins
 # GOTOOLCHAIN=go$(GO_VERSION) (= `go` in cli/go.mod, keep in sync); release.yml gets the same Go from setup-go.
 GORELEASER_IMAGE ?= goreleaser/goreleaser:v2.20.5@sha256:f7b88afd5a1bcb05c66068df2dd64b08a217587798d5d213d0bbc19029024b80
@@ -36,7 +37,7 @@ RUST_BPF_RUN     = $(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -v mira-car
                    -v "$(CURDIR)":/w -w /w/swd
 
 .DEFAULT_GOAL := help
-.PHONY: help lint lint-md lint-docker lint-sh go-test go-lint go-build go-vet-darwin release-snapshot third-party-notices lint-actions rust-test rust-lint dev-image-rust-bpf swd-build swd-dist image-mira-switch docs-serve docs-build clean-cache _need-cli
+.PHONY: help lint lint-md lint-docker lint-sh go-test go-lint go-build go-vet-darwin release-snapshot third-party-notices lint-actions rust-test rust-lint dev-image-rust-bpf swd-build swd-dist image-mira-switch docs-serve docs-build docs-ref docs-image clean-cache _need-cli
 
 help: ## Show this help
 	@awk 'BEGIN{FS=":.*## "} /^[a-zA-Z_-]+:.*## /{printf "  \033[36m%-12s\033[0m %s\n",$$1,$$2}' $(MAKEFILE_LIST)
@@ -155,11 +156,17 @@ MIRA_SWITCH_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-switch:dev
 image-mira-switch: ## Build mira-switch from prebuilt binaries (run swd-dist first; DOCKER="docker --context colima-mira[-amd64]")
 	$(DOCKER) build -f images/mira-switch/Dockerfile --build-arg BIN=prebuilt -t $(MIRA_SWITCH_IMAGE) .
 
-docs-serve: ## Preview docs at http://localhost:8000
-	$(DOCKER) run --rm --user $(UID_GID) -p $(DOCS_PORT):8000 -v "$(CURDIR)":/docs $(MKDOCS_IMAGE) serve -a 0.0.0.0:8000
+docs-image: ## Build the docs image (mkdocs-material + mike)
+	$(DOCKER) build -q -t $(DOCS_IMAGE) images/dev/docs >/dev/null
 
-docs-build: ## Build docs into site/ with --strict
-	$(DOCKER) run --rm --user $(UID_GID) -v "$(CURDIR)":/docs $(MKDOCS_IMAGE) build --strict
+docs-serve: docs-image ## Preview docs at http://localhost:8000
+	$(DOCKER) run --rm --user $(UID_GID) -p $(DOCS_PORT):8000 -v "$(CURDIR)":/docs $(DOCS_IMAGE) serve -a 0.0.0.0:8000
+
+docs-build: docs-image ## Build docs into site/ with --strict
+	$(DOCKER) run --rm --user $(UID_GID) -v "$(CURDIR)":/docs $(DOCS_IMAGE) build --strict
+
+docs-ref: _need-cli ## Regenerate docs/reference/cli.md from the cobra command tree (commit the result)
+	$(GO_RUN) $(GO_IMAGE) go run ./cmd/mira gen-docs /w/docs/reference
 
 clean-cache: ## Remove the named cache volumes (mira-go, mira-cargo, mira-rustup, mira-cargo-bpf)
 	-$(DOCKER) volume rm mira-go mira-cargo mira-rustup mira-cargo-bpf

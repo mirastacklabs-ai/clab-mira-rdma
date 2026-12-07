@@ -55,6 +55,7 @@ func newRoot(p probe.Probe, out io.Writer, tty bool) *cobra.Command {
 	}
 	root.SetOut(out)
 	root.AddCommand(newDoctor(p, out, tty), newVersion(out), newLab(out, tty))
+	root.AddCommand(newGenDocs(root))
 	return root
 }
 
