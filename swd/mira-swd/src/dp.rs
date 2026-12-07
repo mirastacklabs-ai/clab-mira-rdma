@@ -12,7 +12,7 @@ use std::{
 };
 
 use swd_config::EffectiveConfig;
-use swd_fib::{Fib, ecmp_hash, ecmp_pick};
+use swd_fib::{Fib, HashFields, ecmp_hash_fields, ecmp_pick};
 use swd_qos::{Descriptor, EgressPort, Enqueue, Ticket, WdAction, XorShift64Star};
 
 use crate::{
@@ -97,6 +97,7 @@ fn port_cfgs(eff: &EffectiveConfig) -> Vec<PortCfg> {
 struct Ctx<'a> {
     fib: &'a Fib,
     seed: u32,
+    hash_fields: HashFields,
     cfg: &'a [PortCfg],
     resolve: &'a SyncSender<(u32, u32)>,
     /// Loop epoch: a PFC frame re-reads the clock so the pause starts at reception, not at the top of the loop.
@@ -151,7 +152,10 @@ fn forward(
         return;
     };
     let hop = if hops.len() > 1 {
-        hops[ecmp_pick(ecmp_hash(c.seed, &ip.tuple()), hops.len())]
+        hops[ecmp_pick(
+            ecmp_hash_fields(c.seed, &c.hash_fields, &ip.tuple()),
+            hops.len(),
+        )]
     } else {
         hops[0]
     };
@@ -280,6 +284,7 @@ pub fn run(
     let mut ll = Lossless::new(&eff);
     let mut pcfg = port_cfgs(&eff);
     let mut seed = eff.ecmp.hash_seed;
+    let mut hash_fields = HashFields::from_names(&eff.ecmp.hash_fields);
     let mut cfg_ver = 0u64;
     let mut snap_seen = 0u64;
     let mut clear_seen = 0u64;
@@ -316,6 +321,7 @@ pub fn run(
                 ll.reconfigure(&new);
                 pcfg = port_cfgs(&new);
                 seed = new.ecmp.hash_seed;
+                hash_fields = HashFields::from_names(&new.ecmp.hash_fields);
             }
             cfg_ver = cv;
             shared.cfg_applied.store(cv, Relaxed);
@@ -346,6 +352,7 @@ pub fn run(
         let c = Ctx {
             fib: &fib,
             seed,
+            hash_fields,
             cfg: &pcfg,
             resolve: &resolve,
             t0,

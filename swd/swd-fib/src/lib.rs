@@ -7,7 +7,7 @@ pub mod ecmp;
 pub mod fib;
 pub mod nl;
 
-pub use ecmp::{FiveTuple, ecmp_hash, ecmp_pick};
+pub use ecmp::{FiveTuple, HashFields, ecmp_hash, ecmp_hash_fields, ecmp_pick};
 pub use fib::{Fib, Lpm};
 
 use std::{io, time::Duration};

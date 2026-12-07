@@ -174,6 +174,13 @@ fn errors_name_table_key_field() {
         bad(r#"{"ECMP":{"global":{"hash_fields":"src_ip,vlan"}}}"#)
             .starts_with("ECMP[global].hash_fields:")
     );
+    assert!(
+        bad(r#"{"ECMP":{"global":{"hash_fields":"src_ip,src_ip"}}}"#)
+            .starts_with("ECMP[global].hash_fields:")
+    );
+    assert!(
+        bad(r#"{"ECMP":{"global":{"hash_fields":""}}}"#).starts_with("ECMP[global].hash_fields:")
+    );
     assert!(bad(r#"{"ECMP":{"x":{}}}"#).starts_with("ECMP[x]:"));
     assert!(
         bad(r#"{"DEVICE_METADATA":{"localhost":{"scale_profile":"big"}}}"#)

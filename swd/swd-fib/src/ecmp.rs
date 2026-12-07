@@ -27,6 +27,61 @@ pub fn ecmp_hash(seed: u32, t: &FiveTuple) -> u32 {
     (mix(h ^ b) >> 32) as u32
 }
 
+/// Which tuple fields enter the hash (`ECMP.hash_fields`). Precomputed on config reload; the default is all five.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HashFields {
+    pub src_ip: bool,
+    pub dst_ip: bool,
+    pub proto: bool,
+    pub src_port: bool,
+    pub dst_port: bool,
+}
+
+impl Default for HashFields {
+    fn default() -> Self {
+        Self {
+            src_ip: true,
+            dst_ip: true,
+            proto: true,
+            src_port: true,
+            dst_port: true,
+        }
+    }
+}
+
+impl HashFields {
+    /// Build from the validated field names (`src_ip`, `dst_ip`, `proto`, `src_port`, `dst_port`).
+    /// Unknown names are ignored (the config layer rejects them); an empty list hashes nothing.
+    pub fn from_names<S: AsRef<str>>(names: &[S]) -> Self {
+        let has = |n: &str| names.iter().any(|x| x.as_ref() == n);
+        Self {
+            src_ip: has("src_ip"),
+            dst_ip: has("dst_ip"),
+            proto: has("proto"),
+            src_port: has("src_port"),
+            dst_port: has("dst_port"),
+        }
+    }
+
+    /// The tuple with excluded fields zeroed.
+    #[inline]
+    pub fn apply(&self, t: &FiveTuple) -> FiveTuple {
+        FiveTuple {
+            src: if self.src_ip { t.src } else { 0 },
+            dst: if self.dst_ip { t.dst } else { 0 },
+            proto: if self.proto { t.proto } else { 0 },
+            sport: if self.src_port { t.sport } else { 0 },
+            dport: if self.dst_port { t.dport } else { 0 },
+        }
+    }
+}
+
+/// [`ecmp_hash`] over only the configured fields.
+#[inline]
+pub fn ecmp_hash_fields(seed: u32, f: &HashFields, t: &FiveTuple) -> u32 {
+    ecmp_hash(seed, &f.apply(t))
+}
+
 /// Map a hash onto `0..n` (`n > 0`) without modulo bias to the low bits.
 pub fn ecmp_pick(hash: u32, n: usize) -> usize {
     ((u64::from(hash) * n as u64) >> 32) as usize
@@ -64,6 +119,63 @@ mod tests {
         fn deterministic(seed in any::<u32>(), t in tuple()) {
             prop_assert_eq!(ecmp_hash(seed, &t), ecmp_hash(seed, &t));
         }
+    }
+
+    proptest! {
+        #[test]
+        fn default_fields_equal_full_hash(seed in any::<u32>(), t in tuple()) {
+            prop_assert_eq!(ecmp_hash_fields(seed, &HashFields::default(), &t), ecmp_hash(seed, &t));
+        }
+
+        #[test]
+        fn excluded_fields_do_not_change_hash(
+            seed in any::<u32>(), t in tuple(), u in tuple(),
+            mask in 0u8..32,
+        ) {
+            let f = HashFields {
+                src_ip: mask & 1 != 0,
+                dst_ip: mask & 2 != 0,
+                proto: mask & 4 != 0,
+                src_port: mask & 8 != 0,
+                dst_port: mask & 16 != 0,
+            };
+            // u takes t's values on included fields and its own on excluded ones.
+            let v = FiveTuple {
+                src: if f.src_ip { t.src } else { u.src },
+                dst: if f.dst_ip { t.dst } else { u.dst },
+                proto: if f.proto { t.proto } else { u.proto },
+                sport: if f.src_port { t.sport } else { u.sport },
+                dport: if f.dst_port { t.dport } else { u.dport },
+            };
+            prop_assert_eq!(ecmp_hash_fields(seed, &f, &t), ecmp_hash_fields(seed, &f, &v));
+        }
+    }
+
+    #[test]
+    fn included_field_changes_pick() {
+        let t = FiveTuple {
+            src: 1,
+            dst: 2,
+            proto: 17,
+            sport: 100,
+            dport: 4791,
+        };
+        let ips = HashFields::from_names(&["src_ip", "dst_ip"]);
+        // IPs only: every source port lands on the same path.
+        let picks: std::collections::HashSet<_> = (1000..1200u16)
+            .map(|sp| ecmp_pick(ecmp_hash_fields(7, &ips, &FiveTuple { sport: sp, ..t }), 4))
+            .collect();
+        assert_eq!(picks.len(), 1);
+        // Adding src_port spreads them.
+        let sp = HashFields::from_names(&["src_ip", "dst_ip", "src_port"]);
+        let picks: std::collections::HashSet<_> = (1000..1200u16)
+            .map(|p| ecmp_pick(ecmp_hash_fields(7, &sp, &FiveTuple { sport: p, ..t }), 4))
+            .collect();
+        assert_eq!(picks.len(), 4);
+        assert!(
+            HashFields::from_names(&["src_ip", "dst_ip", "proto", "src_port", "dst_port"])
+                == HashFields::default()
+        );
     }
 
     #[test]
