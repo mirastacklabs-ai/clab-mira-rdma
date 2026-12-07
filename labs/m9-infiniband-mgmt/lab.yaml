@@ -1,0 +1,302 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m9-infiniband-mgmt
+module: M9
+title: InfiniBand management
+summary: Discover a simulated InfiniBand fat-tree, elect and hand over the subnet manager, switch the routing engine, split the fabric into partitions, and watch OpenSM route around a failed link.
+topology: m9-infiniband-mgmt.clab.yml
+telemetry: false
+ready:
+  timeout: 150s
+  probes:
+    - {node: fabric, cmd: "test -p /run/ibsim.in && pgrep -x ibsim >/dev/null"}
+    - {node: sm1, cmd: "sminfo 7 | grep -q SMINFO_MASTER"}
+    - {node: sm2, cmd: "sminfo 9 | grep -q SMINFO_STANDBY"}
+    - {node: admin, cmd: "test -d /root/results && [ \"$(ibroute 1 | grep -c '^0x')\" = 14 ] && [ \"$(ibroute 3 | grep -c '^0x')\" = 14 ]"}
+tasks:
+  - id: t1
+    title: "Discover the fabric"
+  - id: t2
+    title: "Subnet manager election and handover"
+  - id: t3
+    title: "Routing engines"
+  - id: t4
+    title: "Partitions"
+  - id: t5
+    title: "Link failure"
+checks:
+  - id: t1-switches
+    task: t1
+    desc: "your saved ibnetdiscover lists 6 switches (2 spines and 4 leaves)"
+    node: admin
+    cmd: |-
+      f=/root/results/t1_ibnetdiscover.txt; [ -s $f ] || { echo 0; exit 0; }
+      grep -c '^Switch' $f
+    expect:
+      number: {regex: '(?m)^(\d+)', op: "==", value: 6}
+    hints:
+      - "On admin: ibnetdiscover > /root/results/t1_ibnetdiscover.txt. Every switch has one 'Switch' line, every HCA one 'Ca' line."
+      - "ibswitches and ibhosts list the same nodes in short form."
+  - id: t1-hcas
+    task: t1
+    desc: "your saved ibnetdiscover lists 8 host channel adapters"
+    node: admin
+    cmd: |-
+      f=/root/results/t1_ibnetdiscover.txt; [ -s $f ] || { echo 0; exit 0; }
+      grep -c '^Ca' $f
+    expect:
+      number: {regex: '(?m)^(\d+)', op: "==", value: 8}
+    hints:
+      - "The same file as the switch check: ibnetdiscover > /root/results/t1_ibnetdiscover.txt on admin."
+  - id: t1-lid
+    task: t1
+    desc: "you recorded the LID of host5 (the SM assigned it; the fabric tells you)"
+    node: admin
+    cmd: |-
+      f=/root/results/t1_host5_lid; [ -s $f ] || { echo none; exit 0; }
+      live=$(ibnetdiscover | grep 'host5 HCA-1' | grep -o 'lid [0-9]*' | head -1 | cut -d' ' -f2)
+      if [ -n "$live" ] && [ "$(tr -d ' \n' < $f)" = "$live" ]; then echo ok; else echo "wrong ($(cat $f))"; fi
+    expect:
+      regex: '(?m)^ok$'
+    hints:
+      - "Find host5 HCA-1 in the ibnetdiscover output: the line of its switch port ends with 'lid <n>'. Write just the number: echo <n> > /root/results/t1_host5_lid"
+      - "smpquery nodedesc <lid> and ibaddr tell you which node owns a LID; the LIDs of this fabric are 1 and 2 (spines), 3 to 6 (leaves), 7 to 14 (host1 to host8)."
+  - id: t2-master
+    task: t2
+    desc: "sm2 (LID 9) is the master SM"
+    node: admin
+    cmd: |-
+      sminfo 9 | grep -o 'SMINFO_[A-Z]*'
+    expect:
+      regex: '(?m)^SMINFO_MASTER$'
+    hints:
+      - "sm1 starts with priority 10, sm2 with 5, and the higher priority wins. On sm2: set sm_priority 15 in /etc/opensm/opensm.conf, then mira-sm reload."
+      - "The handover takes a few seconds, at most about 30 s (the SMs poll each other every 10 s). Watch it: sminfo 7 and sminfo 9 on admin."
+  - id: t2-standby
+    task: t2
+    desc: "sm1 (LID 7) is a standby SM"
+    node: admin
+    cmd: |-
+      sminfo 7 | grep -o 'SMINFO_[A-Z]*'
+    expect:
+      regex: '(?m)^SMINFO_STANDBY$'
+    hints:
+      - "When sm2 takes over, sm1 steps down to STANDBY and keeps polling the master. sminfo 7 on admin shows its state."
+  - id: t2-priority
+    task: t2
+    desc: "sm2 advertises a higher priority than sm1"
+    node: admin
+    cmd: |-
+      p() { sminfo "$1" | sed 's/.*priority \([0-9]*\) .*/\1/'; }
+      a=$(p 9); b=$(p 7)
+      if [ -n "$a" ] && [ -n "$b" ] && [ "$a" -gt "$b" ]; then echo higher; else echo "sm2=$a sm1=$b"; fi
+    expect:
+      regex: '(?m)^higher$'
+    hints:
+      - "sminfo <lid> prints the priority of one SM. Edit sm_priority in /etc/opensm/opensm.conf on sm2 and run mira-sm reload."
+  - id: t3-log-sm1
+    task: t3
+    desc: "sm1 is a standby, or the master that routed with ftree"
+    node: sm1
+    cmd: |-
+      mira-sm engine
+    expect:
+      regex: '(?m)^(ftree|standby)$'
+    hints:
+      - "Set routing_engine ftree in /etc/opensm/opensm.conf on sm1 and sm2 (both: a failover must not change the routing), then mira-sm restart on both. A routing_engine change needs a restart, not a reload."
+      - "mira-sm engine prints the engine of the last routing run (the OpenSM log line 'building routing with ...') for a master, 'standby' for a standby."
+  - id: t3-log-sm2
+    task: t3
+    desc: "sm2 is a standby, or the master that routed with ftree"
+    node: sm2
+    cmd: |-
+      mira-sm engine
+    expect:
+      regex: '(?m)^(ftree|standby)$'
+    hints:
+      - "Set routing_engine ftree in /etc/opensm/opensm.conf on sm1 and sm2, then mira-sm restart on both. After task 2 sm2 is the master and wins the election again."
+      - "mira-sm log shows the OpenSM log; look for 'building routing with'."
+  - id: t3-spine-lft
+    task: t3
+    desc: "spine1 routes 13 of the 14 LIDs: ftree never routes spine to spine (minhop routes all 14)"
+    node: admin
+    cmd: |-
+      ibroute 1 | grep -c '^0x'
+    expect:
+      number: {regex: '(?m)^(\d+)', op: "==", value: 13}
+    hints:
+      - "ibroute 1 dumps the forwarding table of spine1 (LID 1). With minhop it has 14 entries. ftree and updn route up and then down only, so a spine has no path to the other spine."
+      - "Check that the SM really switched: mira-sm engine on the master, and wait for the sweep after the restart."
+  - id: t3-spread
+    task: t3
+    desc: "leaf1 still spreads the remote hosts (LIDs 9 to 14) over both spines"
+    node: admin
+    cmd: |-
+      ibroute 3 | awk '/^0x000[9a-e] /{print $2}' | sort -u | wc -l
+    expect:
+      number: {regex: '(?m)^(\d+)', op: "==", value: 2}
+    hints:
+      - "ibroute 3 dumps leaf1: ports 3 and 4 are its uplinks to spine1 and spine2. ibtracert 7 14 and ibtracert 7 13 show the path of one host pair each."
+  - id: t4-tenant-a
+    task: t4
+    desc: "TenantA (P_Key 0x8001): host1 and host3 are members and are not in TenantB"
+    node: admin
+    cmd: |-
+      pk() { smpquery pkeys "$1" 1 | grep -o '0x[0-9a-f]\{4\}' | grep -v '^0x0000$' | tr '\n' ' '; }
+      if [ "$(pk 7)" = "0xffff 0x8001 " ] && [ "$(pk 9)" = "0xffff 0x8001 " ]; then echo yes; else echo "no: host1=$(pk 7) host3=$(pk 9)"; fi
+    expect:
+      regex: '(?m)^yes$'
+    hints:
+      - "Define the partitions in /etc/opensm/partitions.conf on the SMs and run mira-sm reload. Members are port GUIDs: host1 is 0x0002c90300000011, host3 0x0002c90300000031 (the port GUID of host N is 0x0002c90300000000 + 0x10*N + 1; ibnetdiscover shows them in brackets)."
+      - "Keep the Default line and add: TenantA=0x8001 : 0x0002c90300000011=full, 0x0002c90300000031=full;"
+  - id: t4-tenant-b
+    task: t4
+    desc: "TenantB (P_Key 0x8002): host2 and host4 are members and are not in TenantA"
+    node: admin
+    cmd: |-
+      pk() { smpquery pkeys "$1" 1 | grep -o '0x[0-9a-f]\{4\}' | grep -v '^0x0000$' | tr '\n' ' '; }
+      if [ "$(pk 8)" = "0xffff 0x8002 " ] && [ "$(pk 10)" = "0xffff 0x8002 " ]; then echo yes; else echo "no: host2=$(pk 8) host4=$(pk 10)"; fi
+    expect:
+      regex: '(?m)^yes$'
+    hints:
+      - "TenantB=0x8002 : 0x0002c90300000021=full, 0x0002c90300000041=full; (host2 and host4). Then mira-sm reload."
+      - "smpquery pkeys <lid> 1 prints the P_Key table of an HCA port. The LIDs of host1 to host8 are 7 to 14."
+  - id: t4-others
+    task: t4
+    desc: "host5 to host8 are in no tenant: only the default partition (0xffff) is in their P_Key table"
+    node: admin
+    cmd: |-
+      pk() { smpquery pkeys "$1" 1 | grep -o '0x[0-9a-f]\{4\}' | grep -v '^0x0000$' | tr '\n' ' '; }
+      bad=0; for l in 11 12 13 14; do [ "$(pk $l)" = "0xffff " ] || bad=1; done
+      # the tenants must exist (otherwise this check is vacuous)
+      [ "$(pk 7)" = "0xffff 0x8001 " ] || bad=1
+      if [ $bad = 0 ]; then echo yes; else echo no; fi
+    expect:
+      regex: '(?m)^yes$'
+    hints:
+      - "Ports that no partition lists keep only the Default partition. Do not add ALL to the tenant partitions."
+  - id: t4-sm1-conf
+    task: t4
+    desc: "sm1 carries both tenant partitions in its partitions.conf (after a failover its config must match)"
+    node: sm1
+    cmd: |-
+      if grep -q '^TenantA=0x8001' /etc/opensm/partitions.conf && grep -q '^TenantB=0x8002' /etc/opensm/partitions.conf; then echo yes; else echo no; fi
+    expect:
+      regex: '(?m)^yes$'
+    hints:
+      - "The standby SM needs the same partitions.conf as the master, or the tenants vanish at the next failover. Write the file on sm1 as well."
+  - id: t4-sm2-conf
+    task: t4
+    desc: "sm2 carries both tenant partitions in its partitions.conf"
+    node: sm2
+    cmd: |-
+      if grep -q '^TenantA=0x8001' /etc/opensm/partitions.conf && grep -q '^TenantB=0x8002' /etc/opensm/partitions.conf; then echo yes; else echo no; fi
+    expect:
+      regex: '(?m)^yes$'
+    hints:
+      - "Write the same /etc/opensm/partitions.conf on sm2 and run mira-sm reload."
+  - id: t5-down-routes
+    task: t5
+    desc: "with spine1 port 1 down, leaf1 sent every remote host (LIDs 9 to 14) via port 4 (spine2): your saved ibroute"
+    node: admin
+    cmd: |-
+      f=/root/results/t5_down.txt; [ -s $f ] || { echo none; exit 0; }
+      awk '/^0x000[9a-e] /{print $2}' $f | sort -u | tr '\n' ' '
+    expect:
+      regex: '(?m)^004 $'
+    hints:
+      - "In the fabric node: mira-ibsim-ctl unlink spine1 1 (the link between spine1 port 1 and leaf1 port 3). Wait a few seconds for the SM sweep, then on admin: ibroute 3 > /root/results/t5_down.txt"
+      - "The SM learns about the dead link from a trap and sweeps at once; the next light sweep (every 10 s) is the fallback."
+  - id: t5-down-path
+    task: t5
+    desc: "with the link down, the path from host1 to host7 avoided spine1: your saved ibtracert"
+    node: admin
+    cmd: |-
+      f=/root/results/t5_trace.txt; [ -s $f ] || { echo none; exit 0; }
+      if grep -q '"spine2"' $f && ! grep -q '"spine1"' $f; then echo yes; else echo no; fi
+    expect:
+      regex: '(?m)^yes$'
+    hints:
+      - "While the link is down, on admin: ibtracert 7 13 > /root/results/t5_trace.txt (host1 to host7). Before the failure that path went through spine1."
+  - id: t5-restored
+    task: t5
+    desc: "the link is back: host1 to host7 goes through spine1 again"
+    node: admin
+    cmd: |-
+      if ibtracert 7 13 2>&1 | grep -q '"spine1"'; then echo yes; else echo no; fi
+    expect:
+      regex: '(?m)^yes$'
+    hints:
+      - "In the fabric node: mira-ibsim-ctl relink spine1 1. The SM sees the link come up and rebalances within a sweep."
+      - "mira-ibsim-ctl clients lists who is attached to the simulator (it accepts 10 clients at once)."
+solution:
+  - node: admin
+    cmd: |-
+      ibnetdiscover > /root/results/t1_ibnetdiscover.txt
+      ibnetdiscover | grep 'host5 HCA-1' | grep -o 'lid [0-9]*' | head -1 | cut -d' ' -f2 > /root/results/t1_host5_lid
+  - node: sm2
+    cmd: |-
+      sed -i 's/^sm_priority .*/sm_priority 15/' /etc/opensm/opensm.conf
+      mira-sm reload
+  - node: admin
+    timeout: 150s
+    cmd: |-
+      n=0
+      until sminfo 9 | grep -q SMINFO_MASTER && sminfo 7 | grep -q SMINFO_STANDBY; do
+        n=$((n + 1)); [ $n -gt 40 ] && { echo "handover did not happen"; exit 1; }; sleep 3
+      done
+  - node: sm1
+    cmd: |-
+      sed -i 's/^#routing_engine.*/routing_engine ftree/' /etc/opensm/opensm.conf
+      mira-sm restart
+  - node: sm2
+    cmd: |-
+      sed -i 's/^#routing_engine.*/routing_engine ftree/' /etc/opensm/opensm.conf
+      mira-sm restart
+  - node: admin
+    timeout: 150s
+    cmd: |-
+      n=0
+      until sminfo 9 2>/dev/null | grep -q SMINFO_MASTER && sminfo 7 2>/dev/null | grep -q SMINFO_STANDBY && [ "$(ibroute 1 | grep -c '^0x')" = 13 ]; do
+        n=$((n + 1)); [ $n -gt 45 ] && { echo "ftree routing did not come up"; exit 1; }; sleep 3
+      done
+  - node: sm1
+    cmd: |-
+      printf '%s\n' 'Default=0x7fff, ipoib : ALL=full;' \
+        'TenantA=0x8001 : 0x0002c90300000011=full, 0x0002c90300000031=full;' \
+        'TenantB=0x8002 : 0x0002c90300000021=full, 0x0002c90300000041=full;' > /etc/opensm/partitions.conf
+      mira-sm reload
+  - node: sm2
+    cmd: |-
+      printf '%s\n' 'Default=0x7fff, ipoib : ALL=full;' \
+        'TenantA=0x8001 : 0x0002c90300000011=full, 0x0002c90300000031=full;' \
+        'TenantB=0x8002 : 0x0002c90300000021=full, 0x0002c90300000041=full;' > /etc/opensm/partitions.conf
+      mira-sm reload
+  - node: admin
+    timeout: 150s
+    cmd: |-
+      n=0
+      until [ "$(smpquery pkeys 7 1 | grep -c 0x8001)" = 1 ] && [ "$(smpquery pkeys 10 1 | grep -c 0x8002)" = 1 ]; do
+        n=$((n + 1)); [ $n -gt 45 ] && { echo "partitions did not come up"; exit 1; }; sleep 3
+      done
+  - node: fabric
+    cmd: |-
+      mira-ibsim-ctl unlink spine1 1
+  - node: admin
+    timeout: 150s
+    cmd: |-
+      n=0
+      until [ "$(ibroute 3 | awk '/^0x000[9a-e] /{print $2}' | sort -u | tr '\n' ' ')" = "004 " ]; do
+        n=$((n + 1)); [ $n -gt 45 ] && { echo "SM did not reroute"; exit 1; }; sleep 3
+      done
+      ibroute 3 > /root/results/t5_down.txt
+      ibtracert 7 13 > /root/results/t5_trace.txt
+  - node: fabric
+    cmd: |-
+      mira-ibsim-ctl relink spine1 1
+  - node: admin
+    timeout: 150s
+    cmd: |-
+      n=0
+      until ibtracert 7 13 2>&1 | grep -q '"spine1"'; do
+        n=$((n + 1)); [ $n -gt 45 ] && { echo "SM did not restore the path"; exit 1; }; sleep 3
+      done

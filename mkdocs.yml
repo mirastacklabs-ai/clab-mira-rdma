@@ -41,6 +41,7 @@ nav:
       - "M3: Lossless RoCE with PFC": labs/m3-pfc-lossless.md
       - "M4: PFC deadlock and watchdog": labs/m4-pfc-failure-modes.md
       - "M5: ECN and DCQCN": labs/m5-ecn-dcqcn.md
+      - "M9: InfiniBand management": labs/m9-infiniband-mgmt.md
   - GUI:
       - Open a lab in TopoViewer: gui/topoviewer.md
       - Telemetry and dashboards: gui/grafana.md

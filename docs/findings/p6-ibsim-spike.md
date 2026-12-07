@@ -110,7 +110,7 @@ difference alone: assert the engine in the log and the spine LFT lid count, or u
 
 `/etc/opensm/partitions.conf` (conf key `partition_config_file`), SM restarted:
 
-```
+```text
 Default=0x7fff, ipoib : ALL=full;
 TenantA=0x8001 : 0x0002c90300000011=full, 0x0002c90300000031=full;
 TenantB=0x8002 : 0x0002c90300000021=full, 0x0002c90300000041=full, 0x0002c90300000011=limited;
@@ -199,7 +199,7 @@ docker exec -e "SIM_HOST=host8 HCA-1" admin sminfo
 Net file (generated, 73 lines; lids 1-2 spines, 3-6 leaves, 7-14 hosts; leaf ports 1-2 hosts, 3-4 spine1/spine2; spine
 port N = leaf N). The first run with names-only GUIDs (no `switchguid`/`caguid`) is what showed the GUID rule above:
 
-```
+```text
 switchguid=0x0002c90200000101
 Switch 8 "S-0002c90200000101"  # "spine1" base port 0 lid 1 lmc 0
 [1] "S-0002c90200000201"[3]  # "leaf1" lid 3 4xEDR

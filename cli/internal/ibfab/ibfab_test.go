@@ -50,6 +50,24 @@ func TestGolden(t *testing.T) {
 	golden(t, "dragonfly-3-2-2.root_guids", df.RootGUIDs())
 }
 
+// TestM9Fabric: the fabric shipped in lab M9 is exactly what the generator emits for its documented command.
+func TestM9Fabric(t *testing.T) {
+	f, err := FatTree(2, 4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join("..", "..", "..", "labs", "m9-infiniband-mgmt")
+	for file, want := range map[string][]byte{"fabric.net": f.Net(), "root_guids": f.RootGUIDs()} {
+		got, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%s differs from mira-ibfab fat-tree --spines 2 --leaves 4 --hcas-per-leaf 2", file)
+		}
+	}
+}
+
 func TestDeterministic(t *testing.T) {
 	a, _ := Dragonfly(4, 3, 1)
 	b, _ := Dragonfly(4, 3, 1)

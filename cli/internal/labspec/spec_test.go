@@ -158,3 +158,18 @@ func TestTelemetryField(t *testing.T) {
 		t.Error("telemetry: false not honoured")
 	}
 }
+
+// TestM9OptsOutOfTelemetry: M9 has no exporters, so `mira lab start` must not inject VictoriaMetrics and Grafana.
+func TestM9OptsOutOfTelemetry(t *testing.T) {
+	ls, err := Load(labs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := Find(ls, "m9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.TelemetryEnabled() {
+		t.Error("m9 must set telemetry: false")
+	}
+}

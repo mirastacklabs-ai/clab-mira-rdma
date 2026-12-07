@@ -1,0 +1,73 @@
+switchguid=0x0002c90200000101
+Switch 4 "S-0002c90200000101"  # "spine1" base port 0 lid 1 lmc 0
+[1] "S-0002c90200000201"[3]  # "leaf1" lid 3 4xEDR
+[2] "S-0002c90200000202"[3]  # "leaf2" lid 4 4xEDR
+[3] "S-0002c90200000203"[3]  # "leaf3" lid 5 4xEDR
+[4] "S-0002c90200000204"[3]  # "leaf4" lid 6 4xEDR
+
+switchguid=0x0002c90200000102
+Switch 4 "S-0002c90200000102"  # "spine2" base port 0 lid 2 lmc 0
+[1] "S-0002c90200000201"[4]  # "leaf1" lid 3 4xEDR
+[2] "S-0002c90200000202"[4]  # "leaf2" lid 4 4xEDR
+[3] "S-0002c90200000203"[4]  # "leaf3" lid 5 4xEDR
+[4] "S-0002c90200000204"[4]  # "leaf4" lid 6 4xEDR
+
+switchguid=0x0002c90200000201
+Switch 4 "S-0002c90200000201"  # "leaf1" base port 0 lid 3 lmc 0
+[1] "H-0002c90300000010"[1](2c90300000011)  # "host1 HCA-1" lid 7 4xEDR
+[2] "H-0002c90300000020"[1](2c90300000021)  # "host2 HCA-1" lid 8 4xEDR
+[3] "S-0002c90200000101"[1]  # "spine1" lid 1 4xEDR
+[4] "S-0002c90200000102"[1]  # "spine2" lid 2 4xEDR
+
+switchguid=0x0002c90200000202
+Switch 4 "S-0002c90200000202"  # "leaf2" base port 0 lid 4 lmc 0
+[1] "H-0002c90300000030"[1](2c90300000031)  # "host3 HCA-1" lid 9 4xEDR
+[2] "H-0002c90300000040"[1](2c90300000041)  # "host4 HCA-1" lid 10 4xEDR
+[3] "S-0002c90200000101"[2]  # "spine1" lid 1 4xEDR
+[4] "S-0002c90200000102"[2]  # "spine2" lid 2 4xEDR
+
+switchguid=0x0002c90200000203
+Switch 4 "S-0002c90200000203"  # "leaf3" base port 0 lid 5 lmc 0
+[1] "H-0002c90300000050"[1](2c90300000051)  # "host5 HCA-1" lid 11 4xEDR
+[2] "H-0002c90300000060"[1](2c90300000061)  # "host6 HCA-1" lid 12 4xEDR
+[3] "S-0002c90200000101"[3]  # "spine1" lid 1 4xEDR
+[4] "S-0002c90200000102"[3]  # "spine2" lid 2 4xEDR
+
+switchguid=0x0002c90200000204
+Switch 4 "S-0002c90200000204"  # "leaf4" base port 0 lid 6 lmc 0
+[1] "H-0002c90300000070"[1](2c90300000071)  # "host7 HCA-1" lid 13 4xEDR
+[2] "H-0002c90300000080"[1](2c90300000081)  # "host8 HCA-1" lid 14 4xEDR
+[3] "S-0002c90200000101"[4]  # "spine1" lid 1 4xEDR
+[4] "S-0002c90200000102"[4]  # "spine2" lid 2 4xEDR
+
+caguid=0x0002c90300000010
+Ca 1 "H-0002c90300000010"  # "host1 HCA-1"
+[1](2c90300000011) "S-0002c90200000201"[1]  # lid 7 lmc 0 "leaf1" lid 3 4xEDR
+
+caguid=0x0002c90300000020
+Ca 1 "H-0002c90300000020"  # "host2 HCA-1"
+[1](2c90300000021) "S-0002c90200000201"[2]  # lid 8 lmc 0 "leaf1" lid 3 4xEDR
+
+caguid=0x0002c90300000030
+Ca 1 "H-0002c90300000030"  # "host3 HCA-1"
+[1](2c90300000031) "S-0002c90200000202"[1]  # lid 9 lmc 0 "leaf2" lid 4 4xEDR
+
+caguid=0x0002c90300000040
+Ca 1 "H-0002c90300000040"  # "host4 HCA-1"
+[1](2c90300000041) "S-0002c90200000202"[2]  # lid 10 lmc 0 "leaf2" lid 4 4xEDR
+
+caguid=0x0002c90300000050
+Ca 1 "H-0002c90300000050"  # "host5 HCA-1"
+[1](2c90300000051) "S-0002c90200000203"[1]  # lid 11 lmc 0 "leaf3" lid 5 4xEDR
+
+caguid=0x0002c90300000060
+Ca 1 "H-0002c90300000060"  # "host6 HCA-1"
+[1](2c90300000061) "S-0002c90200000203"[2]  # lid 12 lmc 0 "leaf3" lid 5 4xEDR
+
+caguid=0x0002c90300000070
+Ca 1 "H-0002c90300000070"  # "host7 HCA-1"
+[1](2c90300000071) "S-0002c90200000204"[1]  # lid 13 lmc 0 "leaf4" lid 6 4xEDR
+
+caguid=0x0002c90300000080
+Ca 1 "H-0002c90300000080"  # "host8 HCA-1"
+[1](2c90300000081) "S-0002c90200000204"[2]  # lid 14 lmc 0 "leaf4" lid 6 4xEDR
