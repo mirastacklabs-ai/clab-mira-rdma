@@ -9,8 +9,8 @@ ready:
   timeout: 150s
   probes:
     - {node: fabric, cmd: "test -p /run/ibsim.in && pgrep -x ibsim >/dev/null"}
-    - {node: sm1, cmd: "sminfo 7 | grep -q SMINFO_MASTER"}
-    - {node: sm2, cmd: "sminfo 9 | grep -q SMINFO_STANDBY"}
+    - {node: sm1, cmd: "[ \"$(sminfo 7 | grep -c SMINFO_MASTER)\" = 1 ]"}
+    - {node: sm2, cmd: "[ \"$(sminfo 9 | grep -c SMINFO_STANDBY)\" = 1 ]"}
     - {node: admin, cmd: "test -d /root/results && [ \"$(ibroute 1 | grep -c '^0x')\" = 14 ] && [ \"$(ibroute 3 | grep -c '^0x')\" = 14 ]"}
 tasks:
   - id: t1
@@ -222,7 +222,7 @@ checks:
     desc: "the link is back: host1 to host7 goes through spine1 again"
     node: admin
     cmd: |-
-      if ibtracert 7 13 2>&1 | grep -q '"spine1"'; then echo yes; else echo no; fi
+      if [ "$(ibtracert 7 13 2>&1 | grep -c '"spine1"')" = 1 ]; then echo yes; else echo no; fi
     expect:
       regex: '(?m)^yes$'
     hints:
@@ -241,7 +241,7 @@ solution:
     timeout: 150s
     cmd: |-
       n=0
-      until sminfo 9 | grep -q SMINFO_MASTER && sminfo 7 | grep -q SMINFO_STANDBY; do
+      until [ "$(sminfo 9 2>/dev/null | grep -c SMINFO_MASTER)" = 1 ] && [ "$(sminfo 7 2>/dev/null | grep -c SMINFO_STANDBY)" = 1 ]; do
         n=$((n + 1)); [ $n -gt 40 ] && { echo "handover did not happen"; exit 1; }; sleep 3
       done
   - node: sm1
@@ -256,7 +256,7 @@ solution:
     timeout: 150s
     cmd: |-
       n=0
-      until sminfo 9 2>/dev/null | grep -q SMINFO_MASTER && sminfo 7 2>/dev/null | grep -q SMINFO_STANDBY && [ "$(ibroute 1 | grep -c '^0x')" = 13 ]; do
+      until [ "$(sminfo 9 2>/dev/null | grep -c SMINFO_MASTER)" = 1 ] && [ "$(sminfo 7 2>/dev/null | grep -c SMINFO_STANDBY)" = 1 ] && [ "$(ibroute 1 | grep -c '^0x')" = 13 ]; do
         n=$((n + 1)); [ $n -gt 45 ] && { echo "ftree routing did not come up"; exit 1; }; sleep 3
       done
   - node: sm1
@@ -297,6 +297,6 @@ solution:
     timeout: 150s
     cmd: |-
       n=0
-      until ibtracert 7 13 2>&1 | grep -q '"spine1"'; do
+      until [ "$(ibtracert 7 13 2>&1 | grep -c '"spine1"')" = 1 ]; do
         n=$((n + 1)); [ $n -gt 45 ] && { echo "SM did not restore the path"; exit 1; }; sleep 3
       done

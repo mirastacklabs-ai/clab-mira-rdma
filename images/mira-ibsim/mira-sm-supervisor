@@ -5,6 +5,9 @@ set -a
 # shellcheck disable=SC1091
 . /etc/ibsim/env
 set +a
+# MIRA_SM_START_DELAY (seconds) holds back the first start: the SM that should win the first election starts
+# alone, so the labs begin from a settled master instead of a handover race.
+sleep "${MIRA_SM_START_DELAY:-0}"
 while :; do
   if [ -e /run/mira-sm.hold ]; then sleep 1; continue; fi
   opensm -F /etc/opensm/opensm.conf -g "$MIRA_SM_GUID" -e >>/var/log/opensm.stdout 2>&1

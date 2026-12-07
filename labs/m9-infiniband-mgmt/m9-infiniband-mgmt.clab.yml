@@ -37,6 +37,7 @@ topology:
         MIRA_IBSIM_NODE: host3
         MIRA_IBSIM_FABRIC: fabric
         MIRA_SM_PRIORITY: "5"
+        MIRA_SM_START_DELAY: "10" # sm1 starts first and is the master from the start, sm2 joins as a standby
       exec:
         - mkdir -p /root/results
     admin:
