@@ -98,7 +98,8 @@ left unpaced). Fix: `mira_hb_stale()` in `rp/pfc/flow.h` treats a heartbeat at o
 sites use it; unit test `rp/dcqcn/test/test_hb.c`. A debug `bpf_printk` in the classifier saw the heartbeat ahead of
 the clock twice in 13 amd64 runs.
 
-**Residual (known issue, D63).** With the fix, 1 of 13 amd64 runs still failed (`out_of_seq_request` h2 +5,
+**Residual (known issue, D63).** With the fix, 1 of 13 amd64 runs still failed (and the `smoke-all` gate at `8278662` logged
+the WARN once more: 2 of 16 amd64 runs) (`out_of_seq_request` h2 +5,
 `duplicate_request` h2 +5, `completer_retry_err` h1 +1), so another, rarer reorder remains; it was not captured. It is
 not an ACK timeout (rp-it runs perftest with `-u 16`, 268 ms, against about 59 ms of slot queueing at R_min, and a
 timeout alone gives no `out_of_seq_request`). On x86_64 the rp-it retry check is a WARN; aarch64 keeps it a FAIL.
