@@ -22,6 +22,7 @@ struct mt_opts {
 	char out[256];
 	int interval_us;    /* mice: gap between 4 KB writes */
 	int mice_ms;        /* mice with --size 0: how long the step lasts */
+	int ack_timeout;    /* RC ACK timeout exponent: 4.096 us * 2^N per retry (D39) */
 };
 
 int parse_size(const char *s, uint64_t *out);  /* "64M", "4k", "1G", "123"; binary multiples; 0 ok, -1 bad */

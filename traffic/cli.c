@@ -35,9 +35,11 @@ const char *cli_usage(void)
 	"  --step-timeout S  per step timeout (default 60)\n"
 	"  --interval-us U   mice: gap between 4 KB writes per mouse rank (default 1000)\n"
 	"  --mice-ms M       mice with --size 0: step length in ms (default 500)\n"
+	"  --ack-timeout N   RC transport ACK timeout exponent, 4.096 us * 2^N (default 16 = 268 ms; 0..31)\n"
 	"  --out FILE        rank 0 writes the job JSON here (stdout if absent); rank N writes FILE.rankN.json\n"
 	"\n"
-	"Exit status: 0 ok, 1 job failed (any peer failure ends all ranks), 2 usage error.\n"
+	"Exit status: 0 ok, 1 job failed (any peer failure ends all ranks), 2 usage error,\n"
+	"3 fabric/QP failure (error completion or fatal device event; a failure record is written to --out).\n"
 	"JCT is wall clock of the simulated fabric: compare settings with each other, never with real hardware.\n";
 }
 
@@ -124,7 +126,7 @@ int cli_parse(int argc, char **argv, struct mt_opts *o, char *err, size_t errlen
 	o->rank = -1;
 	o->size = 64ULL << 20;
 	o->iters = 5; o->warmup = 1; o->qps = 1; o->tos = 106; o->port = 18700;
-	o->timeout_s = 120; o->step_timeout_s = 60; o->interval_us = 1000; o->mice_ms = 500;
+	o->timeout_s = 120; o->step_timeout_s = 60; o->interval_us = 1000; o->mice_ms = 500; o->ack_timeout = 16;
 
 	if (argc < 2) { snprintf(err, errlen, "missing command (try --help)"); return -1; }
 	if (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h") || !strcmp(argv[1], "help")) { o->help = 1; return 0; }
@@ -157,6 +159,7 @@ int cli_parse(int argc, char **argv, struct mt_opts *o, char *err, size_t errlen
 		else if (!strcmp(a, "--step-timeout")) { if (parse_int(a, v, 1, 3600, &o->step_timeout_s, err, errlen)) return -1; }
 		else if (!strcmp(a, "--interval-us")) { if (parse_int(a, v, 50, 1000000, &o->interval_us, err, errlen)) return -1; }
 		else if (!strcmp(a, "--mice-ms")) { if (parse_int(a, v, 1, 600000, &o->mice_ms, err, errlen)) return -1; }
+		else if (!strcmp(a, "--ack-timeout")) { if (parse_int(a, v, 0, 31, &o->ack_timeout, err, errlen)) return -1; }
 		else if (!strcmp(a, "--dev")) {
 			if (!name_ok(v, sizeof(o->dev))) { snprintf(err, errlen, "--dev: bad device name"); return -1; }
 			snprintf(o->dev, sizeof(o->dev), "%s", v);
@@ -169,5 +172,9 @@ int cli_parse(int argc, char **argv, struct mt_opts *o, char *err, size_t errlen
 	if (!have_rank) { snprintf(err, errlen, "--rank is required"); return -1; }
 	if (!have_hosts) { snprintf(err, errlen, "--hosts is required"); return -1; }
 	if (o->rank >= o->nhosts) { snprintf(err, errlen, "--rank %d is outside --hosts (%d entries)", o->rank, o->nhosts); return -1; }
+	if (o->pattern == PAT_MICE && o->size == 0 && (int64_t)o->mice_ms >= (int64_t)o->step_timeout_s * 1000) {
+		snprintf(err, errlen, "--mice-ms %d must be shorter than --step-timeout %d s (the step would time out): raise --step-timeout", o->mice_ms, o->step_timeout_s);
+		return -1;
+	}
 	return sched_validate(o->pattern, o->nhosts, o->size, err, errlen);
 }

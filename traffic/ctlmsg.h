@@ -26,8 +26,9 @@ int ctl_hdr_decode(const uint8_t in[CTL_HDR], uint32_t *type, uint32_t *len); /*
 struct mt_join {
 	uint32_t rank, nranks, pattern, iters, warmup, qps, tos, interval_us, mice_ms;
 	uint64_t size;
+	uint64_t cfg_hash;   /* cfg_hash(): host list, port, step timeout, ack timeout */
 };
-#define JOIN_LEN (9 * 4 + 8)
+#define JOIN_LEN (9 * 4 + 8 + 8)
 int join_encode(const struct mt_join *j, uint8_t *buf, size_t cap);          /* length or -1 */
 int join_decode(const uint8_t *buf, size_t len, struct mt_join *j);          /* 0 or -1 */
 
@@ -42,13 +43,16 @@ struct mt_result {
 	uint32_t rank;
 	uint32_t npeers;
 	struct mt_peerres peers[MT_MAX_RANKS];
-	uint32_t nsamples, dropped;
+	uint32_t nsamples, dropped, skipped;   /* skipped: mice not sent because the QP window was full */
 	float *samples; /* malloc'd by result_decode; microseconds */
 };
 /* samples may be NULL when nsamples == 0 */
 int result_encode(const struct mt_result *r, uint8_t *buf, size_t cap);        /* length or -1 */
 int result_decode(const uint8_t *buf, size_t len, uint32_t nranks, struct mt_result *r); /* 0 or -1; caller frees samples */
 void result_free(struct mt_result *r);
+
+/* FNV-1a over everything the ranks must agree on besides the JOIN fields: ranks compare it at join time. */
+uint64_t cfg_hash(const char hosts[][16], int n, int port, int step_timeout_s, int ack_timeout);
 
 /* ABORT payload: plain text, truncated and sanitised to printable ASCII on decode. */
 int text_encode(const char *s, uint8_t *buf, size_t cap);

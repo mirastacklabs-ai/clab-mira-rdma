@@ -23,6 +23,22 @@ struct fab_cfg {
 	unsigned char out_to[MT_MAX_RANKS];   /* this rank writes to rank i */
 	unsigned char in_from[MT_MAX_RANKS];  /* rank i writes to this rank */
 	uint32_t sample_cap;
+	int ack_timeout;               /* RC ACK timeout exponent for outgoing connections */
+};
+
+/* Why the fabric failed, when it was a QP/device failure (error completion or fatal async event). */
+#define FAB_MAX_CTR 24
+struct fab_failure {
+	int valid;
+	int peer, qpi;                 /* -1 when the QP is unknown */
+	uint32_t qpn, vendor_err;
+	int status;                    /* ibv_wc_status, -1 for an async event */
+	char status_str[48];
+	char events[160];              /* async events seen while collecting, e.g. "QP_FATAL(qpn=17) " */
+	int nctr;
+	char ctr_name[FAB_MAX_CTR][40];
+	uint64_t ctr_val[FAB_MAX_CTR];   /* change since fab_open of this rank's own provider counters */
+	char msg[800];
 };
 
 struct fabric;
@@ -41,6 +57,9 @@ int fab_quiet(struct fabric *f);                                      /* nothing
 
 void fab_record(struct fabric *f, int on);                            /* mice samples are kept only while on */
 const float *fab_samples(const struct fabric *f, uint32_t *n, uint32_t *dropped);
+uint32_t fab_skipped(const struct fabric *f);                         /* mice not sent (window full) while recording */
+/* The QP/device failure behind a -1 from fab_poll, or NULL when the failure was something else (peer lost, setup...). */
+const struct fab_failure *fab_failure(const struct fabric *f);
 void fab_finishing(struct fabric *f);                                 /* disconnects are expected from now on */
 void fab_close(struct fabric *f);
 

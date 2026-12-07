@@ -32,7 +32,8 @@ static int test_fixed(void)
 	CHECK(parse("run --pattern allreduce --rank 1 --hosts 10.0.1.1,10.0.2.1,10.0.3.1,10.0.4.1", &o, err, sizeof(err)) == 0,
 	      "valid: %s", err);
 	CHECK(o.rank == 1 && o.nhosts == 4 && o.size == (64ULL << 20) && o.iters == 5 && o.qps == 1 && o.tos == 106 &&
-	      o.port == 18700 && !strcmp(o.hosts[3], "10.0.4.1"), "defaults");
+	      o.port == 18700 && o.ack_timeout == 16 && !strcmp(o.hosts[3], "10.0.4.1"), "defaults");
+	CHECK(parse("run --pattern incast --rank 0 --hosts 1.1.1.1,2.2.2.2 --ack-timeout 18", &o, err, sizeof(err)) == 0 && o.ack_timeout == 18, "ack timeout");
 	CHECK(parse("run --pattern mice --rank 0 --hosts 1.1.1.1,2.2.2.2,3.3.3.3 --size 0 --qps 2 --tos 0 --dev rxe0 --out /tmp/x.json "
 		    "--iters 100 --warmup 0 --timeout 5 --step-timeout 9 --interval-us 50 --mice-ms 10 --port 1000", &o, err, sizeof(err)) == 0,
 	      "valid 2: %s", err);
@@ -57,6 +58,8 @@ static int test_fixed(void)
 		"run --pattern incast --rank 0 --hosts 1.1.1.1,2.2.2.2 --bogus 1",
 		"run --pattern incast --rank 0 --hosts 1.1.1.1,2.2.2.2 --qps",
 		"run --pattern mice --rank 0 --hosts 1.1.1.1,2.2.2.2",
+		"run --pattern incast --rank 0 --hosts 1.1.1.1,2.2.2.2 --ack-timeout 32",
+		"run --pattern mice --rank 0 --hosts 1.1.1.1,2.2.2.2,3.3.3.3 --size 0 --mice-ms 9000 --step-timeout 9",
 		"run --pattern allreduce --rank 0 --hosts 1.1.1.1,2.2.2.2 --size 1",
 	};
 	for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)

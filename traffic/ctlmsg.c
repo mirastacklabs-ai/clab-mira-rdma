@@ -35,8 +35,8 @@ int join_encode(const struct mt_join *j, uint8_t *buf, size_t cap)
 	if (cap < JOIN_LEN) return -1;
 	p32(buf, j->rank); p32(buf + 4, j->nranks); p32(buf + 8, j->pattern); p32(buf + 12, j->iters);
 	p32(buf + 16, j->warmup); p32(buf + 20, j->qps); p32(buf + 24, j->tos); p32(buf + 28, j->interval_us);
-	p32(buf + 32, j->mice_ms); p64(buf + 36, j->size);
-	return 36 + 8 - 0;
+	p32(buf + 32, j->mice_ms); p64(buf + 36, j->size); p64(buf + 44, j->cfg_hash);
+	return JOIN_LEN;
 }
 
 int join_decode(const uint8_t *buf, size_t len, struct mt_join *j)
@@ -44,7 +44,7 @@ int join_decode(const uint8_t *buf, size_t len, struct mt_join *j)
 	if (len != JOIN_LEN) return -1;
 	j->rank = g32(buf); j->nranks = g32(buf + 4); j->pattern = g32(buf + 8); j->iters = g32(buf + 12);
 	j->warmup = g32(buf + 16); j->qps = g32(buf + 20); j->tos = g32(buf + 24); j->interval_us = g32(buf + 28);
-	j->mice_ms = g32(buf + 32); j->size = g64(buf + 36);
+	j->mice_ms = g32(buf + 32); j->size = g64(buf + 36); j->cfg_hash = g64(buf + 44);
 	if (j->nranks < 2 || j->nranks > MT_MAX_RANKS || j->rank >= j->nranks || j->pattern >= PAT__COUNT) return -1;
 	return 0;
 }
@@ -64,7 +64,7 @@ int start_decode(const uint8_t *buf, size_t len, uint32_t nsteps, int32_t min_it
 	return 0;
 }
 
-/* result layout: rank u32, npeers u32, npeers * (peer u32, bytes u64, secs f64), nsamples u32, dropped u32, nsamples * f32 */
+/* result layout: rank u32, npeers u32, npeers * (peer u32, bytes u64, secs f64), nsamples u32, dropped u32, skipped u32, nsamples * f32 */
 #define PEER_LEN 20
 
 int result_encode(const struct mt_result *r, uint8_t *buf, size_t cap)
@@ -72,13 +72,13 @@ int result_encode(const struct mt_result *r, uint8_t *buf, size_t cap)
 	size_t need, o = 0;
 
 	if (r->npeers > MT_MAX_RANKS || r->nsamples > CTL_MAX_SAMPLES || (r->nsamples && !r->samples)) return -1;
-	need = 8 + (size_t)r->npeers * PEER_LEN + 8 + (size_t)r->nsamples * 4;
+	need = 8 + (size_t)r->npeers * PEER_LEN + 12 + (size_t)r->nsamples * 4;
 	if (need > cap || need > CTL_MAX_PAYLOAD) return -1;
 	p32(buf, r->rank); p32(buf + 4, r->npeers); o = 8;
 	for (uint32_t i = 0; i < r->npeers; i++, o += PEER_LEN) {
 		p32(buf + o, r->peers[i].peer); p64(buf + o + 4, r->peers[i].bytes); pdbl(buf + o + 12, r->peers[i].secs);
 	}
-	p32(buf + o, r->nsamples); p32(buf + o + 4, r->dropped); o += 8;
+	p32(buf + o, r->nsamples); p32(buf + o + 4, r->dropped); p32(buf + o + 8, r->skipped); o += 12;
 	for (uint32_t i = 0; i < r->nsamples; i++, o += 4) pflt(buf + o, r->samples[i]);
 	return (int)o;
 }
@@ -88,17 +88,17 @@ int result_decode(const uint8_t *buf, size_t len, uint32_t nranks, struct mt_res
 	size_t o;
 
 	memset(r, 0, sizeof(*r));
-	if (len < 16 || len > CTL_MAX_PAYLOAD) return -1;
+	if (len < 20 || len > CTL_MAX_PAYLOAD) return -1;
 	r->rank = g32(buf); r->npeers = g32(buf + 4);
 	if (r->rank >= nranks || r->npeers > MT_MAX_RANKS || r->npeers > nranks) return -1;
-	if (len < 8 + (size_t)r->npeers * PEER_LEN + 8) return -1;
+	if (len < 8 + (size_t)r->npeers * PEER_LEN + 12) return -1;
 	o = 8;
 	for (uint32_t i = 0; i < r->npeers; i++, o += PEER_LEN) {
 		r->peers[i].peer = g32(buf + o); r->peers[i].bytes = g64(buf + o + 4); r->peers[i].secs = gdbl(buf + o + 12);
 		if (r->peers[i].peer >= nranks || r->peers[i].peer == r->rank) return -1;
 		if (!isfinite(r->peers[i].secs) || r->peers[i].secs < 0) return -1;
 	}
-	r->nsamples = g32(buf + o); r->dropped = g32(buf + o + 4); o += 8;
+	r->nsamples = g32(buf + o); r->dropped = g32(buf + o + 4); r->skipped = g32(buf + o + 8); o += 12;
 	if (r->nsamples > CTL_MAX_SAMPLES || len - o != (size_t)r->nsamples * 4) return -1;
 	if (r->nsamples) {
 		r->samples = malloc((size_t)r->nsamples * sizeof(float));
@@ -112,6 +112,20 @@ int result_decode(const uint8_t *buf, size_t len, uint32_t nranks, struct mt_res
 }
 
 void result_free(struct mt_result *r) { free(r->samples); r->samples = NULL; r->nsamples = 0; }
+
+uint64_t cfg_hash(const char hosts[][16], int n, int port, int step_timeout_s, int ack_timeout)
+{
+	uint64_t h = 1469598103934665603ULL;
+	uint8_t w[16];
+
+	for (int i = 0; i < n; i++) {
+		for (const char *p = hosts[i]; *p; p++) h = (h ^ (uint8_t)*p) * 1099511628211ULL;
+		h = (h ^ 0xff) * 1099511628211ULL;
+	}
+	p32(w, (uint32_t)n); p32(w + 4, (uint32_t)port); p32(w + 8, (uint32_t)step_timeout_s); p32(w + 12, (uint32_t)ack_timeout);
+	for (int i = 0; i < 16; i++) h = (h ^ w[i]) * 1099511628211ULL;
+	return h;
+}
 
 int text_encode(const char *s, uint8_t *buf, size_t cap)
 {

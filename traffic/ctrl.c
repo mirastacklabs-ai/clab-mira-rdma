@@ -49,7 +49,7 @@ int ctrl_listen(const char *ip, int port, char *err, int errlen)
 	int one = 1, fd;
 
 	if (fill(&sa, ip, port)) { snprintf(err, (size_t)errlen, "bad address %s", ip); return -1; }
-	fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);   /* poll() can report a connection that is gone by accept() */
 	if (fd < 0) { snprintf(err, (size_t)errlen, "socket: %s", strerror(errno)); return -1; }
 	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
 	if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) || listen(fd, 128)) {
@@ -67,6 +67,15 @@ int ctrl_accept(int lfd, char *err, int errlen)
 	if (fd < 0) { snprintf(err, (size_t)errlen, "accept: %s", strerror(errno)); return -1; }
 	tune(fd);
 	return fd;
+}
+
+int ctrl_peer_ip(int fd, char out[16])
+{
+	struct sockaddr_in sa;
+	socklen_t l = sizeof(sa);
+
+	if (getpeername(fd, (struct sockaddr *)&sa, &l) || sa.sin_family != AF_INET) return -1;
+	return inet_ntop(AF_INET, &sa.sin_addr, out, 16) ? 0 : -1;
 }
 
 int ctrl_connect(const char *src_ip, const char *dst_ip, int port, int timeout_ms, char *err, int errlen)
@@ -109,7 +118,7 @@ int ctrl_connect(const char *src_ip, const char *dst_ip, int port, int timeout_m
 	}
 }
 
-int ctrl_send(int fd, uint32_t type, const void *payload, uint32_t len)
+static int send_flags(int fd, uint32_t type, const void *payload, uint32_t len, int flags)
 {
 	uint8_t hdr[CTL_HDR];
 	const uint8_t *p;
@@ -125,7 +134,7 @@ int ctrl_send(int fd, uint32_t type, const void *payload, uint32_t len)
 		if (len) memcpy(m + CTL_HDR, payload, len);
 		p = m; left = CTL_HDR + (size_t)len;
 		while (left) {
-			ssize_t n = send(fd, p, left, MSG_NOSIGNAL);
+			ssize_t n = send(fd, p, left, MSG_NOSIGNAL | flags);
 			if (n < 0 && errno == EINTR) continue;
 			if (n <= 0) { free(m); return CTRL_IOERR; }
 			p += n; left -= (size_t)n;
@@ -134,6 +143,11 @@ int ctrl_send(int fd, uint32_t type, const void *payload, uint32_t len)
 	}
 	return CTRL_OK;
 }
+
+int ctrl_send(int fd, uint32_t type, const void *payload, uint32_t len) { return send_flags(fd, type, payload, len, 0); }
+
+/* Best effort, never blocks: used on the way out of a failed job, when a stuck peer must not delay the exit. */
+int ctrl_send_nowait(int fd, uint32_t type, const void *payload, uint32_t len) { return send_flags(fd, type, payload, len, MSG_DONTWAIT); }
 
 static int read_full(int fd, uint8_t *buf, size_t n, double end, int first)
 {

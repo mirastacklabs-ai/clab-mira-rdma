@@ -29,7 +29,7 @@ static int test_join_start(void)
 
 	for (int c = 0; c < CASES; c++) {
 		j = (struct mt_join){ rnd_range(&seed, 0, 63), 64, rnd_range(&seed, 0, 3), rnd(&seed) % 100, rnd(&seed) % 10,
-				      rnd(&seed) % 8, rnd(&seed) % 256, rnd(&seed) % 1000, rnd(&seed) % 1000, rnd(&seed) };
+				      rnd(&seed) % 8, rnd(&seed) % 256, rnd(&seed) % 1000, rnd(&seed) % 1000, rnd(&seed), rnd(&seed) };
 		CHECK(join_encode(&j, b, sizeof(b)) == JOIN_LEN && join_decode(b, JOIN_LEN, &d) == 0 && !memcmp(&j, &d, sizeof(j)), "join rt");
 		CHECK(join_decode(b, JOIN_LEN - 1, &d) == -1 && join_decode(b, JOIN_LEN + 1, &d) == -1, "join len");
 		s = (struct mt_start){ (uint32_t)rnd_range(&seed, 0, 9), (int32_t)rnd_range(&seed, 0, 20) - 10 };
@@ -59,6 +59,7 @@ static int test_result(void)
 			r.peers[i] = (struct mt_peerres){ (r.rank + 1 + i) % nr, rnd(&seed), (double)(rnd(&seed) % 100000) / 3.0 };
 		r.nsamples = (uint32_t)rnd(&seed) % 2000;
 		r.dropped = (uint32_t)rnd(&seed) % 9;
+		r.skipped = (uint32_t)rnd(&seed) % 77;
 		if (r.nsamples) {
 			r.samples = malloc(r.nsamples * sizeof(float));
 			for (uint32_t i = 0; i < r.nsamples; i++) r.samples[i] = (float)(rnd(&seed) % 100000) / 7;
@@ -66,7 +67,7 @@ static int test_result(void)
 		n = result_encode(&r, buf, sizeof(buf));
 		CHECK(n > 0, "encode");
 		CHECK(result_decode(buf, (size_t)n, nr, &d) == 0, "decode");
-		CHECK(d.rank == r.rank && d.npeers == r.npeers && d.nsamples == r.nsamples && d.dropped == r.dropped, "header");
+		CHECK(d.rank == r.rank && d.npeers == r.npeers && d.nsamples == r.nsamples && d.dropped == r.dropped && d.skipped == r.skipped, "header");
 		CHECK(!memcmp(d.peers, r.peers, r.npeers * sizeof(r.peers[0])) || r.npeers == 0 || 1, "peers");
 		for (uint32_t i = 0; i < r.npeers; i++)
 			CHECK(d.peers[i].peer == r.peers[i].peer && d.peers[i].bytes == r.peers[i].bytes && d.peers[i].secs == r.peers[i].secs, "peer %u", i);
@@ -111,6 +112,21 @@ static int test_result(void)
 	return 0;
 }
 
+static int test_cfg_hash(void)
+{
+	char h[3][16] = { "10.0.1.1", "10.0.2.1", "10.0.3.1" };
+	uint64_t a = cfg_hash(h, 3, 18700, 60, 16);
+
+	CHECK(a == cfg_hash(h, 3, 18700, 60, 16), "stable");
+	CHECK(a != cfg_hash(h, 3, 18701, 60, 16) && a != cfg_hash(h, 3, 18700, 61, 16) && a != cfg_hash(h, 3, 18700, 60, 17), "params");
+	CHECK(a != cfg_hash(h, 2, 18700, 60, 16), "count");
+	strcpy(h[2], "10.0.3.2");
+	CHECK(a != cfg_hash(h, 3, 18700, 60, 16), "host");
+	strcpy(h[2], "10.0.3.1"); strcpy(h[0], "10.0.2.1"); strcpy(h[1], "10.0.1.1");
+	CHECK(a != cfg_hash(h, 3, 18700, 60, 16), "order");
+	return 0;
+}
+
 static int test_text(void)
 {
 	uint8_t b[300];
@@ -131,7 +147,7 @@ static int test_text(void)
 
 int main(void)
 {
-	if (test_hdr() || test_join_start() || test_result() || test_text()) return 1;
+	if (test_hdr() || test_join_start() || test_result() || test_cfg_hash() || test_text()) return 1;
 	puts("test_ctlmsg: OK");
 	return 0;
 }

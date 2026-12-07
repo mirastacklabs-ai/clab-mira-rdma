@@ -19,7 +19,10 @@
 #include "sched.h"
 #include "stats.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
+#define EXIT_FAIL 1
+#define EXIT_FABRIC 3          /* an error completion or fatal device event killed a QP */
+#define QPF_PREFIX "QP failure: "
 
 static struct mt_opts o;
 static struct fabric *fab;
@@ -35,36 +38,47 @@ static struct mt_result results[MT_MAX_RANKS];
 static uint64_t peer_bytes[MT_MAX_RANKS];
 static double peer_secs[MT_MAX_RANKS];
 
-static void vfatal(const char *fmt, va_list ap)
-{
-	char msg[300];
+static void write_failure(const struct fab_failure *fl, const char *msg, int reporter);
 
-	vsnprintf(msg, sizeof(msg), fmt, ap);
+/* Print, tell the other side (never blocking: a stuck peer must not delay the exit), exit. */
+static void die(int code, const char *msg)
+{
+	uint8_t t[CTL_MAX_TEXT];
+	int n = text_encode(msg, t, sizeof(t));
+
 	fprintf(stderr, "mira-traffic: rank %d: ERROR: %s\n", myrank, msg);
 	fflush(stderr);
-	{
-		uint8_t t[CTL_MAX_TEXT];
-		int n = text_encode(msg, t, sizeof(t));
-
-		if (myrank == 0) {
-			for (int r = 1; r < nranks; r++)
-				if (xfd[r] >= 0) ctrl_send(xfd[r], CM_ABORT, t, (uint32_t)n);
-		} else if (xfd[0] >= 0) {
-			ctrl_send(xfd[0], CM_ABORT, t, (uint32_t)n);
-		}
+	if (myrank == 0) {
+		for (int r = 1; r < nranks; r++)
+			if (xfd[r] >= 0) ctrl_send_nowait(xfd[r], CM_ABORT, t, (uint32_t)n);
+	} else if (xfd[0] >= 0) {
+		ctrl_send_nowait(xfd[0], CM_ABORT, t, (uint32_t)n);
 	}
-	_exit(1);
+	_exit(code);
 }
 
 static void fatal(const char *fmt, ...) __attribute__((noreturn, format(printf, 1, 2)));
 static void fatal(const char *fmt, ...)
 {
+	char msg[400];
 	va_list ap;
 
 	va_start(ap, fmt);
-	vfatal(fmt, ap);
+	vsnprintf(msg, sizeof(msg), fmt, ap);
 	va_end(ap);
-	_exit(1);
+	die(EXIT_FAIL, msg);
+	_exit(EXIT_FAIL);
+}
+
+static void qp_failure(const struct fab_failure *fl) __attribute__((noreturn));
+static void qp_failure(const struct fab_failure *fl)
+{
+	char msg[900];
+
+	snprintf(msg, sizeof(msg), QPF_PREFIX "%s", fl->msg);
+	write_failure(fl, fl->msg, myrank);
+	die(EXIT_FABRIC, msg);
+	_exit(EXIT_FABRIC);
 }
 
 static void remote_abort(int from, const uint8_t *p, uint32_t len)
@@ -72,6 +86,13 @@ static void remote_abort(int from, const uint8_t *p, uint32_t len)
 	char t[CTL_MAX_TEXT + 1];
 
 	text_decode(p, len, t, sizeof(t));
+	if (!strncmp(t, QPF_PREFIX, strlen(QPF_PREFIX))) {   /* a QP died on another rank: same exit code, record the message */
+		char msg[400];
+
+		write_failure(NULL, t + strlen(QPF_PREFIX), from);
+		snprintf(msg, sizeof(msg), "job aborted by rank %d: %s", from, t);
+		die(EXIT_FABRIC, msg);
+	}
 	fatal("job aborted by rank %d: %s", from, t);
 }
 
@@ -88,7 +109,12 @@ static int pump(int timeout_ms, short rev[MT_MAX_RANKS])
 		if (xfd[r] >= 0) { p[k] = (struct pollfd){ xfd[r], POLLIN, 0 }; map[k++] = r; }
 	}
 	rc = fab_poll(fab, p, k, timeout_ms, err, sizeof(err));
-	if (rc < 0) fatal("%s", err);
+	if (rc < 0) {
+		const struct fab_failure *fl = fab_failure(fab);
+
+		if (fl) qp_failure(fl);
+		fatal("%s", err);
+	}
 	for (int i = 0; i < k; i++) rev[map[i]] = p[i].revents;
 	return rc;
 }
@@ -313,7 +339,7 @@ static void build_local_result(struct mt_result *r)
 	for (int p = 0; p < nranks; p++)
 		if (peer_bytes[p]) r->peers[r->npeers++] = (struct mt_peerres){ (uint32_t)p, peer_bytes[p], peer_secs[p] };
 	sm = fab_samples(fab, &n, &dropped);
-	r->nsamples = n; r->dropped = dropped;
+	r->nsamples = n; r->dropped = dropped; r->skipped = fab_skipped(fab);
 	r->samples = (float *)sm;
 }
 
@@ -332,34 +358,83 @@ static void json_peers(struct mt_json *j, const struct mt_result *r)
 	json_arr_end(j);
 }
 
-static void json_lat(struct mt_json *j, const char *key, const float *v, uint32_t n, uint32_t dropped)
+static void json_lat(struct mt_json *j, const char *key, const float *v, uint32_t n, uint32_t dropped, uint64_t skipped)
 {
 	double *d = n ? malloc(n * sizeof(*d)) : NULL;
 	struct mt_stats st;
 
+	if (n && !d) fatal("out of memory");
 	for (uint32_t i = 0; i < n; i++) d[i] = v[i];
-	stats_summarize(d, n, &st);
+	if (stats_summarize(d, n, &st)) fatal("out of memory");
 	free(d);
 	json_obj_begin(j, key);
 	json_u64(j, "samples", n);
 	json_u64(j, "dropped", dropped);
-	json_num(j, "p50_us", st.p50);
-	json_num(j, "p99_us", st.p99);
-	json_num(j, "max_us", st.max);
+	json_u64(j, "skipped", skipped);   /* mice not sent because the QP's write window was full */
+	json_num(j, "p50_us", n ? st.p50 : NAN);   /* no samples: null, not a fake 0 */
+	json_num(j, "p99_us", n ? st.p99 : NAN);
+	json_num(j, "max_us", n ? st.max : NAN);
 	json_obj_end(j);
+}
+
+/* Writes to a temporary file in the same directory and renames it: readers never see a half-written result. */
+static int write_file(const char *path, const char *text)
+{
+	char tmp[320];
+	FILE *fp;
+
+	if (!path[0]) { fputs(text, stdout); fflush(stdout); return 0; }
+	snprintf(tmp, sizeof(tmp), "%s.tmp%d", path, (int)getpid());
+	fp = fopen(tmp, "w");
+	if (!fp || fputs(text, fp) == EOF || fclose(fp) || rename(tmp, path)) {
+		fprintf(stderr, "mira-traffic: rank %d: ERROR: cannot write %s: %s\n", myrank, path, strerror(errno));
+		unlink(tmp);
+		return -1;
+	}
+	return 0;
 }
 
 static void write_out(const char *path, struct mt_json *j)
 {
-	FILE *fp;
-
 	if (j->err) fatal("out of memory building the JSON result");
-	if (!path[0]) { fputs(j->buf, stdout); fflush(stdout); return; }
-	fp = fopen(path, "w");
-	if (!fp || fputs(j->buf, fp) == EOF || fclose(fp)) {
-		fprintf(stderr, "mira-traffic: rank %d: ERROR: cannot write %s: %s\n", myrank, path, strerror(errno));
-		_exit(1);
+	if (write_file(path, j->buf)) _exit(EXIT_FAIL);
+}
+
+/* Failure record: rank 0 writes the job file, other ranks FILE.rankN.json. fl is NULL when the failure was learned from
+ * another rank's ABORT (then only the message is known here; that rank's own file has the details). */
+static void write_failure(const struct fab_failure *fl, const char *msg, int reporter)
+{
+	struct mt_json j;
+	char path[300];
+
+	json_init(&j);
+	json_obj_begin(&j, NULL);
+	json_str(&j, "tool", "mira-traffic");
+	json_str(&j, "version", VERSION);
+	json_str(&j, "status", "failed");
+	json_str(&j, "kind", "qp_failure");
+	json_str(&j, "pattern", pattern_name(o.pattern));
+	json_u64(&j, "rank", (uint64_t)myrank);
+	json_u64(&j, "reported_by", (uint64_t)reporter);
+	if (fl) {
+		json_i64(&j, "peer", fl->peer);
+		json_i64(&j, "qp", fl->qpi);
+		json_u64(&j, "qp_num", fl->qpn);
+		json_i64(&j, "wc_status", fl->status);
+		json_str(&j, "wc_status_str", fl->status_str);
+		json_u64(&j, "vendor_err", fl->vendor_err);
+		json_str(&j, "async_events", fl->events);
+		json_obj_begin(&j, "counters");
+		for (int i = 0; i < fl->nctr; i++) json_u64(&j, fl->ctr_name[i], fl->ctr_val[i]);
+		json_obj_end(&j);
 	}
+	json_str(&j, "message", msg);
+	json_obj_end(&j);
+	if (!j.err) {
+		if (myrank == 0) write_file(o.out, j.buf);
+		else if (o.out[0]) { snprintf(path, sizeof(path), "%s.rank%d.json", o.out, myrank); write_file(path, j.buf); }
+	}
+	json_free(&j);
 }
 
 static void write_rank_json(const struct mt_result *me)
@@ -373,7 +448,7 @@ static void write_rank_json(const struct mt_result *me)
 	json_u64(&j, "rank", (uint64_t)myrank);
 	json_str(&j, "pattern", pattern_name(o.pattern));
 	json_peers(&j, me);
-	if (o.pattern == PAT_MICE && myrank >= 2) json_lat(&j, "mice", me->samples, me->nsamples, me->dropped);
+	if (o.pattern == PAT_MICE && myrank >= 2) json_lat(&j, "mice", me->samples, me->nsamples, me->dropped, me->skipped);
 	json_obj_end(&j);
 	if (o.out[0]) {
 		snprintf(path, sizeof(path), "%s.rank%d.json", o.out, myrank);
@@ -439,9 +514,9 @@ static void write_job_json(const double *jct, const double *steps)
 	if (o.pattern == PAT_MICE) {
 		size_t tot = 0, at = 0;
 		float *all;
-		uint64_t dropped = 0;
+		uint64_t dropped = 0, skipped = 0;
 
-		for (int r = 2; r < nranks; r++) { tot += results[r].nsamples; dropped += results[r].dropped; }
+		for (int r = 2; r < nranks; r++) { tot += results[r].nsamples; dropped += results[r].dropped; skipped += results[r].skipped; }
 		all = malloc((tot ? tot : 1) * sizeof(float));
 		if (!all) fatal("out of memory");
 		for (int r = 2; r < nranks; r++) { if (results[r].nsamples) memcpy(all + at, results[r].samples, results[r].nsamples * sizeof(float)); at += results[r].nsamples; }
@@ -449,12 +524,12 @@ static void write_job_json(const double *jct, const double *steps)
 		json_u64(&j, "interval_us", (uint64_t)o.interval_us);
 		json_u64(&j, "bytes", MT_MICE_BYTES);
 		json_u64(&j, "elephant_bytes", o.size);
-		json_lat(&j, "all", all, (uint32_t)tot, (uint32_t)dropped);
+		json_lat(&j, "all", all, (uint32_t)tot, (uint32_t)dropped, skipped);
 		json_arr_begin(&j, "per_rank");
 		for (int r = 2; r < nranks; r++) {
 			json_obj_begin(&j, NULL);
 			json_u64(&j, "rank", (uint64_t)r);
-			json_lat(&j, "latency", results[r].samples, results[r].nsamples, results[r].dropped);
+			json_lat(&j, "latency", results[r].samples, results[r].nsamples, results[r].dropped, results[r].skipped);
 			json_obj_end(&j);
 		}
 		json_arr_end(&j);
@@ -470,7 +545,7 @@ int main(int argc, char **argv)
 {
 	char err[300];
 	struct fab_cfg cfg;
-	uint64_t buflen = 4096;
+	uint64_t in_max = 0, out_max = 0, buflen;
 	double deadline, *jct = NULL, *steps = NULL;
 	struct mt_join mj;
 	uint8_t jb[JOIN_LEN];
@@ -486,7 +561,7 @@ int main(int argc, char **argv)
 	nranks = o.nhosts; myrank = o.rank; nsteps = sched_steps(o.pattern, nranks);
 	for (int r = 0; r < MT_MAX_RANKS; r++) xfd[r] = -1;
 	memset(&cfg, 0, sizeof(cfg));
-	cfg.self = myrank; cfg.n = nranks; cfg.qps = o.qps; cfg.tos = o.tos; cfg.cm_port = o.port + 1;
+	cfg.self = myrank; cfg.n = nranks; cfg.qps = o.qps; cfg.tos = o.tos; cfg.cm_port = o.port + 1; cfg.ack_timeout = o.ack_timeout;
 	snprintf(cfg.self_ip, sizeof(cfg.self_ip), "%s", o.hosts[myrank]);
 	snprintf(cfg.dev, sizeof(cfg.dev), "%s", o.dev);
 	for (int r = 0; r < nranks; r++) {
@@ -494,9 +569,13 @@ int main(int argc, char **argv)
 
 		memcpy(cfg.hosts[r], o.hosts[r], sizeof(cfg.hosts[r]));
 		cfg.out_to[r] = a > 0; cfg.in_from[r] = b > 0;
-		if (a > buflen) buflen = a;
-		if (b > buflen) buflen = b;
+		if (a > out_max) out_max = a;
+		if (b > in_max) in_max = b;
 	}
+	/* one buffer is both the write sink (largest inbound transfer) and the send source (a WRITE is at most one message) */
+	buflen = in_max;
+	if (out_max < MT_MSG_BYTES ? out_max > buflen : MT_MSG_BYTES > buflen) buflen = out_max < MT_MSG_BYTES ? out_max : MT_MSG_BYTES;
+	if (buflen < 4096) buflen = 4096;
 	cfg.buflen = buflen;
 	cfg.sample_cap = o.pattern == PAT_MICE && myrank >= 2 ? CTL_MAX_SAMPLES : 0;
 
@@ -507,7 +586,8 @@ int main(int argc, char **argv)
 	/* join */
 	memset(&mj, 0, sizeof(mj));
 	mj = (struct mt_join){ (uint32_t)myrank, (uint32_t)nranks, (uint32_t)o.pattern, (uint32_t)o.iters, (uint32_t)o.warmup,
-			       (uint32_t)o.qps, (uint32_t)o.tos, (uint32_t)o.interval_us, (uint32_t)o.mice_ms, o.size };
+			       (uint32_t)o.qps, (uint32_t)o.tos, (uint32_t)o.interval_us, (uint32_t)o.mice_ms, o.size,
+			       cfg_hash(o.hosts, nranks, o.port, o.step_timeout_s, o.ack_timeout) };
 	if (myrank == 0) {
 		int n = 0;
 		char miss[160];
@@ -533,13 +613,22 @@ int main(int argc, char **argv)
 				}
 				free(pl);
 				if (g.rank == 0 || g.rank >= (uint32_t)nranks || joined[g.rank]) {
-					ctrl_send(fd, CM_ABORT, "bad or duplicate rank", 21);
+					ctrl_send_nowait(fd, CM_ABORT, "bad or duplicate rank", 21);
 					fatal("rank %u joined with a bad or duplicate rank id", g.rank);
 				}
+				{
+					char peer[16] = "?";
+
+					if (ctrl_peer_ip(fd, peer) || strcmp(peer, o.hosts[g.rank])) {
+						ctrl_send_nowait(fd, CM_ABORT, "your address is not hosts[rank]", 31);
+						fatal("rank %u joined from %s, but --hosts says %s: wrong rank id or host list", g.rank, peer, o.hosts[g.rank]);
+					}
+				}
 				if (g.nranks != mj.nranks || g.pattern != mj.pattern || g.iters != mj.iters || g.warmup != mj.warmup ||
-				    g.qps != mj.qps || g.tos != mj.tos || g.interval_us != mj.interval_us || g.mice_ms != mj.mice_ms || g.size != mj.size) {
-					ctrl_send(fd, CM_ABORT, "job parameters differ from rank 0", 33);
-					fatal("rank %u runs with different job parameters (pattern, ranks, size, iters, qps, tos...)", g.rank);
+				    g.qps != mj.qps || g.tos != mj.tos || g.interval_us != mj.interval_us || g.mice_ms != mj.mice_ms || g.size != mj.size ||
+				    g.cfg_hash != mj.cfg_hash) {
+					ctrl_send_nowait(fd, CM_ABORT, "job parameters differ from rank 0", 33);
+					fatal("rank %u runs with different job parameters (pattern, ranks, size, iters, qps, tos, hosts, port, timeouts...)", g.rank);
 				}
 				joined[g.rank] = 1; xfd[g.rank] = fd; n++;
 			}
