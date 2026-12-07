@@ -366,5 +366,5 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 | D71 | Lab panel | `mira lab panel`: local web page served by the CLI (no JS build), iframes the Topology dashboard (user, 2026-12-07) |
 | D72 | Lab progress API | `lab check` stores last results in `state.json`; `lab status --json`; current task = first task not passing (2026-12-07) |
 | D73 | TopoViewer pack | Per-lab annotations, `graph-icon` labels, node-template snippet and docs; no fork (2026-12-07) |
-| D74 | Upstream contact | Claude drafts a containerlab-app Discussion on external metric feeds; the user posts it; P5 doesn't wait (user, 2026-12-07) |
+| D74 | Upstream contact | Question on external metric feeds posted by the user as srl-labs/containerlab-app#178 (an issue: Discussions are off there); P5 doesn't wait (user, 2026-12-07) |
 | D75 | P5 release | `v0.5.0-alpha.1` (2026-12-07) |
