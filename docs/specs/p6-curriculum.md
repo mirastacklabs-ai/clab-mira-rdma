@@ -70,7 +70,7 @@ underlay with ECMP, and diagnose low entropy and polarisation from counters.
   `mira-host-init` learns a list in `MIRA_RDMA_NETDEV`). Rail-aligned traffic stays on one leaf; cross-rail traffic
   crosses a spine. Polarisation needs two ECMP stages in series: parallel spine→leaf links give the second stage. The
   final wiring is the M6 task's call within these limits.
-- **Underlay:** FRR eBGP unnumbered (one ASN per switch), `maximum-paths`, routes into the kernel FIB, which `swd-fib`
+- **Underlay:** FRR eBGP over numbered /31 links (one ASN per switch; D80, unnumbered parked), `maximum-paths`, routes into the kernel FIB, which `swd-fib`
   already follows. `mira-switch-init` starts FRR only when the lab enables it (`MIRA_FRR=1`, new).
 - **Tasks:** t1 underlay up (one leaf has a broken neighbor statement; ECMP routes with two next hops); t2 rail-aligned
   vs cross-rail traffic (hops, spine counters); t3 entropy (`hash_fields` = IPs only puts every QP on one uplink;
@@ -178,7 +178,7 @@ Published with **mike** (versioned) to GitHub Pages by a workflow on tags (`v1.0
 | D77 | `mira-ibsim` multi-container: ibsim fabric node + two OpenSM nodes + admin node from one image (roles); ibsim from the distro package; spike first, single-container SMs as the fallback (user, 2026-12-07) |
 | D78 | M10 = four fixed tickets written as symptom reports, 2–3 mixed faults each; random fault generator parked (user, 2026-12-07) |
 | D79 | Release: P6 merge tags `v1.0.0-rc.1` (images, binaries, docs on GitHub Pages via mike); `v1.0.0` after task C (user, 2026-12-07) |
-| D80 | M6 underlay: FRR eBGP unnumbered in `mira-switch` (`MIRA_FRR=1`); `swd` honours `ECMP.hash_fields` (default all five) |
+| D80 | M6 underlay: FRR eBGP over numbered /31 links in `mira-switch` (`MIRA_FRR=1`); `swd` honours `ECMP.hash_fields` (default all five). Unnumbered (RFC 5549) fails: `swd-fib` ignores `RTA_VIA` next hops (T4); parked |
 | D81 | Multi-NIC hosts: `MIRA_RDMA_NETDEV` takes a list, one soft-RDMA device per netdev |
 | D82 | P6 lab checks on balance, JCT and loss are relative within one run (D56 lesson); no absolute rates |
 | D83 | VM scheduling: measuring runs (M6 t3–t5, M7, M8, g5, g6, `traffic-it`) hold the VM alone; functional runs (M9, FRR, builds) may share it |
