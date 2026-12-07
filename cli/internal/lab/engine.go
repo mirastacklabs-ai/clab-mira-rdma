@@ -200,41 +200,57 @@ func (e *Engine) safeDir(name string) (string, error) {
 	return d, nil
 }
 
-// extract replaces dir(name) with a fresh copy of the lab files (written to a temp dir, then renamed).
+// emptyDir removes everything inside dir but keeps dir itself.
+func emptyDir(dir string) error {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	for _, en := range ents {
+		if err := os.RemoveAll(filepath.Join(dir, en.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// extract replaces the contents of dir(name) with a fresh copy of the lab files (the directory itself is kept).
 func (e *Engine) extract(l *labspec.Lab, name string) (string, error) {
 	dst, err := e.safeDir(name)
 	if err != nil {
 		return "", err
 	}
-	tmp := dst + ".new"
-	if err := os.RemoveAll(tmp); err != nil {
-		return "", err
-	}
-	err = fs.WalkDir(l.FS, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(tmp, filepath.FromSlash(p))
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		data, err := fs.ReadFile(l.FS, p)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(target, data, 0o644)
-	})
+	// Never remove and recreate dst itself: containerlab runs through `docker -v dst:dst` and the docker daemon
+	// (on the lab VM, reaching the Mac home over a shared mount) can hold a stale entry for a path that was
+	// deleted and re-created moments ago, then bind-mounts an empty directory ("topology file missing").
+	// Only the contents are replaced, so the directory keeps its identity across stop/start/reset.
+	err = os.MkdirAll(dst, 0o755)
 	if err == nil {
-		err = setTopologyName(filepath.Join(tmp, l.Topology), name)
+		err = emptyDir(dst)
 	}
 	if err == nil {
-		err = os.RemoveAll(dst)
+		err = fs.WalkDir(l.FS, ".", func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			target := filepath.Join(dst, filepath.FromSlash(p))
+			if d.IsDir() {
+				return os.MkdirAll(target, 0o755)
+			}
+			data, err := fs.ReadFile(l.FS, p)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(target, data, 0o644)
+		})
 	}
 	if err == nil {
-		err = os.Rename(tmp, dst)
+		err = setTopologyName(filepath.Join(dst, l.Topology), name)
 	}
 	if err != nil {
-		_ = os.RemoveAll(tmp)
 		return "", fmt.Errorf("extract %s: %w", l.ID, err)
 	}
 	return dst, nil
@@ -300,7 +316,7 @@ func (e *Engine) destroy(ctx context.Context, l *labspec.Lab, name string) error
 		rerr := e.Clab.Remove(cctx, names)
 		return errors.Join(fmt.Errorf("destroy was incomplete; force-removed leftover containers %s", strings.Join(names, ", ")), derr, rerr)
 	}
-	return os.RemoveAll(dir)
+	return emptyDir(dir)
 }
 
 // injectOrFallback injects telemetry into the extracted lab in dir. A failure is a warning, not an error: the
@@ -671,7 +687,7 @@ func (e *Engine) Stop(ctx context.Context, force bool) error {
 		}
 		e.printf("warning: destroy failed (%v); clearing state anyway\n", err)
 		if dir, derr := e.safeDir(a.Name); derr == nil {
-			_ = os.RemoveAll(dir)
+			_ = emptyDir(dir)
 		}
 	}
 	delete(st.Active, key(e.Context))
@@ -691,7 +707,7 @@ func (e *Engine) forgetActive(a *Active, cause error) error {
 	e.printf("warning: %v; clearing this context's state anyway\n", cause)
 	if a != nil {
 		if dir, derr := e.safeDir(a.Name); derr == nil {
-			_ = os.RemoveAll(dir)
+			_ = emptyDir(dir)
 		}
 	}
 	delete(st.Active, key(e.Context))
@@ -708,6 +724,11 @@ func (e *Engine) Verify(ctx context.Context, l *labspec.Lab) (err error) {
 	defer func() {
 		done := e.phase("destroy")
 		derr := e.destroy(ctx, l, name)
+		if derr == nil { // the name is unique to this run, so the directory can go
+			if d, serr := e.safeDir(name); serr == nil {
+				_ = os.RemoveAll(d)
+			}
+		}
 		done()
 		if derr != nil {
 			err = errors.Join(err, fmt.Errorf("cleanup: %w", derr))

@@ -60,8 +60,8 @@ func TestStartWithTelemetry(t *testing.T) {
 	if err := h.e.Stop(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Errorf("lab dir remains: %v", err)
+	if ents, err := os.ReadDir(dir); err != nil || len(ents) != 0 {
+		t.Errorf("lab dir must be emptied: %v %v", ents, err)
 	}
 }
 

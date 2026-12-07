@@ -3,6 +3,7 @@
 package lab
 
 import (
+	"syscall"
 	"bytes"
 	"context"
 	"errors"
@@ -226,8 +227,8 @@ func TestStartCheckHintStop(t *testing.T) {
 	if err := h.e.Stop(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(h.e.dir("mira-t0-fixture")); !os.IsNotExist(err) {
-		t.Errorf("lab dir not removed: %v", err)
+	if ents, err := os.ReadDir(h.e.dir("mira-t0-fixture")); err != nil || len(ents) != 0 {
+		t.Errorf("lab dir must be kept but emptied: %v %v", ents, err)
 	}
 	if _, _, err := h.e.Check(ctx, ""); err == nil {
 		t.Error("check after stop should fail")
@@ -545,8 +546,8 @@ func TestStopForceAndGoneLab(t *testing.T) {
 	if st, _ := h.e.Store.Load(); len(st.Active) != 0 {
 		t.Error("force must clear state")
 	}
-	if _, err := os.Stat(h.e.dir("mira-t0-fixture")); !os.IsNotExist(err) {
-		t.Error("force must remove the dir")
+	if ents, _ := os.ReadDir(h.e.dir("mira-t0-fixture")); len(ents) != 0 {
+		t.Error("force must empty the dir")
 	}
 }
 
@@ -691,5 +692,49 @@ func TestVerboseReadyProbeOneLine(t *testing.T) {
 	}
 	if c := strings.Count(h.out.String(), "ready probe on h1"); c != 1 {
 		t.Errorf("want one timing line per probe, got %d:\n%s", c, h.out.String())
+	}
+}
+
+// Regression: the lab directory is bind-mounted into the containerlab container by path. Deleting and re-creating
+// it between stop and start let the docker daemon see a stale entry (intermittent "topology file missing").
+// The directory must keep its identity across extract, stop, start and reset.
+func TestLabDirKeepsIdentityAcrossStopStart(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	name := "mira-t0-fixture"
+	ino := func() uint64 {
+		t.Helper()
+		fi, err := os.Stat(h.e.dir(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fi.Sys().(*syscall.Stat_t).Ino
+	}
+	if err := h.e.Start(ctx, "t0-fixture", ""); err != nil {
+		t.Fatal(err)
+	}
+	first := ino()
+	for i := 0; i < 3; i++ {
+		if err := h.e.Stop(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(h.e.dir(name)); err != nil {
+			t.Fatalf("dir must exist after stop: %v", err)
+		}
+		if err := h.e.Start(ctx, "t0-fixture", ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := ino(); got != first {
+			t.Fatalf("round %d: dir was recreated (inode %d -> %d)", i, first, got)
+		}
+		if _, err := os.Stat(filepath.Join(h.e.dir(name), h.e.Labs[0].Topology)); err != nil {
+			t.Fatalf("topology missing after restart: %v", err)
+		}
+	}
+	if err := h.e.Reset(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := ino(); got != first {
+		t.Fatalf("reset recreated the dir (inode %d -> %d)", first, got)
 	}
 }
