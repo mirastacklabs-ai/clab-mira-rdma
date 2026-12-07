@@ -7,10 +7,11 @@ CFLAGS ?= -O1 -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -
 SRCS   := dcqcn.c cnp.c qptable.c
 
 .PHONY: test clean
-test: $(OUT)/test_dcqcn $(OUT)/test_cnp $(OUT)/test_qptable
+test: $(OUT)/test_dcqcn $(OUT)/test_cnp $(OUT)/test_qptable $(OUT)/test_hb
 	$(OUT)/test_dcqcn
 	$(OUT)/test_cnp
 	$(OUT)/test_qptable
+	$(OUT)/test_hb
 
 $(OUT)/test_dcqcn: test/test_dcqcn.c test/test_fluid.c dcqcn.c dcqcn.h test/testutil.h
 	mkdir -p $(OUT)
@@ -23,6 +24,10 @@ $(OUT)/test_cnp: test/test_cnp.c cnp.c cnp.h
 $(OUT)/test_qptable: test/test_qptable.c qptable.c qptable.h
 	mkdir -p $(OUT)
 	$(CC) $(CFLAGS) test/test_qptable.c qptable.c -o $@
+
+$(OUT)/test_hb: test/test_hb.c ../pfc/flow.h test/testutil.h
+	mkdir -p $(OUT)
+	$(CC) $(CFLAGS) test/test_hb.c -o $@
 
 clean:
 	rm -rf $(OUT)

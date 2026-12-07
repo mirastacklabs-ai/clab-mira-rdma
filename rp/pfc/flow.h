@@ -34,9 +34,16 @@
 
 #define MIRA_FLOW_SLOTS 64
 /* Crash protection (QA R2): mira-rpd writes bpf_ktime_get_ns() into `rpd_heartbeat`[0] every tick while it has flows.
- * If it is older than this, the classifier assigns no slot and the qdisc treats every slot's rate as unlimited (0), so
+ * If it is older than this (mira_hb_stale), the classifier assigns no slot and the qdisc treats every slot's rate as unlimited (0), so
  * a dead agent cannot leave QPs paced at their last (possibly minimum) rate. */
 #define MIRA_RPD_HB_NS 500000000ULL
+
+/* Stale iff the heartbeat is older than MIRA_RPD_HB_NS. A heartbeat at or ahead of `now` is fresh: the agent can write
+ * between a reader's ktime call and its map load (or CPUs can skew), and unsigned `now - hb` would wrap to a huge age. */
+static inline int mira_hb_stale(__u64 now, __u64 hb)
+{
+	return hb < now && now - hb >= MIRA_RPD_HB_NS;
+}
 
 struct mira_flow_key {
 	__u32 daddr; /* IPv4, network order */

@@ -68,31 +68,41 @@ The escape is gone on both arches. The remaining arm64 M5 failures happened with
 None for this bug: the first hypothesis from the evidence (two hosts' devices resolve to the same QP table entries) was
 the cause.
 
-## Second issue: amd64 rp-it flake (not explained, not fixed)
+## Second issue: amd64 rp-it flake (one cause fixed; a rarer residual is a known issue, D63)
 
 rp-it device names are at most 32 characters, and h1 and h2 differ before character 31, so the truncation above does
-not touch rp-it. The flake persists with the fix: 6 failures in 17 amd64 runs with DCQCN on, always the same signature,
-for example `completer_retry_err` h1 +1, `rcvd_seq_err` h1 +2, `out_of_seq_request` h2 +2, `duplicate_request` h2
-+9 to +47. arm64: 4/4 PASS in the same session.
+not touch rp-it. The flake persisted with that fix: 6 failures in 17 amd64 runs with DCQCN on (2026-12-06), always the
+same signature, for example `completer_retry_err` h1 +1, `rcvd_seq_err` h1 +2, `out_of_seq_request` h2 +2,
+`duplicate_request` h2 +9 to +47. arm64 has never failed.
 
 Evidence from a per-second sampler (rxe counters, agent counters and flows, host qdisc, switch port and queue drops,
-`ethtool -S` drop and error counters on every veth of the path):
+`ethtool -S` drop and error counters on every veth of the path), 2026-12-06:
 
-- Errors appear in every phase: 2 runs at line rate, 8 and 14 s after CE stopped; 2 at the step from CE to line rate;
-  1 run in the middle of the CE (R_min) phase.
-- In 3 of these events every packet of the QP was slotted: `rp_unslotted` did not move, no `slot_release`, no
-  `rp_rekeyed`. A debug `mira-rpd` that logged every heartbeat gap above 200 ms logged none in a failing run, so the
-  classifier never saw a stale heartbeat. That rules out the RP ordering paths: an unslotted packet overtaking queued
-  ones, the release race and re-keying.
-- No drop is counted anywhere: host qdisc 0, host and switch veth 0 (`ip -s link`, `ethtool -S`), switch port and
-  queue drops 0. A PSN gap reaches h2 without a counted loss.
-- An ACK timeout at h1 (`completer_retry_err`) is in every failing run.
-- PFC only (a scratch copy of rp-it with NP and RP never enabled, so `mira-rpd` never runs): 0 failures in 4 runs.
-  This is weak evidence, since 4 clean runs happen about 18% of the time at the observed failure rate.
+- Errors appear in every phase (line rate, the CE to line-rate step, the R_min phase).
+- `rp_unslotted` (counted by the dcqcn tcx program, which ignores the heartbeat) did not move, no `slot_release`, no
+  `rp_rekeyed`. A debug `mira-rpd` logged no heartbeat gap above 200 ms. That was read as "the classifier never saw a
+  stale heartbeat"; it could not see a heartbeat that is *ahead* of the classifier's clock (below).
+- No drop is counted anywhere (host qdisc, host and switch veths, switch port and queues).
 
-Dead ends: (1) release only an idle QP (bytes unchanged for the hold, checked across the key delete). With it, 2 of 5
-runs still failed, at line rate with both slots held, so it was reverted. (2) stale heartbeat, as above.
+**Packet capture (2026-12-07).** tcpdump of RoCEv2 on h1 and h2 `eth1` caught a failing run (1 in 12). On h1's own
+egress tap (after the qdisc) QP 19 went PSN 9775735 → 9775800; the 64 originals 9775736..9775799 followed 1.2 ms
+later and then 9775801, and about 32 ms later rxe's go-back-N retransmission. Nothing was lost: one packet overtook the
+64 packets queued in its flow slot (64 = rxe's per-QP in-flight skb limit). h2 saw the same sequence and NAKed
+(PSN sequence error).
 
-Next step: capture BTH PSNs (tcpdump, snaplen about 70) on h1 and h2 eth1 around an event. That shows whether the gap
-is already on the wire, which would mean loss or reorder before h2, or whether rxe on h1 skips PSNs after its ACK
-timeout.
+**Root cause (fixed).** mira-rpd writes `clock_gettime(CLOCK_MONOTONIC)` into `rpd_heartbeat`, and the classifier
+tested `bpf_ktime_get_ns() - *hb < MIRA_RPD_HB_NS` unsigned. When the agent writes between the classifier's clock read
+and its map load (a wide window under QEMU TCG), the subtraction wraps, the heartbeat counts as stale, the packet is
+not slotted and the priority FIFO sends it ahead of its slot. The qdisc's dequeue had the same wrap (one packet then
+left unpaced). Fix: `mira_hb_stale()` in `rp/pfc/flow.h` treats a heartbeat at or ahead of now as fresh; both call
+sites use it; unit test `rp/dcqcn/test/test_hb.c`. A debug `bpf_printk` in the classifier saw the heartbeat ahead of
+the clock twice in 13 amd64 runs.
+
+**Residual (known issue, D63).** With the fix, 1 of 13 amd64 runs still failed (`out_of_seq_request` h2 +5,
+`duplicate_request` h2 +5, `completer_retry_err` h1 +1), so another, rarer reorder remains; it was not captured. It is
+not an ACK timeout (rp-it runs perftest with `-u 16`, 268 ms, against about 59 ms of slot queueing at R_min, and a
+timeout alone gives no `out_of_seq_request`). On x86_64 the rp-it retry check is a WARN; aarch64 keeps it a FAIL.
+Next step (parking lot): capture a failing run at the fixed tree (`caprun.sh`/`psn.py`, kept with the debug logs).
+
+Dead ends: (1) release only an idle QP (2 of 5 runs still failed, reverted). (2) the 200 ms heartbeat gap log (it
+looks for an old heartbeat, not one ahead of the clock).
