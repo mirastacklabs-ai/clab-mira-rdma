@@ -104,11 +104,16 @@ BPF_C_RUN    = $(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -v "$(CURDIR)":
 dev-image-bpf-c: ## Build the pinned C/eBPF toolchain image (mira-dev-bpf-c:local, images/dev/bpf-c)
 	$(DOCKER) build -t $(BPF_C_IMAGE) images/dev/bpf-c
 
-.PHONY: rp-dist-colima
+.PHONY: rp-dist-colima host-exporter-dist
+host-exporter-dist: _need-cli ## Cross-compile mira-host-exporter (static, linux/arm64+amd64) into images/mira-host/rp-dist/<arch>/ (D64)
+	@for a in arm64 amd64; do mkdir -p images/mira-host/rp-dist/$$a; echo "build mira-host-exporter-$$a"; \
+	  $(GO_RUN) -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=$$a $(GO_IMAGE) \
+	  go build -trimpath -buildvcs=false -ldflags "-s -w" -o ../images/mira-host/rp-dist/$$a/mira-host-exporter ./cmd/mira-host-exporter || exit 1; done
+
 rp-dist-colima: override DOCKER = docker --context colima
 rp-dist-colima: dev-image-bpf-c rp-build
 
-rp-build: ## Build mira-pfcd + mira-dcb + pfc.bpf.o + mira-rpd + mira-dcqcn + dcqcn.bpf.o for arm64 and amd64 into rp/pfc/build/<arch>/ and images/mira-host/rp-dist/<arch>/ (needs dev-image-bpf-c)
+rp-build: host-exporter-dist ## Build mira-pfcd + mira-dcb + pfc.bpf.o + mira-rpd + mira-dcqcn + dcqcn.bpf.o for arm64 and amd64 into rp/pfc/build/<arch>/ and images/mira-host/rp-dist/<arch>/ (needs dev-image-bpf-c)
 	$(BPF_C_RUN) sh -ec 'rm -rf build; make bpf; make user ARCH=arm64; make user ARCH=amd64; \
 	  for a in arm64 amd64; do mkdir -p /w/images/mira-host/rp-dist/$$a; done; \
 	  cd /w/rp/dcqcn; rm -rf build; make -f bpf.mk bpf; make -f bpf.mk user ARCH=arm64; make -f bpf.mk user ARCH=amd64; \

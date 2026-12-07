@@ -1,0 +1,1 @@
+{"flows":[{"peer":"10.0.0.2","lqpn":17,"rqpn":18,"slot":0,"rc_kbps":500000,"rt_kbps":800000,"alpha":0.250000,"stage":"cut","t_stage":0,"bc_stage":0,"cnp_rx":9,"cuts":6},{"peer":"10.0.0.3\"x","lqpn":19,"rqpn":20,"slot":1,"rc_kbps":1000,"rt_kbps":2000,"alpha":1.000000,"stage":"cut","t_stage":0,"bc_stage":0,"cnp_rx":0,"cuts":0}]}

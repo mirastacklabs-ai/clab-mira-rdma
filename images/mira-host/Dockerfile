@@ -8,8 +8,17 @@ ARG BIN=build
 ARG DEV_IMAGE=mira-dev-bpf-c:local
 # ubuntu:26.04 (multi-arch index digest), shared by the perftest build stage and the final image
 ARG UBUNTU_IMAGE=ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+ARG GO_IMAGE=golang:1.26.11
 ARG PERFTEST_TAG=26.04.17
 ARG PERFTEST_SHA=720b61082454e189b1f21835ec175536a944afc3
+
+# mira-host-exporter (Go, static): only used by BIN=build (CI); local builds use `make host-exporter-dist`.
+# hadolint ignore=DL3006
+FROM ${GO_IMAGE} AS exporter-build
+COPY cli/ /src/cli/
+COPY labs/ /src/labs/
+WORKDIR /src/cli
+RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w" -o /out/mira-host-exporter ./cmd/mira-host-exporter
 
 # Source build: runs only on a native builder (CI); needs the dev image (make dev-image-bpf-c).
 # hadolint ignore=DL3006
@@ -23,11 +32,13 @@ WORKDIR /src/rp/dcqcn
 RUN make -f bpf.mk bpf && make -f bpf.mk user ARCH="$(dpkg --print-architecture)" \
  && cp "build/$(dpkg --print-architecture)/mira-rpd" "build/$(dpkg --print-architecture)/mira-dcqcn" /out/
 
+COPY --from=exporter-build /out/mira-host-exporter /out/
+
 # Prebuilt binaries from `make rp-build`, selected by the builder's architecture.
 FROM scratch AS bin-prebuilt
 ARG TARGETARCH
 COPY images/mira-host/rp-dist/${TARGETARCH}/mira-pfcd images/mira-host/rp-dist/${TARGETARCH}/mira-dcb \
-     images/mira-host/rp-dist/${TARGETARCH}/mira-rpd images/mira-host/rp-dist/${TARGETARCH}/mira-dcqcn /out/
+     images/mira-host/rp-dist/${TARGETARCH}/mira-rpd images/mira-host/rp-dist/${TARGETARCH}/mira-dcqcn images/mira-host/rp-dist/${TARGETARCH}/mira-host-exporter /out/
 
 # hadolint ignore=DL3006
 FROM bin-${BIN} AS bins
@@ -72,7 +83,7 @@ COPY --from=perftest-build /out/usr/local/bin/ /usr/local/bin/
 COPY --from=bins /out/ /usr/local/sbin/
 COPY images/mira-host/mira-host-init /usr/local/sbin/mira-host-init
 COPY images/mira-host/mira-dev /usr/local/bin/mira-dev
-RUN chmod 0755 /usr/local/sbin/mira-host-init /usr/local/sbin/mira-pfcd /usr/local/sbin/mira-dcb /usr/local/sbin/mira-rpd /usr/local/sbin/mira-dcqcn /usr/local/bin/mira-dev
+RUN chmod 0755 /usr/local/sbin/mira-host-init /usr/local/sbin/mira-pfcd /usr/local/sbin/mira-dcb /usr/local/sbin/mira-rpd /usr/local/sbin/mira-dcqcn /usr/local/sbin/mira-host-exporter /usr/local/bin/mira-dev
 
 ENTRYPOINT ["/usr/local/sbin/mira-host-init"]
 CMD ["sleep","infinity"]

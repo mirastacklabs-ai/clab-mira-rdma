@@ -1,0 +1,92 @@
+# HELP mira_host_cnp_rx_total CNPs received by the reaction point.
+# TYPE mira_host_cnp_rx_total counter
+mira_host_cnp_rx_total{dev="eth1",prio="6"} 9
+# HELP mira_host_cnp_sent_total CNPs sent by the notification point.
+# TYPE mira_host_cnp_sent_total counter
+mira_host_cnp_sent_total{dev="eth1",prio="6"} 11
+# HELP mira_host_cnp_suppressed_total CNPs suppressed by the NP interval filter.
+# TYPE mira_host_cnp_suppressed_total counter
+mira_host_cnp_suppressed_total{dev="eth1",prio="6"} 3
+# HELP mira_host_exporter_source_up 1 if the source was read in this scrape, else 0.
+# TYPE mira_host_exporter_source_up gauge
+mira_host_exporter_source_up{source="dcqcn"} 1
+mira_host_exporter_source_up{source="netdev"} 1
+mira_host_exporter_source_up{source="pfc"} 1
+mira_host_exporter_source_up{source="rdma"} 1
+# HELP mira_host_if_rx_bytes_total Interface rx bytes.
+# TYPE mira_host_if_rx_bytes_total counter
+mira_host_if_rx_bytes_total{if="eth1"} 1000
+# HELP mira_host_if_rx_packets_total Interface rx packets.
+# TYPE mira_host_if_rx_packets_total counter
+mira_host_if_rx_packets_total{if="eth1"} 10
+# HELP mira_host_if_tx_bytes_total Interface tx bytes.
+# TYPE mira_host_if_tx_bytes_total counter
+mira_host_if_tx_bytes_total{if="eth1"} 2000
+# HELP mira_host_if_tx_packets_total Interface tx packets.
+# TYPE mira_host_if_tx_packets_total counter
+mira_host_if_tx_packets_total{if="eth1"} 20
+# HELP mira_host_np_ce_total CE-marked packets seen by the notification point.
+# TYPE mira_host_np_ce_total counter
+mira_host_np_ce_total{dev="eth1"} 40
+# HELP mira_host_pfc_drops_total Packets dropped by the PFC agent, per priority.
+# TYPE mira_host_pfc_drops_total counter
+mira_host_pfc_drops_total{dev="eth1",priority="0"} 0
+mira_host_pfc_drops_total{dev="eth1",priority="1"} 0
+mira_host_pfc_drops_total{dev="eth1",priority="2"} 0
+mira_host_pfc_drops_total{dev="eth1",priority="3"} 1
+mira_host_pfc_drops_total{dev="eth1",priority="4"} 0
+mira_host_pfc_drops_total{dev="eth1",priority="5"} 0
+mira_host_pfc_drops_total{dev="eth1",priority="6"} 0
+mira_host_pfc_drops_total{dev="eth1",priority="7"} 0
+# HELP mira_host_pfc_enabled 1 if PFC is enabled on the priority.
+# TYPE mira_host_pfc_enabled gauge
+mira_host_pfc_enabled{dev="eth1",priority="0"} 0
+mira_host_pfc_enabled{dev="eth1",priority="1"} 0
+mira_host_pfc_enabled{dev="eth1",priority="2"} 0
+mira_host_pfc_enabled{dev="eth1",priority="3"} 1
+mira_host_pfc_enabled{dev="eth1",priority="4"} 0
+mira_host_pfc_enabled{dev="eth1",priority="5"} 0
+mira_host_pfc_enabled{dev="eth1",priority="6"} 0
+mira_host_pfc_enabled{dev="eth1",priority="7"} 0
+# HELP mira_host_pfc_rx_total PFC pause indications received, per priority.
+# TYPE mira_host_pfc_rx_total counter
+mira_host_pfc_rx_total{dev="eth1",priority="0"} 0
+mira_host_pfc_rx_total{dev="eth1",priority="1"} 0
+mira_host_pfc_rx_total{dev="eth1",priority="2"} 0
+mira_host_pfc_rx_total{dev="eth1",priority="3"} 8
+mira_host_pfc_rx_total{dev="eth1",priority="4"} 0
+mira_host_pfc_rx_total{dev="eth1",priority="5"} 0
+mira_host_pfc_rx_total{dev="eth1",priority="6"} 0
+mira_host_pfc_rx_total{dev="eth1",priority="7"} 0
+# HELP mira_host_pfc_tx_total PFC pause requests sent, per priority.
+# TYPE mira_host_pfc_tx_total counter
+mira_host_pfc_tx_total{dev="eth1",priority="0"} 0
+mira_host_pfc_tx_total{dev="eth1",priority="1"} 0
+mira_host_pfc_tx_total{dev="eth1",priority="2"} 0
+mira_host_pfc_tx_total{dev="eth1",priority="3"} 12
+mira_host_pfc_tx_total{dev="eth1",priority="4"} 0
+mira_host_pfc_tx_total{dev="eth1",priority="5"} 0
+mira_host_pfc_tx_total{dev="eth1",priority="6"} 0
+mira_host_pfc_tx_total{dev="eth1",priority="7"} 0
+# HELP mira_host_rdma_counter_total RDMA device counters, named as the kernel gives them.
+# TYPE mira_host_rdma_counter_total counter
+mira_host_rdma_counter_total{counter="rcvd_pkts",dev="rxe-lab-h1-abc123"} 7
+mira_host_rdma_counter_total{counter="sent_pkts",dev="rxe-lab-h1-abc123"} 5
+# HELP mira_host_rp_alpha DCQCN congestion estimate alpha of a flow, 0 to 1.
+# TYPE mira_host_rp_alpha gauge
+mira_host_rp_alpha{dev="eth1",peer="10.0.0.2",qpn="17"} 0.25
+mira_host_rp_alpha{dev="eth1",peer="10.0.0.3\"x",qpn="19"} 1
+# HELP mira_host_rp_rate_bps Current DCQCN rate of a flow in bit/s.
+# TYPE mira_host_rp_rate_bps gauge
+mira_host_rp_rate_bps{dev="eth1",peer="10.0.0.2",qpn="17"} 500000000
+mira_host_rp_rate_bps{dev="eth1",peer="10.0.0.3\"x",qpn="19"} 1000000
+# HELP mira_host_rp_rate_cuts_total Rate cuts applied by the reaction point.
+# TYPE mira_host_rp_rate_cuts_total counter
+mira_host_rp_rate_cuts_total{dev="eth1"} 6
+# HELP mira_host_rp_slots_full_total Flows not rate-limited because all RP slots were in use.
+# TYPE mira_host_rp_slots_full_total counter
+mira_host_rp_slots_full_total{dev="eth1"} 1
+# HELP mira_host_rp_target_bps Current DCQCN target rate of a flow in bit/s.
+# TYPE mira_host_rp_target_bps gauge
+mira_host_rp_target_bps{dev="eth1",peer="10.0.0.2",qpn="17"} 800000000
+mira_host_rp_target_bps{dev="eth1",peer="10.0.0.3\"x",qpn="19"} 2000000
