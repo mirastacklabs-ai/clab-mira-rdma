@@ -1,0 +1,792 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m6-ai-fabric-design
+module: M6
+title: AI fabric design
+summary: Bring up an eBGP leaf-spine underlay with ECMP, compare rail-aligned and cross-rail traffic, fix low-entropy hashing, break ECMP polarisation with per-switch seeds, and size oversubscription.
+topology: m6-ai-fabric-design.clab.yml
+ready:
+  timeout: 180s
+  probes:
+    - {node: h1, cmd: "test -e /dev/infiniband/rdma_cm && mira-dev eth1 >/dev/null && mira-dev eth2 >/dev/null && command -v fabric-flow >/dev/null && test -d /root/results && mira-dcb pfc show dev eth1 | grep -q 3:on"}
+    - {node: h2, cmd: "test -e /dev/infiniband/rdma_cm && mira-dev eth1 >/dev/null && mira-dev eth2 >/dev/null && command -v fabric-flow >/dev/null && test -d /root/results && mira-dcb pfc show dev eth1 | grep -q 3:on"}
+    - {node: h3, cmd: "test -e /dev/infiniband/rdma_cm && mira-dev eth1 >/dev/null && mira-dev eth2 >/dev/null && command -v fabric-flow >/dev/null && test -d /root/results && mira-dcb pfc show dev eth1 | grep -q 3:on"}
+    - {node: h4, cmd: "test -e /dev/infiniband/rdma_cm && mira-dev eth1 >/dev/null && mira-dev eth2 >/dev/null && command -v fabric-flow >/dev/null && test -d /root/results && mira-dcb pfc show dev eth1 | grep -q 3:on"}
+    - {node: leaf1, cmd: "command -v fabric-snap >/dev/null && vtysh -c 'show version' >/dev/null && test -s /etc/mira/config_db.json"}
+    - {node: leaf2, cmd: "command -v fabric-snap >/dev/null && vtysh -c 'show version' >/dev/null && test -s /etc/mira/config_db.json"}
+    - {node: spine1, cmd: "command -v fabric-snap >/dev/null && vtysh -c 'show version' >/dev/null && test -s /etc/mira/config_db.json"}
+    - {node: spine2, cmd: "command -v fabric-snap >/dev/null && vtysh -c 'show version' >/dev/null && test -s /etc/mira/config_db.json"}
+tasks:
+  - id: t1
+    title: "Underlay up: eBGP and ECMP"
+  - id: t2
+    title: "Rail-aligned and cross-rail traffic"
+  - id: t3
+    title: "Entropy: why every QP took one uplink"
+  - id: t4
+    title: "Polarisation: two ECMP stages"
+  - id: t5
+    title: "Oversubscription"
+checks:
+  - id: t1-sessions-leaf2
+    task: t1
+    desc: "all 4 BGP sessions of leaf2 are Established"
+    node: leaf2
+    cmd: |-
+      vtysh -c 'show bgp summary json' 2>/dev/null | jq '[.ipv4Unicast.peers[] | select(.state == "Established")] | length' 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "==", value: 4}
+    hints:
+      - "On leaf2: vtysh -c 'show bgp summary'. One neighbor is stuck in Idle or Active: compare its remote-as with the AS number the spine really uses (leaf1 65011, leaf2 65012, spine1 65001, spine2 65002)."
+      - "vtysh -c 'show bgp neighbor 10.255.3.1' names the last error (Bad Peer AS). Fix it in vtysh: configure terminal, router bgp 65012, neighbor 10.255.3.1 remote-as 65001. The session needs up to 40 s to come back (the spine backs off)."
+  - id: t1-sessions-spine1
+    task: t1
+    desc: "all 3 BGP sessions of spine1 are Established"
+    node: spine1
+    cmd: |-
+      vtysh -c 'show bgp summary json' 2>/dev/null | jq '[.ipv4Unicast.peers[] | select(.state == "Established")] | length' 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "==", value: 3}
+    hints:
+      - "spine1 has one session to leaf1 and two parallel ones to leaf2 (10.255.3.0 and 10.255.4.0). The broken one is the leaf2 end of the first."
+      - "Wait up to 40 s after the fix: vtysh -c 'show bgp summary' on spine1."
+  - id: t1-ecmp-leaf1
+    task: t1
+    desc: "leaf1 reaches the rail-1 subnet 10.1.2.0/24 over 2 equal next hops (both spines)"
+    node: leaf1
+    cmd: |-
+      mira-cli show ip route --json 2>/dev/null | jq '[.[] | select(.prefix == "10.1.2.0/24")][0].next_hops | length' 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "==", value: 2}
+    hints:
+      - "mira-cli show ip route on leaf1: the route of 10.1.2.0/24 must list one next hop per spine (Ethernet16 and Ethernet20)."
+      - "A single next hop means maximum-paths or the AS-path relaxation is missing, or a session is down: vtysh -c 'show ip route 10.1.2.0/24'."
+  - id: t1-ecmp-leaf2
+    task: t1
+    desc: "leaf2 reaches the rail-0 subnet 10.0.2.0/24 over 4 equal next hops (two links to each spine)"
+    node: leaf2
+    cmd: |-
+      mira-cli show ip route --json 2>/dev/null | jq '[.[] | select(.prefix == "10.0.2.0/24")][0].next_hops | length' 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "==", value: 4}
+    hints:
+      - "leaf2 has two parallel links to each spine: with all four sessions up the route has four next hops."
+      - "Three next hops mean the link to spine1 on 10.255.3.1 is still down."
+  - id: t1-ping
+    task: t1
+    desc: "h1 reaches h2 on the other rail across the fabric (ping from 10.0.1.1 to 10.1.2.1)"
+    node: h1
+    cmd: |-
+      ping -c 3 -W 2 -I 10.0.1.1 10.1.2.1 >/dev/null 2>&1 && echo 1 || echo 0
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "==", value: 1}
+    hints:
+      - "h1 sends from its rail-0 NIC (10.0.1.1) through leaf1, a spine and leaf2 to h2's rail-1 NIC (10.1.2.1)."
+      - "If ping fails, check the routes on leaf1 and leaf2 (task above) and that the BGP sessions are Established."
+  - id: t2-aligned
+    task: t2
+    desc: "rail-aligned traffic (h1 eth1 to h2 eth1) stays on leaf1: its uplinks sent at most 5% of what h1 sent (percent)"
+    node: leaf1
+    cmd: |-
+      f=/root/results
+      d() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" --arg k "$3" '([$b[0].ports[]|select(.port==$p)|.[$k]][0]) - ([$a[0].ports[]|select(.port==$p)|.[$k]][0])'; }
+      need() { for x in "$@"; do [ -s $f/${x}_w0.json ] && [ -s $f/${x}_w1.json ] || return 1; done; }
+
+
+            need t2a || { echo 999; exit 0; }
+            h=$(d t2a Ethernet0 rx_bytes); u=$(( $(d t2a Ethernet16 tx_bytes) + $(d t2a Ethernet20 tx_bytes) ))
+            [ "$h" -gt 1000000 ] || { echo 999; exit 0; }
+            awk -v u=$u -v h=$h 'BEGIN{ printf "%.1f", 100 * u / h }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "<=", value: 5}
+    hints:
+      - "Run the flow h1 eth1 to h2 eth1 (10.0.2.1), then save two snapshots of leaf1 a few seconds apart: fabric-snap t2a_w0, sleep 8, fabric-snap t2a_w1 (see the README, Run a flow)."
+      - "Both ports are on leaf1: traffic enters on Ethernet0 and leaves on Ethernet4, so the uplinks Ethernet16 and Ethernet20 stay quiet."
+  - id: t2-cross
+    task: t2
+    desc: "cross-rail traffic (h1 eth1 to h2 eth2) crosses the spine layer: the uplinks sent at least 80% of what h1 sent (percent)"
+    node: leaf1
+    cmd: |-
+      f=/root/results
+      d() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" --arg k "$3" '([$b[0].ports[]|select(.port==$p)|.[$k]][0]) - ([$a[0].ports[]|select(.port==$p)|.[$k]][0])'; }
+      need() { for x in "$@"; do [ -s $f/${x}_w0.json ] && [ -s $f/${x}_w1.json ] || return 1; done; }
+
+
+            need t2b || { echo 0; exit 0; }
+            h=$(d t2b Ethernet0 rx_bytes); u=$(( $(d t2b Ethernet16 tx_bytes) + $(d t2b Ethernet20 tx_bytes) ))
+            [ "$h" -gt 1000000 ] || { echo 0; exit 0; }
+            awk -v u=$u -v h=$h 'BEGIN{ printf "%.1f", 100 * u / h }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: ">=", value: 80}
+    hints:
+      - "Same procedure with the server on h2's rail-1 NIC (eth2, 10.1.2.1) and the snapshots t2b_w0, t2b_w1 on leaf1."
+      - "The flow from rail 0 to rail 1 must go up to a spine: its bytes leave leaf1 on Ethernet16 or Ethernet20."
+  - id: t2-spine
+    task: t2
+    desc: "the cross-rail run sent at most 5% of its bytes back out of the port it came in on (no hairpin)"
+    node: leaf1
+    cmd: |-
+      f=/root/results
+      d() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" --arg k "$3" '([$b[0].ports[]|select(.port==$p)|.[$k]][0]) - ([$a[0].ports[]|select(.port==$p)|.[$k]][0])'; }
+      need() { for x in "$@"; do [ -s $f/${x}_w0.json ] && [ -s $f/${x}_w1.json ] || return 1; done; }
+
+
+            need t2b || { echo 999; exit 0; }
+            h=$(d t2b Ethernet0 rx_bytes); t=$(d t2b Ethernet0 tx_bytes)
+            [ "$h" -gt 1000000 ] || { echo 999; exit 0; }
+            awk -v u=$t -v h=$h 'BEGIN{ printf "%.1f", 100 * u / h }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "<=", value: 5}
+    hints:
+      - "Only ACKs and control traffic return to h1 on Ethernet0: the tx counter is tiny against the rx counter."
+      - "Use the snapshots of the cross-rail run (t2b)."
+  - id: t3-skew
+    task: t3
+    desc: "with hash_fields = src_ip,dst_ip one uplink carried everything: min/max of the two uplink tx counters at most 0.05"
+    node: leaf1
+    cmd: |-
+      f=/root/results
+      d() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" --arg k "$3" '([$b[0].ports[]|select(.port==$p)|.[$k]][0]) - ([$a[0].ports[]|select(.port==$p)|.[$k]][0])'; }
+      need() { for x in "$@"; do [ -s $f/${x}_w0.json ] && [ -s $f/${x}_w1.json ] || return 1; done; }
+
+
+            need t3a || { echo 999; exit 0; }
+            a=$(d t3a Ethernet16 tx_bytes); b=$(d t3a Ethernet20 tx_bytes)
+            awk -v a=$a -v b=$b 'BEGIN{ m = (a < b) ? a : b; M = (a < b) ? b : a; if (M < 1000000) print 999; else printf "%.3f", m / M }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "<=", value: 0.05}
+    hints:
+      - "Run one cross-rail flow with 32 queue pairs (h1 eth1 to h2 eth2, the default of fabric-flow) before changing anything, and save t3a_w0 and t3a_w1 on leaf1."
+      - "ECMP.hash_fields on the leaves is src_ip,dst_ip: all 32 QPs share the same IPs, so they hash to the same uplink. Show it: mira-cli show interfaces counters on leaf1."
+  - id: t3-fields
+    task: t3
+    desc: "leaf1 hashes the UDP source port too (ECMP.hash_fields contains src_port)"
+    node: leaf1
+    cmd: |-
+      mira-cli config save >/dev/null 2>&1; jq -r '.ECMP.global.hash_fields' /etc/mira/config_db.json 2>/dev/null | grep -c src_port || true
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: ">=", value: 1}
+    hints:
+      - "RoCEv2 puts its entropy in the UDP source port: rxe derives it from the QP number. Add src_port (the default is all five fields: src_ip,dst_ip,proto,src_port,dst_port)."
+      - "On leaf1: mira-cli config save, edit .ECMP.global.hash_fields in /etc/mira/config_db.json with jq into a copy, then mira-cli config reload <copy>."
+  - id: t3-balance
+    task: t3
+    desc: "after the fix the two uplinks share the load: min/max of the uplink tx counters at least 0.25"
+    node: leaf1
+    cmd: |-
+      f=/root/results
+      d() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" --arg k "$3" '([$b[0].ports[]|select(.port==$p)|.[$k]][0]) - ([$a[0].ports[]|select(.port==$p)|.[$k]][0])'; }
+      need() { for x in "$@"; do [ -s $f/${x}_w0.json ] && [ -s $f/${x}_w1.json ] || return 1; done; }
+
+
+            need t3b || { echo 0; exit 0; }
+            a=$(d t3b Ethernet16 tx_bytes); b=$(d t3b Ethernet20 tx_bytes)
+            awk -v a=$a -v b=$b 'BEGIN{ m = (a < b) ? a : b; M = (a < b) ? b : a; if (M < 1000000) print 0; else printf "%.3f", m / M }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: ">=", value: 0.25}
+    hints:
+      - "Repeat the same flow (restart server and client: a config reload disturbs running flows) and save t3b_w0 and t3b_w1."
+      - "With 32 queue pairs the split is random but far from 0 vs 100%: the check asks for the smaller uplink to carry at least a quarter of the larger one."
+  - id: t4-polarised
+    task: t4
+    desc: "with the same seed on every switch at least 2 of the 4 spine-to-leaf2 links were idle (carried under 1% of the bytes)"
+    node: leaf2
+    cmd: |-
+      f=/root/results
+      d() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" --arg k "$3" '([$b[0].ports[]|select(.port==$p)|.[$k]][0]) - ([$a[0].ports[]|select(.port==$p)|.[$k]][0])'; }
+      need() { for x in "$@"; do [ -s $f/${x}_w0.json ] && [ -s $f/${x}_w1.json ] || return 1; done; }
+
+
+            need t4a || { echo 0; exit 0; }
+            a=$(d t4a Ethernet16 rx_bytes); b=$(d t4a Ethernet20 rx_bytes); c=$(d t4a Ethernet24 rx_bytes); e=$(d t4a Ethernet28 rx_bytes)
+            awk -v a=$a -v b=$b -v c=$c -v e=$e 'BEGIN{ t = a + b + c + e; if (t < 1000000) { print 0; exit } n = 0; if (a < t / 100) n++; if (b < t / 100) n++; if (c < t / 100) n++; if (e < t / 100) n++; print n }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: ">=", value: 2}
+    hints:
+      - "Run the cross-rail flow again (leaf1 hashes all five fields after task 3, every switch has seed 0) and save t4a_w0, t4a_w1 on leaf2: its ports Ethernet16, 20, 24, 28 are the four links from the spines."
+      - "Flows that took the first uplink at leaf1 get the same hash at the spine, so they all take the same one of its two parallel links: the other link of each spine stays idle."
+  - id: t4-spread
+    task: t4
+    desc: "with a different seed per switch no spine-to-leaf2 link is idle (every link carries at least 1% of the bytes)"
+    node: leaf2
+    cmd: |-
+      f=/root/results
+      d() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" --arg k "$3" '([$b[0].ports[]|select(.port==$p)|.[$k]][0]) - ([$a[0].ports[]|select(.port==$p)|.[$k]][0])'; }
+      need() { for x in "$@"; do [ -s $f/${x}_w0.json ] && [ -s $f/${x}_w1.json ] || return 1; done; }
+
+
+            need t4b || { echo 999; exit 0; }
+            a=$(d t4b Ethernet16 rx_bytes); b=$(d t4b Ethernet20 rx_bytes); c=$(d t4b Ethernet24 rx_bytes); e=$(d t4b Ethernet28 rx_bytes)
+            awk -v a=$a -v b=$b -v c=$c -v e=$e 'BEGIN{ t = a + b + c + e; if (t < 1000000) { print 999; exit } n = 0; if (a < t / 100) n++; if (b < t / 100) n++; if (c < t / 100) n++; if (e < t / 100) n++; print n }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "==", value: 0}
+    hints:
+      - "Give every switch its own ECMP.global.hash_seed (a string, e.g. leaf1 11, spine1 22, spine2 33, leaf2 44): mira-cli config save, jq on /etc/mira/config_db.json into a copy, mira-cli config reload <copy>, on all four switches."
+      - "Restart the flow after the reloads and save t4b_w0, t4b_w1 on leaf2. Each switch now picks differently, so the flows that share an uplink spread over the parallel links."
+  - id: t4-seeds
+    task: t4
+    desc: "leaf1 runs a non-zero ECMP hash seed"
+    node: leaf1
+    cmd: |-
+      mira-cli config save >/dev/null 2>&1; jq -r '.ECMP.global.hash_seed // "0"' /etc/mira/config_db.json 2>/dev/null | grep -c '^[1-9]' || true
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: ">=", value: 1}
+    hints:
+      - "On leaf1: jq -r .ECMP.global.hash_seed /etc/mira/config_db.json after mira-cli config save must print a non-zero number."
+      - "The seed is a string in the config file, e.g. \"11\"."
+  - id: t5-sizing
+    task: t5
+    desc: "the uplinks are sized 2:1 against what the servers offered: configured uplink speed (both) is 50% of the baseline throughput, within 10 points"
+    node: leaf1
+    cmd: |-
+      f=/root/results
+      d() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" --arg k "$3" '([$b[0].ports[]|select(.port==$p)|.[$k]][0]) - ([$a[0].ports[]|select(.port==$p)|.[$k]][0])'; }
+      need() { for x in "$@"; do [ -s $f/${x}_w0.json ] && [ -s $f/${x}_w1.json ] || return 1; done; }
+
+
+            need t5a || { echo 999; exit 0; }
+            g=$(jq -n --slurpfile a $f/t5a_w0.json --slurpfile b $f/t5a_w1.json '((($b[0].ports|map(select(.port == "Ethernet16" or .port == "Ethernet20")|.tx_bytes)|add) - ($a[0].ports|map(select(.port == "Ethernet16" or .port == "Ethernet20")|.tx_bytes)|add)) * 8 / ($b[0].t - $a[0].t)) / 1000000')
+            s=$(mira-cli show interfaces status --json | jq '[.[] | select(.interface == "Ethernet16" or .interface == "Ethernet20") | .speed_mbps] | add')
+            awk -v g=$g -v s=$s 'BEGIN{ if (g < 1) print 999; else { p = 100 * s / g; printf "%.1f", (p > 50) ? p - 50 : 50 - p } }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "<=", value: 10}
+    hints:
+      - "First measure the non-blocking throughput: all four servers send cross-rail at once (h1 to h2, h2 to h1, h3 to h4, h4 to h3), snapshots t5a_w0 and t5a_w1 on leaf1; the sum of the uplink tx bytes over the window, in Mb/s, is the baseline."
+      - "For 2:1 the two uplinks together must offer half of the baseline: set each of Ethernet16 and Ethernet20 to baseline/4 Mb/s (.PORT.Ethernet16.speed as a string in the saved config, then mira-cli config reload)."
+  - id: t5-throughput
+    task: t5
+    desc: "with 2:1 uplinks the same four flows get about half of the baseline: ratio of the uplink throughput to task t5a within 20 points of 50%"
+    node: leaf1
+    cmd: |-
+      f=/root/results
+      d() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" --arg k "$3" '([$b[0].ports[]|select(.port==$p)|.[$k]][0]) - ([$a[0].ports[]|select(.port==$p)|.[$k]][0])'; }
+      need() { for x in "$@"; do [ -s $f/${x}_w0.json ] && [ -s $f/${x}_w1.json ] || return 1; done; }
+
+
+            need t5a t5b || { echo 999; exit 0; }
+            g() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json '(($b[0].ports|map(select(.port == "Ethernet16" or .port == "Ethernet20")|.tx_bytes)|add) - ($a[0].ports|map(select(.port == "Ethernet16" or .port == "Ethernet20")|.tx_bytes)|add)) / ($b[0].t - $a[0].t)'; }
+            awk -v a=$(g t5a) -v b=$(g t5b) 'BEGIN{ if (a < 100000) print 999; else { p = 100 * b / a; printf "%.1f", (p > 50) ? p - 50 : 50 - p } }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "<=", value: 20}
+    hints:
+      - "Repeat the four flows after the speed change (restart them) and save t5b_w0, t5b_w1 on leaf1."
+      - "The uplinks cap the aggregate at their configured speed; the senders cannot get more than half of what they got before."
+  - id: t5-pause
+    task: t5
+    desc: "the oversubscribed run made leaf1 pause its servers: PFC XOFF sent on the host ports (Ethernet0 to Ethernet12) in window t5b"
+    node: leaf1
+    cmd: |-
+      f=/root/results
+      d() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" --arg k "$3" '([$b[0].ports[]|select(.port==$p)|.[$k]][0]) - ([$a[0].ports[]|select(.port==$p)|.[$k]][0])'; }
+      need() { for x in "$@"; do [ -s $f/${x}_w0.json ] && [ -s $f/${x}_w1.json ] || return 1; done; }
+
+
+            need t5b || { echo 0; exit 0; }
+            echo $(( $(d t5b Ethernet0 xoff) + $(d t5b Ethernet4 xoff) + $(d t5b Ethernet8 xoff) + $(d t5b Ethernet12 xoff) ))
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: ">", value: 0}
+    hints:
+      - "fabric-snap saves the XOFF count with the byte counters. Priority 3 is lossless, so oversubscription does not drop packets: it shows as pauses toward the servers."
+      - "No XOFF means the senders were not limited by the uplinks: check that the uplink speed really changed (mira-cli show interfaces status)."
+solution:
+  - node: leaf2
+    timeout: 150s
+    cmd: |-
+      vtysh -c 'configure terminal' -c 'router bgp 65012' -c 'neighbor 10.255.3.1 remote-as 65001'
+      n=0; until [ "$(vtysh -c 'show bgp summary json' | jq '[.ipv4Unicast.peers[] | select(.state == "Established")] | length')" = 4 ] || [ $n -ge 100 ]; do n=$((n+1)); sleep 1; done
+      [ $n -lt 100 ]
+
+  - node: spine1
+    timeout: 150s
+    cmd: |-
+      n=0; until [ "$(vtysh -c 'show bgp summary json' | jq '[.ipv4Unicast.peers[] | select(.state == "Established")] | length')" = 3 ] || [ $n -ge 100 ]; do n=$((n+1)); sleep 1; done
+      [ $n -lt 100 ]
+
+  - node: leaf1
+    timeout: 90s
+    cmd: |-
+      n=0; until [ "$(mira-cli show ip route --json | jq '[.[] | select(.prefix == "10.1.2.0/24")][0].next_hops | length')" = 2 ] || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done
+      [ $n -lt 60 ]
+
+  - node: leaf2
+    timeout: 90s
+    cmd: |-
+      n=0; until [ "$(mira-cli show ip route --json | jq '[.[] | select(.prefix == "10.0.2.0/24")][0].next_hops | length')" = 4 ] || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done
+      [ $n -lt 60 ]
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth1 32 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      (fabric-flow send eth1 10.0.2.1 32 60 </dev/null >/tmp/c.log 2>&1 &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet0")][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 200000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+      sleep 4
+
+  - node: leaf1
+    timeout: 60s
+    cmd: |-
+      fabric-snap t2a_w0
+      sleep 8
+      fabric-snap t2a_w1
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 32 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      (fabric-flow send eth1 10.1.2.1 32 60 </dev/null >/tmp/c.log 2>&1 &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet0")][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 200000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+      sleep 4
+
+  - node: leaf1
+    timeout: 60s
+    cmd: |-
+      fabric-snap t2b_w0
+      sleep 8
+      fabric-snap t2b_w1
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 32 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      (fabric-flow send eth1 10.1.2.1 32 60 </dev/null >/tmp/c.log 2>&1 &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet0")][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 200000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+      sleep 4
+
+  - node: leaf1
+    timeout: 60s
+    cmd: |-
+      fabric-snap t3a_w0
+      sleep 8
+      fabric-snap t3a_w1
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+
+  - node: leaf1
+    cmd: |-
+      mira-cli config save >/dev/null
+      jq '.ECMP.global.hash_fields = "src_ip,dst_ip,proto,src_port,dst_port"' /etc/mira/config_db.json > /tmp/c.json && mira-cli config reload /tmp/c.json
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 32 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      (fabric-flow send eth1 10.1.2.1 32 60 </dev/null >/tmp/c.log 2>&1 &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet0")][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 200000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+      sleep 4
+
+  - node: leaf1
+    timeout: 60s
+    cmd: |-
+      fabric-snap t3b_w0
+      sleep 8
+      fabric-snap t3b_w1
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 32 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      (fabric-flow send eth1 10.1.2.1 32 60 </dev/null >/tmp/c.log 2>&1 &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet0")][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 200000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+      sleep 4
+
+  - node: leaf2
+    timeout: 60s
+    cmd: |-
+      fabric-snap t4a_w0
+      sleep 8
+      fabric-snap t4a_w1
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+
+  - node: leaf1
+    cmd: |-
+      mira-cli config save >/dev/null
+      jq '.ECMP.global.hash_seed = "11"' /etc/mira/config_db.json > /tmp/c.json && mira-cli config reload /tmp/c.json
+
+  - node: spine1
+    cmd: |-
+      mira-cli config save >/dev/null
+      jq '.ECMP.global.hash_seed = "22"' /etc/mira/config_db.json > /tmp/c.json && mira-cli config reload /tmp/c.json
+
+  - node: spine2
+    cmd: |-
+      mira-cli config save >/dev/null
+      jq '.ECMP.global.hash_seed = "33"' /etc/mira/config_db.json > /tmp/c.json && mira-cli config reload /tmp/c.json
+
+  - node: leaf2
+    cmd: |-
+      mira-cli config save >/dev/null
+      jq '.ECMP.global.hash_seed = "44"' /etc/mira/config_db.json > /tmp/c.json && mira-cli config reload /tmp/c.json
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 32 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      (fabric-flow send eth1 10.1.2.1 32 60 </dev/null >/tmp/c.log 2>&1 &)
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet0")][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 200000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+      sleep 4
+
+  - node: leaf2
+    timeout: 60s
+    cmd: |-
+      fabric-snap t4b_w0
+      sleep 8
+      fabric-snap t4b_w1
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      (fabric-flow send eth1 10.1.2.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 1
+
+  - node: h2
+    cmd: |-
+      (fabric-flow send eth1 10.1.1.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 1
+
+  - node: h3
+    cmd: |-
+      (fabric-flow send eth1 10.1.4.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 1
+
+  - node: h4
+    cmd: |-
+      (fabric-flow send eth1 10.1.3.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 1
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet12")][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+      sleep 6
+
+  - node: leaf1
+    timeout: 60s
+    cmd: |-
+      fabric-snap t5a_w0
+      sleep 8
+      fabric-snap t5a_w1
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+
+  - node: leaf1
+    cmd: |-
+      f=/root/results
+      g=$(jq -n --slurpfile a $f/t5a_w0.json --slurpfile b $f/t5a_w1.json '((($b[0].ports|map(select(.port == "Ethernet16" or .port == "Ethernet20")|.tx_bytes)|add) - ($a[0].ports|map(select(.port == "Ethernet16" or .port == "Ethernet20")|.tx_bytes)|add)) * 8 / ($b[0].t - $a[0].t)) / 1000000')
+      u=$(awk -v g=$g 'BEGIN{ u = int(g / 4); if (u < 1) u = 1; print u }')
+      mira-cli config save >/dev/null
+      jq --arg u "$u" '.PORT.Ethernet16.speed = $u | .PORT.Ethernet20.speed = $u' /etc/mira/config_db.json > /tmp/c.json && mira-cli config reload /tmp/c.json
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
+      sleep 1
+
+  - node: h1
+    cmd: |-
+      (fabric-flow send eth1 10.1.2.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 1
+
+  - node: h2
+    cmd: |-
+      (fabric-flow send eth1 10.1.1.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 1
+
+  - node: h3
+    cmd: |-
+      (fabric-flow send eth1 10.1.4.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 1
+
+  - node: h4
+    cmd: |-
+      (fabric-flow send eth1 10.1.3.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 1
+
+  - node: leaf1
+    timeout: 120s
+    cmd: |-
+      rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet12")][0].rx_bytes'; }
+      n=0; a=$(rx)
+      while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
+      [ $n -lt 90 ]
+      sleep 6
+
+  - node: leaf1
+    timeout: 60s
+    cmd: |-
+      fabric-snap t5b_w0
+      sleep 8
+      fabric-snap t5b_w1
+
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
+      sleep 1
+
+
