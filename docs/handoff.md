@@ -1,7 +1,8 @@
 # Handoff
 
-Last updated 2026-12-07 09:10. Start here when resuming. **P4 (DCQCN) is complete: `v0.4.0-alpha.1`** (PR #7 merged,
-`main` at `4bdf530`, images published). **Next is P5.** Start with "Starting P5 (new chat)" below.
+Last updated 2026-12-07 09:40. Start here when resuming. **P5 (GUI + observability) in progress** on branch
+`p5-observability`; spec [specs/p5-observability.md](specs/p5-observability.md) (agreed, D64–D75). P4 is complete:
+`v0.4.0-alpha.1`.
 
 ## Task list
 
@@ -14,13 +15,23 @@ Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days again
 | P2 | Switch v1: `mira-swd`, QoS, WRED/ECN, `mira-cli`, `/metrics`, M2 | Done, `v0.2.0-alpha.1` | 12-03 | `main` |
 | P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4, golden g1/g4 | Done, `v0.3.0-alpha.1` | 12-05 | `main` |
 | P4 | DCQCN `mira-rpd`, CNP path; M5, g2/g3 | Done, `v0.4.0-alpha.1` | 12-07 | `main` |
-| P5 | TopoViewer pack, Grafana, lab panel, host `/metrics` (D47) | Queued | 12-08 | — |
+| P5 | TopoViewer pack, Grafana, lab panel, host `/metrics` (D47) | In progress (spec agreed 12-07) | 12-08 | `p5-observability` |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **v1.0** | Queued | 12-12 | — |
 | B | Prebuilt `mira` binaries (release workflow) | Queued (with P6) | 12-12 | — |
 | C | Close-out: diagrams refresh | Queued (last) | 12-13; v1.0 ~12-13 (buffer 12-15) | — |
 | K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | ~0.5 day after release | — |
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
 | P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — | — |
+
+P5 tasks (spec [specs/p5-observability.md](specs/p5-observability.md) §9), 2026-12-07:
+
+| # | Task | Status |
+|---|---|---|
+| — | Spec, D64–D75 (plan §14) | Done |
+| T1 | Spike: Grafana 13 Canvas data-driven connections, Lima port forward, image digests | Running |
+| T2 | `mira-host-exporter` (`:9102`) | Running |
+| T3–T9 | Telemetry injection, dashboards, topology generator, lab panel, `obs-it`, TopoViewer pack, docs | Queued |
+| — | Upstream Discussion draft for containerlab-app (D74): user to post | Queued (T8) |
 
 P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), final 2026-12-07:
 
