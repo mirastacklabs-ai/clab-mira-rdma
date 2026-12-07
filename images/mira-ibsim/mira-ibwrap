@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Runs an infiniband-diags tool against the simulated fabric: the environment written by mira-ibsim-init
+# (/etc/ibsim/env: LD_PRELOAD, IBSIM_SERVER_NAME, IBSIM_SERVER_PORT, SIM_HOST) is loaded for this one command.
+# Installed as /usr/local/bin/<tool> symlinks, so `ibnetdiscover`, `sminfo`, ... work as typed on real InfiniBand.
+tool=${0##*/}
+[ -r /etc/ibsim/env ] || { echo "$tool: no simulated fabric attached here (this node is not an sm or admin node, or still starting)" >&2; exit 1; }
+for d in /usr/sbin /usr/bin; do
+  if [ -x "$d/$tool" ]; then real="$d/$tool"; break; fi
+done
+[ -n "${real:-}" ] || { echo "$tool: not found" >&2; exit 127; }
+set -a
+# shellcheck disable=SC1091
+. /etc/ibsim/env
+set +a
+exec "$real" "$@"

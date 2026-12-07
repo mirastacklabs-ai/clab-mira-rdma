@@ -22,6 +22,7 @@ cli/bin/
 rp/**/*.o
 rp/**/build/
 images/mira-host/rp-dist/
+images/mira-ibsim/dist/
 
 # Containerlab runtime dirs
 /clab-*/

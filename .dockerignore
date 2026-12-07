@@ -15,3 +15,5 @@ cli/bin/
 !labs/go.mod
 # mira-traffic sources (compiled in the traffic-build stage).
 !traffic/
+# mira-ibsim: image files; the prebuilt mira-ibfab binaries are images/mira-ibsim/dist/<arch>/ (make ibfab-dist).
+!images/mira-ibsim/

@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Keeps opensm running (started by mira-ibsim-init in sm nodes). `mira-sm stop` creates /run/mira-sm.hold.
+set -a
+# shellcheck disable=SC1091
+. /etc/ibsim/env
+set +a
+while :; do
+  if [ -e /run/mira-sm.hold ]; then sleep 1; continue; fi
+  opensm -F /etc/opensm/opensm.conf -g "$MIRA_SM_GUID" -e >>/var/log/opensm.stdout 2>&1
+  sleep 1
+done

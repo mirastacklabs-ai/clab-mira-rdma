@@ -1,0 +1,45 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Controls the OpenSM of this sm node (supervised by mira-ibsim-init).
+usage() {
+  cat >&2 <<USAGE
+usage: mira-sm restart | reload | stop | start | status | engine | log [lines]
+  restart   stop OpenSM cleanly (SIGTERM) and let the supervisor start it again (re-reads opensm.conf)
+  reload    SIGHUP: re-read /etc/opensm/opensm.conf and sweep (a standby's sm_priority; not routing_engine, and not the
+            priority of the running master)
+  stop      stop OpenSM and keep it stopped; start runs it again
+  status    process state, then sminfo
+  engine    the routing engine of the last routing run if this SM is the master, else its state (standby, ...)
+  log       tail of /var/log/opensm.log
+USAGE
+  exit 2
+}
+wait_gone() {
+  n=0
+  while pgrep -x opensm >/dev/null 2>&1; do
+    n=$((n + 1))
+    if [ $n -gt 60 ]; then echo "mira-sm: opensm did not exit" >&2; return 1; fi
+    sleep 0.5
+  done
+}
+cmd=${1:-}
+case $cmd in
+  restart)
+    rm -f /run/mira-sm.hold
+    if pgrep -x opensm >/dev/null 2>&1; then pkill -TERM -x opensm; wait_gone || exit 1; fi
+    echo "opensm stopped; the supervisor starts it again within a few seconds" ;;
+  reload) pkill -HUP -x opensm || { echo "mira-sm: opensm is not running" >&2; exit 1; }; echo "SIGHUP sent" ;;
+  stop) touch /run/mira-sm.hold; pkill -TERM -x opensm; wait_gone && echo "opensm stopped" ;;
+  start) rm -f /run/mira-sm.hold; echo "supervisor will start opensm within a few seconds" ;;
+  status)
+    if pgrep -x opensm >/dev/null 2>&1; then echo "opensm running (pid $(pgrep -x opensm | head -1))"; else echo "opensm not running"; fi
+    sminfo ;;
+  engine)
+    st=$(grep -o 'Entering [A-Z]* state' /var/log/opensm.log | tail -1 | awk '{print $2}')
+    if [ "$st" = MASTER ]; then
+      eng=$(grep -o "building routing with '[a-z_]*'" /var/log/opensm.log | tail -1 | cut -d"'" -f2)
+      echo "${eng:-minhop}"
+    else echo "$st" | tr '[:upper:]' '[:lower:]'; fi ;;
+  log) tail -n "${2:-30}" /var/log/opensm.log ;;
+  *) usage ;;
+esac

@@ -24,6 +24,7 @@ type Docker struct {
 	HostImage string // passed to the clab container as MIRA_HOST_IMAGE
 
 	SwitchImage string // passed to the clab container as MIRA_SWITCH_IMAGE
+	IbsimImage  string // passed to the clab container as MIRA_IBSIM_IMAGE
 	PortSpeed   string // passed to the clab container as MIRA_PORT_SPEED
 	StallMs     string // passed to the clab container as MIRA_DCQCN_STALL_MS (ACK stall allowance of the R_min floor, plan D58)
 	TimeScale   string // passed to the clab container as MIRA_DCQCN_TIME_SCALE (DCQCN time scale S, plan D49)
@@ -89,6 +90,7 @@ func (d *Docker) clabRun(ctx context.Context, limit time.Duration, dir, lab stri
 	a := []string{"run", "--rm", "--name", cname, "--privileged", "--network", "host", "--pid", "host",
 		"-e", "MIRA_HOST_IMAGE=" + d.HostImage,
 		"-e", "MIRA_SWITCH_IMAGE=" + d.SwitchImage,
+		"-e", "MIRA_IBSIM_IMAGE=" + d.IbsimImage,
 		"-e", "MIRA_PORT_SPEED=" + d.PortSpeed,
 		"-e", "MIRA_DCQCN_TIME_SCALE=" + d.TimeScale,
 		"-e", "MIRA_DCQCN_STALL_MS=" + d.StallMs,

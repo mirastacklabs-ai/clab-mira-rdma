@@ -1,0 +1,38 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Console of the simulated fabric (run it in the fabric node). Writes ibsim console commands to the fifo ibsim reads
+# and prints what ibsim logged about them.
+FIFO=/run/ibsim.in
+LOG=/var/log/ibsim.log
+usage() {
+  cat >&2 <<USAGE
+usage: mira-ibsim-ctl <command>
+  unlink <node> <port>                   take the link on <port> of <node> down (e.g. unlink spine1 1)
+  relink <node> <port>                   bring it back (relink with no arguments restores every unlinked port)
+  perf-set <node> <port> <Field>=<value> set a PortCounters field (e.g. perf-set leaf1 3 PortXmitData=777)
+  clients                                list the attached clients (ibsim accepts 10 at a time)
+  x <n>                                  drop client <n> (frees the slot of a client that died)
+  raw <console command...>               any ibsim console command (try: raw Help)
+<node> is a switch or host name from the net file (spine1, leaf2, host3) or its S-/H- id.
+USAGE
+  exit 2
+}
+send() {
+  [ -p "$FIFO" ] || { echo "mira-ibsim-ctl: $FIFO not found: run this in the fabric node" >&2; exit 1; }
+  before=$(wc -l < "$LOG")
+  printf '%s\n' "$1" > "$FIFO"
+  sleep 1
+  tail -n +$((before + 1)) "$LOG"
+}
+nid() { mira-ibsim-node id "$1" || exit 1; }
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+case $cmd in
+  unlink) [ $# -eq 2 ] || usage; send "Unlink \"$(nid "$1")\"[$2]" ;;
+  relink) if [ $# -eq 0 ]; then send "ReLink"; else [ $# -eq 2 ] || usage; send "ReLink \"$(nid "$1")\"[$2]"; fi ;;
+  perf-set) [ $# -eq 3 ] || usage; send "PerformanceSet \"$(nid "$1")\"[$2] PortCounters.$3" ;;
+  clients) send "Attached" ;;
+  x) [ $# -eq 1 ] || usage; send "X $1" ;;
+  raw) [ $# -ge 1 ] || usage; send "$*" ;;
+  *) usage ;;
+esac

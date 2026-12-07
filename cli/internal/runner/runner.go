@@ -40,6 +40,7 @@ const (
 	DefaultClabImage = "ghcr.io/srl-labs/clab:0.83.0"
 	hostImageRepo    = "ghcr.io/mirastacklabs-ai/mira-host"
 	switchImageRepo  = "ghcr.io/mirastacklabs-ai/mira-switch"
+	ibsimImageRepo   = "ghcr.io/mirastacklabs-ai/mira-ibsim"
 )
 
 var (
@@ -85,6 +86,11 @@ func HostImage(version string, getenv func(string) string) string {
 // SwitchImage returns MIRA_SWITCH_IMAGE if set, else mira-switch tagged with the release version, else :edge.
 func SwitchImage(version string, getenv func(string) string) string {
 	return imageRef("MIRA_SWITCH_IMAGE", switchImageRepo, version, getenv)
+}
+
+// IbsimImage returns MIRA_IBSIM_IMAGE if set, else mira-ibsim tagged with the release version, else :edge.
+func IbsimImage(version string, getenv func(string) string) string {
+	return imageRef("MIRA_IBSIM_IMAGE", ibsimImageRepo, version, getenv)
 }
 
 // PortSpeed returns the simulated switch port speed in Mb/s (plan D26): MIRA_PORT_SPEED if set, else 200 on the

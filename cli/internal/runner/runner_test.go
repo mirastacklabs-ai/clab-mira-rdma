@@ -65,6 +65,21 @@ func TestSwitchImage(t *testing.T) {
 	}
 }
 
+func TestIbsimImage(t *testing.T) {
+	const repo = "ghcr.io/mirastacklabs-ai/mira-ibsim:"
+	cases := []struct{ version, override, want string }{
+		{"v0.6.0", "", repo + "0.6.0"},
+		{"dev", "", repo + "edge"},
+		{"v0.1.0-3-gabc123", "", repo + "edge"},
+		{"v1.2.3", "x/y:dev", "x/y:dev"},
+	}
+	for _, c := range cases {
+		if got := IbsimImage(c.version, env(map[string]string{"MIRA_IBSIM_IMAGE": c.override})); got != c.want {
+			t.Errorf("%s: got %q want %q", c.version, got, c.want)
+		}
+	}
+}
+
 func TestPortSpeed(t *testing.T) {
 	cases := []struct{ name, ctx, override, want string }{
 		{"amd64 VM", "colima-mira-amd64", "", "200"},

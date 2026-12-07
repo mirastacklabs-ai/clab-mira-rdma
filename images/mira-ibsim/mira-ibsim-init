@@ -1,0 +1,46 @@
+#!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
+# mira-ibsim entrypoint. MIRA_IBSIM_ROLE selects what this container is:
+#   fabric  runs ibsim (remote mode, UDP 7070..7080) on /etc/ibsim/fabric.net, console on the fifo /run/ibsim.in
+#   sm      runs a supervised opensm attached to host MIRA_IBSIM_NODE with SM priority MIRA_SM_PRIORITY
+#   admin   attaches to host MIRA_IBSIM_NODE; the infiniband-diags tools work as typed
+# MIRA_IBSIM_FABRIC names the fabric container (default fabric). The lab files are bind-mounted under /etc/ibsim.
+set -u
+role=${MIRA_IBSIM_ROLE:-admin}
+NET=/etc/ibsim/fabric.net
+mkdir -p /etc/ibsim /var/log/opensm /run
+
+case $role in
+  fabric)
+    [ -r "$NET" ] || { echo "mira-ibsim-init: $NET missing (bind-mount the generated net file)" >&2; exit 1; }
+    rm -f /run/ibsim.in
+    mkfifo /run/ibsim.in
+    # ibsim exits when stdin reaches EOF: hold the fifo open read-write for the life of the container.
+    exec 3<>/run/ibsim.in
+    : >> /var/log/ibsim.log
+    ibsim -s -r -l 7070 "$NET" <&3 >>/var/log/ibsim.log 2>&1 &
+    tail -n +1 -F /var/log/ibsim.log &
+    ;;
+  sm|admin)
+    node=${MIRA_IBSIM_NODE:?MIRA_IBSIM_NODE (the host this node attaches to) is required}
+    for f in opensm.conf partitions.conf root_guids; do
+      if [ -r "/etc/ibsim/lab/$f" ]; then cp "/etc/ibsim/lab/$f" "/etc/opensm/$f"; fi
+    done
+    id=$(mira-ibsim-node id "$node") || exit 1
+    {
+      echo "LD_PRELOAD=/usr/local/lib/libumad2sim.so"
+      echo "IBSIM_SERVER_NAME=${MIRA_IBSIM_FABRIC:-fabric}"
+      echo "IBSIM_SERVER_PORT=7070"
+      echo "SIM_HOST=$id"
+      echo "MIRA_SM_GUID=$(mira-ibsim-node portguid "$node")"
+    } > /etc/ibsim/env
+    if [ "$role" = sm ]; then
+      if [ -n "${MIRA_SM_PRIORITY:-}" ]; then sed -i "s/^sm_priority .*/sm_priority $MIRA_SM_PRIORITY/" /etc/opensm/opensm.conf; fi
+      : >> /var/log/opensm.log
+      mira-sm-supervisor &
+      tail -n +1 -F /var/log/opensm.log &
+    fi
+    ;;
+  *) echo "mira-ibsim-init: unknown MIRA_IBSIM_ROLE '$role' (fabric, sm or admin)" >&2; exit 1 ;;
+esac
+exec "$@"

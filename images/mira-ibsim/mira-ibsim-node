@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Looks a node up in the ibsim net file. Usage: mira-ibsim-node id|guid|portguid <name>
+#   name: the NodeDescription ("spine1", "host1 HCA-1"; a bare "host1" also matches) or the node id ("S-...", "H-...")
+#   id       -> S-0002c90200000101 / H-0002c90300000010
+#   guid     -> 0x0002c90200000101 (node GUID)
+#   portguid -> 0x0002c90300000011 (port 1 GUID of a CA; the node GUID of a switch)
+NET=${MIRA_IBSIM_NET:-/etc/ibsim/fabric.net}
+[ $# -eq 2 ] || { echo "usage: mira-ibsim-node id|guid|portguid <name>" >&2; exit 2; }
+what=$1
+id=$(awk -v q="$2" '/^(Switch|Ca) / {
+  i = $3; gsub(/"/, "", i); n = $0; sub(/^[^#]*# "/, "", n); sub(/".*/, "", n)
+  if (n == q || n == q " HCA-1" || i == q) { print i; exit } }' "$NET")
+[ -n "$id" ] || { echo "mira-ibsim-node: no node named \"$2\" in $NET" >&2; exit 1; }
+hex=${id#?-}
+case $what in
+  id) echo "$id" ;;
+  guid) echo "0x$hex" ;;
+  portguid) case $id in H-*) printf '0x%016x\n' $((0x$hex + 1)) ;; *) echo "0x$hex" ;; esac ;;
+  *) echo "usage: mira-ibsim-node id|guid|portguid <name>" >&2; exit 2 ;;
+esac
