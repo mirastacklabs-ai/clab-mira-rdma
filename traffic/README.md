@@ -27,11 +27,27 @@ mira-traffic run --pattern allreduce --rank 1 --hosts 10.0.1.1,10.0.2.1,10.0.3.1
 | `--dev` | any | require this RDMA device (the device is chosen by the rank's own address) |
 | `--timeout`, `--step-timeout` | 120, 60 | join and connection setup timeout; per step timeout (seconds) |
 | `--interval-us`, `--mice-ms` | 1000, 500 | mice: gap between 4 KB writes; step length when `--size 0` |
+| `--ack-timeout` | 16 | RC ACK timeout exponent, 4.096 us * 2^N (16 = 268 ms, D39); set on every active rdma-cm id and part of the join comparison |
 | `--out` | stdout | rank 0 writes the job JSON here; rank N writes `FILE.rankN.json` |
 
-Exit status: 0 ok, 1 job failed, 2 usage error. Any peer failure (crash, error completion, stall, parameter
-mismatch) makes every rank exit 1 with a message naming the cause; nothing hangs. Set `MT_DEBUG=1` to log cm events and
-completion errors.
+Exit status:
+
+| Code | Meaning |
+|---|---|
+| 0 | ok |
+| 1 | job failed (crash, stall, timeout, parameter mismatch, lost peer); every rank exits 1 with a message naming the cause |
+| 2 | usage error |
+| 3 | fabric/QP failure: an error completion or a fatal device event (QP fatal/req err/access err, CQ err, device fatal, port err) |
+
+Nothing hangs: any failure on any rank ends all ranks. Exit 3 comes with a failure record (`status: "failed"`,
+`kind: "qp_failure"`, `rank`, `peer`, `qp`, `qp_num`, `wc_status_str`, `vendor_err`, `async_events`, `counters`, `message`):
+rank 0 writes it to `--out`, other ranks to `FILE.rankN.json` (only the message when the failure was learned from
+another rank). `counters` are this rank's own rxe hw_counters that changed (plus the transport-error ones), so the
+receiver's `rcvd_seq_err` and friends are in the receiver's file. Set `MT_DEBUG=1` to log cm events, async events and
+completion errors. Result files are written to a temporary name and renamed.
+
+Join check: every rank sends a hash of the host list, port, step timeout and ack timeout together with the job
+parameters; rank 0 also checks that each rank connects from `hosts[rank]`. Any mismatch aborts the job.
 
 ## Patterns
 
@@ -51,7 +67,7 @@ barriers every step over TCP.
 
 `jct_s` per iteration, `jct_min_s`/`jct_p50_s`/`jct_max_s`, `step_s[iteration][step]`, `agg_gbps` (all bulk bytes of all
 ranks per median JCT), `bus_gbps` (allreduce), `peers[]` with `src`, `dst`, `bytes`, `seconds`, `gbps`, and for `mice`
-a `mice` object with `all` and `per_rank` latency (`p50_us`, `p99_us`, `max_us`, `samples`).
+a `mice` object with `all` and `per_rank` latency (`p50_us`, `p99_us`, `max_us`, `samples`, `dropped`, `skipped`; no samples gives `null` percentiles). `skipped` counts mice not sent because the QP's write window was full.
 
 ## What is modelled
 
@@ -64,3 +80,28 @@ all bulk data uses RDMA WRITE.
 
 `make traffic-test` (repo root) runs the pure logic (schedules, statistics, JSON writer, CLI, control wire format with
 fuzzed decoders) in the `bpf-c` image under ASan and UBSan; no network or kernel modules needed.
+
+## Known behaviour on lossy fabrics
+
+A QP can die when the fabric drops packets and nothing pauses the senders. `mira-traffic` reports it as exit 3 with a
+failure record (see above), never as a hang, and names the first non-flush completion status, `qp_num`, `vendor_err`,
+the async events and the local rxe counters. A bare `WR_FLUSH_ERR` with no async event is reported as "QP entered
+error; provider reported no cause": the flush is the symptom of an earlier failure, not the cause. The labs that run
+these patterns use lossless (PFC) fabrics; use `--ack-timeout` (default 16, 268 ms) to trade retry latency on lossy ones.
+
+What was measured (arm64 lab VM, rxe, 4 hosts behind one mira-switch, link MTU 1500, 1 Gb/s ports, default lossy queues,
+no PFC, `alltoall --qps 2 --ack-timeout 16`):
+
+| Run | Result |
+|---|---|
+| PFC on, all four patterns, `--qps 2` | exit 0 on every rank |
+| PFC off, `alltoall --size 64M --iters 3` | exit 0; the fabric dropped packets: over the run the four rxe devices counted 1167 `rcvd_seq_err`, 1209 `out_of_seq_request`, 3397 `duplicate_request`, 1286 `completer_retry_err`, `retry_exceeded_err` 0; JCT about 1.5 s vs 0.6 s with PFC |
+| PFC off, `alltoall --size 256M --iters 3` | exit 0; 5315 `rcvd_seq_err`, 5762 `completer_retry_err`, `retry_exceeded_err` 0; JCT about 6.1 s |
+
+So go-back-N recovery from tail drops was exercised heavily and slowed the job 2.5 to 10 times, but with these settings no
+QP died and no failure record was produced; `rdma res show qp` sampled twice a second never showed a QP in `ERR`. The
+earlier failure (a QP flushed mid-run, reported as "peer unreachable") could therefore not be reproduced here, and its
+root cause is **not confirmed**. The working hypothesis is mid-message replay after drops on a QP with several MiB in
+flight (known to kill rxe QPs, see the M4 lab notes), possibly made worse by the rdma-cm default ACK timeout that
+`--ack-timeout` now replaces; a new occurrence will now be diagnosable from the failure record. rxe dynamic debug
+(`module rdma_rxe +p`) was enabled during both PFC-off runs; the kernel log capture came back empty, so it added no evidence.
