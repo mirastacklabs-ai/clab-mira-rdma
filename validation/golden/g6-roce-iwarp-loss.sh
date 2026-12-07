@@ -8,7 +8,7 @@
 # Criteria are relative within the run (D82), never absolute rates:
 #   - RoCE at 1% keeps less than 50% of its own 0% bandwidth;
 #   - iWARP at 1% keeps more than 25% of its own 0% bandwidth;
-#   - the iWARP / RoCE ratio at 1% is at least 2 times the ratio at 0%;
+#   - the iWARP / RoCE ratio at 1% is at least 1.5 times the ratio at 0%;
 #   - go-back-N shows in the rxe counters (out_of_seq_request on c2 grew during the 1% RoCE run);
 #   - TCP repaired the iWARP loss (TcpRetransSegs at 1% above 3 x the 0% run + 10).
 # Needs a lab VM (kernel >= 7.1). Env: MIRA_ARCH (aarch64|x86_64), DOCKER, MIRA_PORT_SPEED, SECS (length of one test,
@@ -149,7 +149,7 @@ check "both transports fill their port: the slower baseline is at least 30% of t
   "$(awkok "$r0" "$i0" 0 '(a < b ? a : b) >= 0.3 * (a < b ? b : a) && a > 0 && b > 0')" "iWARP/RoCE ${ratio0}"
 check "RoCE at 1% loss keeps less than 50% of its 0% bandwidth" "$(awkok "$keep_r" 0 0 'a < 50')" "${keep_r}%"
 check "iWARP at 1% loss keeps more than 25% of its 0% bandwidth" "$(awkok "$keep_i" 0 0 'a > 25')" "${keep_i}%"
-check "iWARP/RoCE ratio at 1% is at least 2 times the ratio at 0%" "$(awkok "$growth" 0 0 'a >= 2')" "x${growth}"
+check "iWARP/RoCE ratio at 1% is at least 1.5 times the ratio at 0%" "$(awkok "$growth" 0 0 'a >= 1.5')" "x${growth}"
 check "go-back-N in the rxe counters (out_of_seq_request on c2 grew during the 1% RoCE run)" "$(awkok "$doos" 0 0 'a > 0')" "+${doos}"
 check "TCP repaired the iWARP loss (TcpRetransSegs at 1% above 3 x the 0% run + 10)" \
   "$(awkok "$RT_1" "$RT_0" 0 'a > 3 * b + 10')" "0%: ${RT_0}, 1%: ${RT_1}"

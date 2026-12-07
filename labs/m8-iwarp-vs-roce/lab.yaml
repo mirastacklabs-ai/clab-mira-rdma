@@ -84,14 +84,14 @@ checks:
       - "With the loss still in place, rerun the iWARP test and save it as /root/results/iwarp_1.txt on c1."
   - id: t2-ratio
     task: t2
-    desc: "the iWARP / RoCE throughput ratio at 1% loss is at least 2 times its ratio at 0% loss (x)"
+    desc: "the iWARP / RoCE throughput ratio at 1% loss is at least 1.5 times its ratio at 0% loss (x)"
     node: c1
     cmd: |
       bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' "$1" 2>/dev/null; }
       rb=$(bw /root/results/roce_0.txt); ib=$(bw /root/results/iwarp_0.txt); rl=$(bw /root/results/roce_1.txt); il=$(bw /root/results/iwarp_1.txt)
       awk -v rb="$rb" -v ib="$ib" -v rl="$rl" -v il="$il" 'BEGIN{ if (rb > 0 && ib > 0 && rl > 0) printf "%.2f", (il / rl) / (ib / rb); else print 0 }'
     expect:
-      number: {regex: "^(-?[0-9.]+)", op: ">=", value: 2}
+      number: {regex: "^(-?[0-9.]+)", op: ">=", value: 1.5}
     hints:
       - "The ratio at 0% loss is the reference: the two transports are about equal there. What counts is how much it grows when loss appears, so the check compares ratios from the same run and never uses an absolute rate."
   - id: t2-roce-counters

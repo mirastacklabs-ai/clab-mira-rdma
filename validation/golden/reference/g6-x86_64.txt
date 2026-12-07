@@ -1,0 +1,24 @@
+# g6 RoCE vs iWARP under loss, x86_64 (colima-mira-amd64, 200 Mb/s sim), accepted run (2 of 2 PASS; the other: growth x3.14, RoCE keeps 24.9%, iWARP 78.5%)
+# date: 2026-12-07 IST; commit a4039e8 (growth threshold then 2x, now 1.5x)
+# images (tag p6t7 = mira-host:dev plus the current mira-dev and mira-host-init; switch = mira-switch:dev):
+#   host sha256:a1df46c0cc1d5766fe2a9c2177539826655239b69fbfb0b52ca00ee9405983f6
+#   switch sha256:e78a89f68978fa9050889b39155b549763d66618db7f5c8b88d1b82816f1c713
+# kernel: 7.3.6-070306-generic
+
+=== g6 RoCE vs iWARP under loss: x86_64 via 'docker --context colima-mira-amd64', port speed 200 Mb/s, 8s tests, losses [0 0.1 1 3], lab g6-x8664-99800 ===
+PASS  lab ready (swd up, c1 reaches c2 over both NICs, rxe on eth1 and siw on eth2) (after 2s)
+loss 0%: RoCE 19.54 MiB/s, iWARP 18.35 MiB/s, iWARP/RoCE 0.94, TCP retransmits (iWARP run) 18
+loss 0.1%: RoCE 20.08 MiB/s, iWARP 17.34 MiB/s, iWARP/RoCE 0.86, TCP retransmits (iWARP run) 131
+loss 1%: RoCE 4.59 MiB/s, iWARP 11.44 MiB/s, iWARP/RoCE 2.49, TCP retransmits (iWARP run) 864
+loss 3%: RoCE 1 MiB/s, iWARP 3.13 MiB/s, iWARP/RoCE 3.13, TCP retransmits (iWARP run) 1463
+summary: RoCE keeps 23.5% at 1% loss, iWARP keeps 62.3%; iWARP/RoCE ratio 0.94 at 0% -> 2.49 at 1% (x2.65)
+rxe c2 out_of_seq_request during the 1% RoCE run: 363; TcpRetransSegs iWARP run: 0% 18, 1% 864
+PASS  both baselines carry traffic at 0% loss (RoCE 19.54 iWARP 18.35 MiB/s)
+PASS  both transports fill their port: the slower baseline is at least 30% of the faster (iWARP/RoCE 0.94)
+PASS  RoCE at 1% loss keeps less than 50% of its 0% bandwidth (23.5%)
+PASS  iWARP at 1% loss keeps more than 25% of its 0% bandwidth (62.3%)
+PASS  iWARP/RoCE ratio at 1% is at least 2 times the ratio at 0% (x2.65)
+PASS  go-back-N in the rxe counters (out_of_seq_request on c2 grew during the 1% RoCE run) (+363)
+PASS  TCP repaired the iWARP loss (TcpRetransSegs at 1% above 3 x the 0% run + 10) (0%: 18, 1%: 864)
+
+g6-roce-iwarp-loss (x86_64): PASS

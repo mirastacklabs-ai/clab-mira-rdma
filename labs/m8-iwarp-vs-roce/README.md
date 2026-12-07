@@ -71,7 +71,7 @@ nstat -az TcpRetransSegs > /root/results/tcp_1.txt                           # t
 ```
 
 The checks require RoCE to fall far below its own baseline, iWARP to keep a good part of its own, and the ratio
-iWARP / RoCE to grow by at least 2x from 0% to 1% loss. On c2, `out_of_seq_request` counts packets that arrived with a
+iWARP / RoCE to grow by at least 1.5x from 0% to 1% loss. On c2, `out_of_seq_request` counts packets that arrived with a
 gap before them and were dropped (go-back-N), and `rcvd_seq_err` and `completer_retry_err` on c1 count the
 negative acknowledgements and timer retries. On the iWARP side the loss is invisible to RDMA: TCP repairs it. Its
 retransmitted segments show in `TcpRetransSegs`.

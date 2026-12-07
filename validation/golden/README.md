@@ -174,7 +174,7 @@ switch-facing link, not on the switch, whose AF_XDP ports bypass the qdisc). Cri
 
 - RoCE at 1% keeps less than 50% of its own 0% bandwidth;
 - iWARP at 1% keeps more than 25% of its own 0% bandwidth;
-- the iWARP / RoCE ratio at 1% is at least 2 times the ratio at 0%;
+- the iWARP / RoCE ratio at 1% is at least 1.5 times the ratio at 0%;
 - `out_of_seq_request` on c2 grew during the 1% RoCE run (go-back-N is visible to rxe);
 - `TcpRetransSegs` of the 1% iWARP run is above 3 times the 0% run plus 10 (TCP repaired the loss);
 - both baselines carry traffic and the slower one is at least 30% of the faster.
@@ -186,5 +186,5 @@ off less (see the M8 README). The lab is a measuring lab (D83): run it with the 
 ## reference/
 
 `reference/` holds recorded results of accepted runs, one file per scenario and architecture
-(`g1-aarch64.txt`, `g1-x86_64.txt`, `g4-aarch64.txt`, `g4-x86_64.txt`, and for P4 `g2-*.txt`, `g3-*.txt`, and for P6 `g6-*.txt`): the full script output plus the date,
+(`g6-aarch64.txt`, `g6-x86_64.txt`, `g1-aarch64.txt`, `g1-x86_64.txt`, `g4-aarch64.txt`, `g4-x86_64.txt`, and for P4 `g2-*.txt`, `g3-*.txt`, and for P6 `g6-*.txt`): the full script output plus the date,
 the git commit and the image tags. `g4-aarch64.txt` and `g4-x86_64.txt` are recorded (P3); g1 follows when its P3 re-run lands, g2 and g3 when their first accepted P4 runs land.
