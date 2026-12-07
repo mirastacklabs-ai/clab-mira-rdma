@@ -161,6 +161,18 @@ check "RP: rate cut (rate_cuts > 0, every limited flow below line)" \
   "rate_cuts=$CUTS flows=$NFLOWS max_rc=${MAXRC}kb/s (${SHARE_PCT}% of line) slots_full=$SLOTS_FULL"
 check "RP: ECT(0) set on Not-ECT RoCEv2 (ect_set > 0)" "$(rc "${ECTSET:-0}" -gt 0)" "ect_set=$ECTSET"
 
+# P5 (D64, D67): the host exporter shows the same CNP counters on :9102/metrics (the container has python3, no curl)
+mval() { # mval <host> <metric>: sum of all series of <metric> scraped from the host's exporter (integer part)
+  hx "$1" python3 -c '
+import sys, urllib.request
+t = urllib.request.urlopen("http://127.0.0.1:9102/metrics", timeout=5).read().decode()
+print(int(sum(float(l.rsplit(" ", 1)[1]) for l in t.splitlines() if l.startswith(sys.argv[1] + "{") or l.startswith(sys.argv[1] + " "))))' \
+    "$2" 2>/dev/null
+}
+EXP_SENT=$(mval h2 mira_host_cnp_sent_total); EXP_RX=$(mval h1 mira_host_cnp_rx_total)
+check "exporter: :9102/metrics shows mira_host_cnp_sent_total on the receiver and mira_host_cnp_rx_total on the sender (> 0)" \
+  "$(rc "${EXP_SENT:-0}" -gt 0 -a "${EXP_RX:-0}" -gt 0)" "h2 cnp_sent=${EXP_SENT:-?} h1 cnp_rx=${EXP_RX:-?}"
+
 # --- CE stops: the same connection must recover to >= 95% of line -------------------------------------------------------
 cli config queue 'Ethernet4|3' --wred-profile none
 rec=1; best=0; t=0
