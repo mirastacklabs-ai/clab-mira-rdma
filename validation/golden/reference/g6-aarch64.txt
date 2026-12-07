@@ -1,24 +1,24 @@
-# g6 RoCE vs iWARP under loss, aarch64 (colima-mira, 1000 Mb/s sim), accepted run (2 of 2 PASS; the other: growth x20.5, RoCE keeps 4.8%, iWARP 98.7%)
-# date: 2026-12-07 IST; commit a4039e8 (growth threshold then 2x, now 1.5x)
-# images (tag p6t7 = mira-host:dev plus the current mira-dev and mira-host-init; switch = mira-switch:dev):
-#   host sha256:f3341691d145f23578017aece01be636b6d488728cfdb04cd48847532588fbc7
-#   switch sha256:f14b23cdf1e93a62cbc830cde0ba8503014680b824b49043fe21db2229a11ebc
+# g6 RoCE vs iWARP under loss, aarch64 (colima-mira, 1000 Mb/s sim), accepted run (1 of 1 PASS), re-recorded after QA R2
+# date: 2026-12-07 IST; commit bf6536b (nstat -z deltas, empty-result check)
+# images (tag p6r2: host = mira-host:p6t10, switch = mira-switch built from this tree):
+#   switch image id (host: tag p6t10) 774dfcacedfd
 # kernel: 7.3.6-070306-generic
 
-=== g6 RoCE vs iWARP under loss: aarch64 via 'docker --context colima-mira', port speed 1000 Mb/s, 8s tests, losses [0 0.1 1 3], lab g6-aarch64-12244 ===
+=== g6 RoCE vs iWARP under loss: aarch64 via 'docker --context colima-mira', port speed 1000 Mb/s, 8s tests, losses [0 0.1 1 3], lab g6-aarch64-33722 ===
 PASS  lab ready (swd up, c1 reaches c2 over both NICs, rxe on eth1 and siw on eth2) (after 2s)
-loss 0%: RoCE 110.72 MiB/s, iWARP 110.92 MiB/s, iWARP/RoCE 1.00, TCP retransmits (iWARP run) 140
-loss 0.1%: RoCE 79.12 MiB/s, iWARP 110.71 MiB/s, iWARP/RoCE 1.40, TCP retransmits (iWARP run) 804
-loss 1%: RoCE 4.55 MiB/s, iWARP 110.89 MiB/s, iWARP/RoCE 24.37, TCP retransmits (iWARP run) 7143
-loss 3%: RoCE 0.77 MiB/s, iWARP 66.64 MiB/s, iWARP/RoCE 86.55, TCP retransmits (iWARP run) 18748
-summary: RoCE keeps 4.1% at 1% loss, iWARP keeps 100.0%; iWARP/RoCE ratio 1.00 at 0% -> 24.37 at 1% (x24.37)
-rxe c2 out_of_seq_request during the 1% RoCE run: 426; TcpRetransSegs iWARP run: 0% 140, 1% 7143
-PASS  both baselines carry traffic at 0% loss (RoCE 110.72 iWARP 110.92 MiB/s)
+loss 0%: RoCE 110.75 MiB/s, iWARP 110.61 MiB/s, iWARP/RoCE 1.00, TCP retransmits (iWARP run) 139
+loss 0.1%: RoCE 82.64 MiB/s, iWARP 111 MiB/s, iWARP/RoCE 1.34, TCP retransmits (iWARP run) 617
+loss 1%: RoCE 3.33 MiB/s, iWARP 109.84 MiB/s, iWARP/RoCE 32.98, TCP retransmits (iWARP run) 6645
+loss 3%: RoCE 0.89 MiB/s, iWARP 45.94 MiB/s, iWARP/RoCE 51.62, TCP retransmits (iWARP run) 9009
+summary: RoCE keeps 3.0% at 1% loss, iWARP keeps 99.3%; iWARP/RoCE ratio 1.00 at 0% -> 32.98 at 1% (x32.98)
+rxe c2 out_of_seq_request during the 1% RoCE run: 386; TcpRetransSegs iWARP run: 0% 139, 1% 6645
+PASS  both baselines carry traffic at 0% loss (RoCE 110.75 iWARP 110.61 MiB/s)
 PASS  both transports fill their port: the slower baseline is at least 30% of the faster (iWARP/RoCE 1.00)
-PASS  RoCE at 1% loss keeps less than 50% of its 0% bandwidth (4.1%)
-PASS  iWARP at 1% loss keeps more than 25% of its 0% bandwidth (100.0%)
-PASS  iWARP/RoCE ratio at 1% is at least 1.5 times the ratio at 0% (x24.37)
-PASS  go-back-N in the rxe counters (out_of_seq_request on c2 grew during the 1% RoCE run) (+426)
-PASS  TCP repaired the iWARP loss (TcpRetransSegs at 1% above 3 x the 0% run + 10) (0%: 140, 1%: 7143)
+PASS  the 1% RoCE and iWARP runs both produced a result (RoCE 0, iWARP 0 (0 = result))
+PASS  RoCE at 1% loss keeps less than 50% of its 0% bandwidth (3.0%)
+PASS  iWARP at 1% loss keeps more than 25% of its 0% bandwidth (99.3%)
+PASS  iWARP/RoCE ratio at 1% is at least 1.5 times the ratio at 0% (x32.98)
+PASS  go-back-N in the rxe counters (out_of_seq_request on c2 grew during the 1% RoCE run) (+386)
+PASS  TCP repaired the iWARP loss (TcpRetransSegs at 1% above 3 x the 0% run + 10) (0%: 139, 1%: 6645)
 
 g6-roce-iwarp-loss (aarch64): PASS
