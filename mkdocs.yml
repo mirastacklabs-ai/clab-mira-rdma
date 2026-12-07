@@ -1,5 +1,6 @@
 site_name: clab-mira-rdma
 site_description: Containerlab platform for learning RDMA (RoCEv2, PFC, ECN/DCQCN) fabrics for AI workloads
+site_url: https://mirastacklabs-ai.github.io/clab-mira-rdma/
 repo_url: https://github.com/mirastacklabs-ai/clab-mira-rdma
 repo_name: mirastacklabs-ai/clab-mira-rdma
 edit_uri: edit/main/docs/
@@ -33,6 +34,10 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Getting started: getting-started.md
+  - Install:
+      - install/index.md
+      - macOS (Colima VMs): install/macos.md
+      - Linux (native): install/linux.md
   - Labs:
       - labs/index.md
       - "M0: RDMA fundamentals": labs/m0-rdma-basics.md
@@ -47,6 +52,31 @@ nav:
       - Open a lab in TopoViewer: gui/topoviewer.md
       - Telemetry and dashboards: gui/grafana.md
       - Lab panel: gui/panel.md
-  - Releasing: release.md
-  - Engineering plan: plan.md
-  - P1 spec: specs/p1-mvp.md
+  - Reference:
+      - reference/index.md
+      - mira CLI: reference/cli.md
+      - mira-cli (switch): reference/mira-cli.md
+      - CONFIG_DB schema: reference/config-db.md
+      - Metrics: reference/metrics.md
+      - Host tools: reference/host-tools.md
+      - mira-traffic: reference/mira-traffic.md
+      - Environment variables: reference/env.md
+  - Troubleshooting: troubleshooting.md
+  - FAQ: faq.md
+  - Compatibility: compatibility.md
+  - Changelog: changelog.md
+  - Release: release.md
+
+# Built into the site (links between them work) but not listed in the navigation. They stay in the repo.
+not_in_nav: |
+  /plan.md
+  /handoff.md
+  /specs/
+  /findings/
+  /diagrams/README.md
+
+# Versioned publishing (mike, plan D79): the version selector reads versions.json on gh-pages.
+extra:
+  version:
+    provider: mike
+    default: latest
