@@ -1,4 +1,4 @@
-# Golden scenarios (P3: scenarios 1 and 4; P4: scenarios 2 and 3; P6: scenario 5)
+# Golden scenarios (P3: scenarios 1 and 4; P4: scenarios 2 and 3; P6: scenarios 5 and 6)
 
 Golden scenarios are end-to-end runs with a known qualitative result (plan section 9). Each script deploys a throwaway
 lab, runs the scenario, prints the measured values and `PASS` or `FAIL` against relative criteria (ratios and
@@ -163,8 +163,28 @@ Criteria are relative counts within one run (D82), not rates. Also checked: the 
 underlay converged. The M6 lab's task 4 teaches the same fix. Run it like the others
 (`MIRA_ARCH=x86_64 validation/golden/g5-ecmp-polarisation.sh`); about 3 minutes per run.
 
+## g6: RoCE against iWARP under loss
+
+Topology: the M8 lab (`labs/m8-iwarp-vs-roce`, copied under a unique name): `c1` and `c2` are dual-NIC hosts, `eth1` a
+soft-RoCE device (rxe) and `eth2` a soft-iWARP device (siw), through one `leaf1`, no PFC. The same `ib_write_bw` runs
+c1 to c2 over each transport, one after the other, at 0%, 0.1%, 1% and 3% random loss (`LOSSES`, default `0 0.1 1 3`;
+0 and 1 are required). Loss is `netem` on `eth1` and `eth2` of both hosts: each host drops that share of the packets it
+sends, so the data and the acknowledgements of both transports are hit equally (the loss is on the host side of the
+switch-facing link, not on the switch, whose AF_XDP ports bypass the qdisc). Criteria, all relative within the run (D82):
+
+- RoCE at 1% keeps less than 50% of its own 0% bandwidth;
+- iWARP at 1% keeps more than 25% of its own 0% bandwidth;
+- the iWARP / RoCE ratio at 1% is at least 2 times the ratio at 0%;
+- `out_of_seq_request` on c2 grew during the 1% RoCE run (go-back-N is visible to rxe);
+- `TcpRetransSegs` of the 1% iWARP run is above 3 times the 0% run plus 10 (TCP repaired the loss);
+- both baselines carry traffic and the slower one is at least 30% of the faster.
+
+The 0.1% and 3% points are printed as information. Environment as g1 plus `SECS` (length of one test, default 8) and
+`LOSSES`. This is rxe's go-back-N against Linux TCP, in software: modern RoCE NICs with selective retransmission fall
+off less (see the M8 README). The lab is a measuring lab (D83): run it with the VM to itself.
+
 ## reference/
 
 `reference/` holds recorded results of accepted runs, one file per scenario and architecture
-(`g1-aarch64.txt`, `g1-x86_64.txt`, `g4-aarch64.txt`, `g4-x86_64.txt`, and for P4 `g2-*.txt`, `g3-*.txt`): the full script output plus the date,
+(`g1-aarch64.txt`, `g1-x86_64.txt`, `g4-aarch64.txt`, `g4-x86_64.txt`, and for P4 `g2-*.txt`, `g3-*.txt`, and for P6 `g6-*.txt`): the full script output plus the date,
 the git commit and the image tags. `g4-aarch64.txt` and `g4-x86_64.txt` are recorded (P3); g1 follows when its P3 re-run lands, g2 and g3 when their first accepted P4 runs land.
