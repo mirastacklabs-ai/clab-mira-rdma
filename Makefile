@@ -170,12 +170,29 @@ _need-cli:
 MIRA_HOST_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-host:dev
 
 .PHONY: image-mira-host image-push smoke-p0 smoke-all hooks
+.PHONY: ibfab-dist ibfab-dist-colima image-mira-ibsim
 
 # Context is the repo root (rp/ is reachable for BIN=build). Local builds use the prebuilt, cross-compiled rp/pfc binaries.
 HOST_BUILD = -f images/mira-host/Dockerfile --build-arg BIN=prebuilt -t $(MIRA_HOST_IMAGE) .
 
 image-mira-host: ## Build the mira-host image for the local arch from `make rp-build` output (DOCKER="docker --context colima-mira")
 	$(DOCKER) build $(HOST_BUILD)
+
+# mira-ibsim (P6, D77): the simulated InfiniBand fabric image. mira-ibfab is cross-compiled once on the `colima` context
+# (static Go, no QEMU) into images/mira-ibsim/dist/<arch>/; every VM then builds the image from it (BIN=prebuilt).
+MIRA_IBSIM_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-ibsim:dev
+IBSIM_BUILD = -f images/mira-ibsim/Dockerfile --build-arg BIN=prebuilt -t $(MIRA_IBSIM_IMAGE) .
+
+ibfab-dist: _need-cli ## Cross-compile mira-ibfab (static, linux/arm64+amd64) into images/mira-ibsim/dist/<arch>/
+	@for a in arm64 amd64; do mkdir -p images/mira-ibsim/dist/$$a; echo "build mira-ibfab-$$a"; \
+	  $(GO_RUN) -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=$$a $(GO_IMAGE) \
+	  go build -trimpath -buildvcs=false -ldflags "-s -w" -o ../images/mira-ibsim/dist/$$a/mira-ibfab ./cmd/mira-ibfab || exit 1; done
+
+ibfab-dist-colima: override DOCKER = docker --context colima
+ibfab-dist-colima: ibfab-dist
+
+image-mira-ibsim: ibfab-dist-colima ## Build the mira-ibsim image for the local arch (DOCKER="docker --context colima-mira[-amd64]")
+	$(DOCKER) build $(IBSIM_BUILD)
 
 IMAGE_REPOS ?= ghcr.io/mirastacklabs-ai/mira-host docker.io/mirastack/mira-host
 BUILDER     ?= mira-multiarch
@@ -217,14 +234,15 @@ mira-host-bin: _need-cli ## Build only the mira binary for this host (cli/bin/mi
 	$(GO_RUN) -e CGO_ENABLED=0 -e GOOS=$(HOST_OS) -e GOARCH=$(HOST_ARCH) $(GO_IMAGE) \
 	  go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$(VERSION)" -o bin/mira-$(HOST_OS)-$(HOST_ARCH) ./cmd/mira
 
-labs-verify: mira-host-bin swd-dist-colima rp-dist-colima ## Build mira-host and mira-switch in one lab VM (MIRA_ARCH=aarch64|x86_64) and run `mira lab verify --all` there
+labs-verify: mira-host-bin swd-dist-colima rp-dist-colima ibfab-dist-colima ## Build mira-host, mira-switch and mira-ibsim in one lab VM (MIRA_ARCH=aarch64|x86_64) and run `mira lab verify --all` there
 	@command -v colima >/dev/null || { echo "labs-verify: colima not found on PATH"; exit 1; }; \
 	case "$(MIRA_ARCH)" in aarch64) p=mira;; x86_64) p=mira-amd64;; *) echo "labs-verify: unknown MIRA_ARCH $(MIRA_ARCH)"; exit 2;; esac; \
 	echo "=== labs-verify: $(MIRA_ARCH) (profile $$p) ==="; \
 	env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) vm/colima/mira-vm.sh up \
 	  && docker --context colima-$$p build $(HOST_BUILD) \
 	  && docker --context colima-$$p build $(SWITCH_BUILD) \
-	  && MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p
+	  && docker --context colima-$$p build $(IBSIM_BUILD) \
+	  && MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) MIRA_IBSIM_IMAGE=$(MIRA_IBSIM_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p
 
 swd-it: swd-dist-colima rp-dist-colima ## swd component tests (ETS, strict, ECN, tail drops) in one lab VM (MIRA_ARCH=aarch64|x86_64)
 	@case "$(MIRA_ARCH)" in aarch64) p=mira;; x86_64) p=mira-amd64;; *) echo "swd-it: unknown MIRA_ARCH $(MIRA_ARCH)"; exit 2;; esac; \
@@ -247,13 +265,14 @@ obs-it: mira-host-bin swd-dist-colima rp-dist-colima ## P5 telemetry gate: M3 wi
 	  && docker --context colima-$$p build $(SWITCH_BUILD) \
 	  && env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) MIRA_BIN=$(CURDIR)/$(MIRA_BIN) DOCKER="docker --context colima-$$p" validation/p5-obs/obs-it.sh
 
-smoke-all: mira-host-bin swd-dist-colima rp-dist-colima ## Per existing lab VM, legs in parallel: build mira-host and mira-switch, P0 smoke, swd-it, rp-it, obs-it, `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1; logs in .smoke/)
+smoke-all: mira-host-bin swd-dist-colima rp-dist-colima ibfab-dist-colima ## Per existing lab VM, legs in parallel: build mira-host, mira-switch and mira-ibsim, P0 smoke, swd-it, rp-it, obs-it, `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1; logs in .smoke/)
 	@command -v colima >/dev/null || { echo "smoke-all: colima not found on PATH"; exit 1; }; \
 	rc=0; ran=0; summary=""; legs=""; mkdir -p .smoke; \
 	leg() { a=$$1; p=$$2; r=.smoke/$$a.res; printf "" > $$r; \
 	  if env -u MIRA_PROFILE MIRA_ARCH=$$a vm/colima/mira-vm.sh up \
 	     && docker --context colima-$$p build $(HOST_BUILD) \
 	     && docker --context colima-$$p build $(SWITCH_BUILD) \
+	     && docker --context colima-$$p build $(IBSIM_BUILD) \
 	     && env -u MIRA_PROFILE DOCKER="docker --context colima-$$p" labs/p0-smoke/smoke.sh; \
 	  then echo "$$a smoke: PASS" >> $$r; \
 	    if env -u MIRA_PROFILE MIRA_ARCH=$$a DOCKER="docker --context colima-$$p" validation/p2-switch/swd-it.sh; \
@@ -262,7 +281,7 @@ smoke-all: mira-host-bin swd-dist-colima rp-dist-colima ## Per existing lab VM, 
 	    then echo "$$a rp-it: PASS" >> $$r; else echo "$$a rp-it: FAIL" >> $$r; fi; \
 	    if env -u MIRA_PROFILE MIRA_ARCH=$$a MIRA_BIN=$(CURDIR)/$(MIRA_BIN) DOCKER="docker --context colima-$$p" validation/p5-obs/obs-it.sh; \
 	    then echo "$$a obs-it: PASS" >> $$r; else echo "$$a obs-it: FAIL" >> $$r; fi; \
-	    if MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p; \
+	    if MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) MIRA_IBSIM_IMAGE=$(MIRA_IBSIM_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p; \
 	    then echo "$$a labs:  PASS" >> $$r; else echo "$$a labs:  FAIL" >> $$r; fi; \
 	  else echo "$$a smoke: FAIL" >> $$r; echo "$$a labs:  NOT RUN (smoke failed)" >> $$r; fi; }; \
 	for a in $(SMOKE_ARCHES); do \

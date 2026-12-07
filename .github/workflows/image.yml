@@ -1,11 +1,13 @@
 name: image
 
-# mira-host and mira-switch images (matrix over the image name): PRs build only; main publishes :edge/:sha-<short>;
+# mira-host, mira-switch and mira-ibsim images (matrix over the image name): PRs build only; main publishes
+# :edge/:sha-<short>;
 # vX.Y.Z tags publish :X.Y.Z, :X.Y, :latest.
 # Registries: ghcr.io/mirastacklabs-ai/<image> always; docker.io/mirastack/<image> when the Docker Hub secrets are set.
 # mira-switch compiles mira-swd and mira-host compiles the rp/pfc host PFC agent in their multi-stage Dockerfiles
 # (BIN=build) on the native runner of each arch; the build context is the repo root and the toolchain image
-# (images/dev/rust-bpf, images/dev/bpf-c) comes from a throwaway local registry.
+# (images/dev/rust-bpf, images/dev/bpf-c) comes from a throwaway local registry. mira-ibsim compiles only the static Go
+# generator mira-ibfab (BIN=build), so it needs no toolchain image.
 # Plan decisions D14, D15, D16, D18.
 
 on:
@@ -13,6 +15,9 @@ on:
     paths:
       - "images/mira-host/**"
       - "images/mira-switch/**"
+      - "images/mira-ibsim/**"
+      - "cli/cmd/mira-ibfab/**"
+      - "cli/internal/ibfab/**"
       - "images/dev/rust-bpf/**"
       - "images/dev/bpf-c/**"
       - "swd/**"
@@ -24,6 +29,9 @@ on:
     paths:
       - "images/mira-host/**"
       - "images/mira-switch/**"
+      - "images/mira-ibsim/**"
+      - "cli/cmd/mira-ibfab/**"
+      - "cli/internal/ibfab/**"
       - "images/dev/rust-bpf/**"
       - "images/dev/bpf-c/**"
       - "swd/**"
@@ -95,6 +103,26 @@ jobs:
             platform: linux/arm64
             runner: ubuntu-24.04-arm
             arch: arm64
+          - image: mira-ibsim
+            context: .
+            file: images/mira-ibsim/Dockerfile
+            build_args: |
+              BIN=build
+            toolchain: ""
+            dev_image: ""
+            platform: linux/amd64
+            runner: ubuntu-24.04
+            arch: amd64
+          - image: mira-ibsim
+            context: .
+            file: images/mira-ibsim/Dockerfile
+            build_args: |
+              BIN=build
+            toolchain: ""
+            dev_image: ""
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
     env:
       PUBLISH: ${{ github.event_name != 'pull_request' }}
       GHCR_IMAGE: ghcr.io/mirastacklabs-ai/${{ matrix.image }}
@@ -107,12 +135,15 @@ jobs:
         with:
           driver-opts: network=host # lets buildkit reach the local toolchain registry
 
-      # Both images compile from source: build the pinned toolchain image once per job and hand it to the Dockerfile via
-      # a throwaway local registry (buildkit's docker-container driver cannot see locally built images).
+      # mira-host and mira-switch compile from source: build the pinned toolchain image once per job and hand it to the
+      # Dockerfile via a throwaway local registry (buildkit's docker-container driver cannot see locally built images).
+      # mira-ibsim has no toolchain image: its Go stage comes from the Dockerfile itself.
       - name: Start local registry
+        if: matrix.toolchain != ''
         run: docker run -d --name registry -p 5000:5000 registry:2.8.3
 
       - name: Build toolchain image
+        if: matrix.toolchain != ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.toolchain }}
@@ -185,7 +216,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [mira-host, mira-switch]
+        image: [mira-host, mira-switch, mira-ibsim]
     env:
       GHCR_IMAGE: ghcr.io/mirastacklabs-ai/${{ matrix.image }}
       HUB_IMAGE: docker.io/mirastack/${{ matrix.image }}
