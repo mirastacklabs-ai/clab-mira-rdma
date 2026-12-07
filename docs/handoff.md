@@ -29,9 +29,18 @@ P5 tasks (spec [specs/p5-observability.md](specs/p5-observability.md) §9), 2026
 |---|---|---|
 | — | Spec, D64–D75 (plan §14) | Done |
 | T1 | Spike: Grafana 13 Canvas data-driven connections, Lima port forward, image digests | Done ([finding](findings/p5-canvas-spike.md)): Canvas works, no Node Graph fallback |
-| T2 | `mira-host-exporter` (`:9102`) | Running |
-| T3, T4 | Telemetry injection (arm64 VM), dashboard bundles (containers) | Running |
-| T5–T9 | Topology generator, lab panel, `obs-it`, TopoViewer pack, docs | Queued |
+| T2 | `mira-host-exporter` (`:9102`), supervised in `mira-host-init` | Done (`17244f6`, F2 `7b6546f`); rdma counters via `rdma -j statistic` (no sysfs hw_counters on 7.3.6) |
+| T3 | Telemetry injection in `lab start` (`--no-telemetry`), never in verify | Done (`582a255`, `e206468` latency offset, F1 `08dede0`) |
+| T4 | Dashboards Fabric, Lossless Health, Congestion Control, Per-Flow (`gui/`) | Done (`ce9348b`) |
+| T5 | Generated Topology overlay (Canvas), lab annotations + `graph-icon` | Done (`4a34e6a`, polish F2 `7b6546f`); verified on arm64 M3 incast |
+| T6 | `lab status --json`, check results in state, `mira lab panel` | Done (`5641bea`, F1 `08dede0`) |
+| R1/R2 | QA: exporter/telemetry/dashboards (Sonnet), panel HTTP (Opus) | Done: 0 P0/P1; 6 P2 + P3s fixed in F1/F2 |
+| T7 | `obs-it` + `rp-it` exporter step; `smoke-all` leg | Done (`a091705`, `b6c4cdf`); obs-it 2/2 amd64 (~1 min) |
+| T8 | TopoViewer node templates + docs | Done (`13daca8`) |
+| T9 | Docs: dashboards, panel, real vs modelled, spec §12 as-built | Done (`2535f06`) |
+| Infra | amd64 VM DNS: stale resolv.conf pointed at dead 192.168.5.5; `mira-vm.sh up` now repairs it, `status` shows `dns:` | Done (`e05c42d`) |
+| Gate | `caffeinate -i make smoke-all`, both VMs (now with obs-it) | PASS at `b6c4cdf` (10:35), all 10 legs; no D63 WARN on amd64 |
+| Rel | PR, CI, merge (user OK), tag `v0.5.0-alpha.1`, publish | Queued |
 | — | Upstream question (D74): posted by the user as [containerlab-app#178](https://github.com/srl-labs/containerlab-app/issues/178) and [containerlab#3674](https://github.com/srl-labs/containerlab/issues/3674) (2026-12-07); check for replies, P5 doesn't wait | Done |
 
 P4 tasks (spec [specs/p4-dcqcn.md](specs/p4-dcqcn.md) §8), final 2026-12-07:
