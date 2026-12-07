@@ -196,7 +196,7 @@ func AppendNodes(topo []byte, grafanaPort int) ([]byte, []Target, error) {
 	nodes.Content = append(nodes.Content,
 		scalar(vmNode), mustNode(map[string]any{
 			"image": VMImage,
-			"cmd":   "-promscrape.config=/etc/mira/scrape.yml -retentionPeriod=1d -httpListenAddr=:" + strconv.Itoa(vmPort),
+			"cmd":   "-promscrape.config=/etc/mira/scrape.yml -retentionPeriod=1d -search.latencyOffset=1s -httpListenAddr=:" + strconv.Itoa(vmPort),
 			"binds": []string{"./" + rootDir + "/" + scrapeFile + ":/etc/mira/" + scrapeFile + ":ro"},
 		}, "image", "cmd", "binds"),
 		scalar(grafanaNode), mustNode(map[string]any{

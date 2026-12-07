@@ -84,7 +84,7 @@ topology:
         - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; jq --argjson d ${MIRA_PORT_SPEED:-1000} --arg k ingress --arg m dynamic --arg z 83886 '.PORT.Ethernet8.speed = ($d / 4 | floor | tostring) | if $d < 1000 then .BUFFER_POOL.ingress_lossless_pool = {type:$k,mode:$m,size:$z} else . end' /run/mira/config_db.default.json > /tmp/bottleneck.json && mira-cli config reload /tmp/bottleneck.json && for p in Ethernet0 Ethernet4 Ethernet8 Ethernet12; do mira-cli config interface pfc priority $p 3 on; done"
     vm:
       image: victoriametrics/victoria-metrics@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20
-      cmd: -promscrape.config=/etc/mira/scrape.yml -retentionPeriod=1d -httpListenAddr=:8428
+      cmd: -promscrape.config=/etc/mira/scrape.yml -retentionPeriod=1d -search.latencyOffset=1s -httpListenAddr=:8428
       binds:
         - "./telemetry/scrape.yml:/etc/mira/scrape.yml:ro"
     grafana:
