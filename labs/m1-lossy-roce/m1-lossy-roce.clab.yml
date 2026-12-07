@@ -9,24 +9,28 @@ topology:
     image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
   nodes:
     h1:
+      labels: {graph-icon: host}
       env: {MIRA_RDMA: rxe}
       exec:
         - ip addr add 10.0.1.1/24 dev eth1
         - ip link set eth1 up
         - mkdir -p /root/results
     h2:
+      labels: {graph-icon: host}
       env: {MIRA_RDMA: rxe}
       exec:
         - ip addr add 10.0.2.1/24 dev eth1
         - ip link set eth1 up
         - mkdir -p /root/results
     h3:
+      labels: {graph-icon: host}
       env: {MIRA_RDMA: rxe}
       exec:
         - ip addr add 10.0.3.1/24 dev eth1
         - ip link set eth1 up
         - mkdir -p /root/results
     r1:
+      labels: {graph-icon: switch}
       env: {MIRA_RDMA: none}
       exec:
         - sysctl -w net.ipv4.ip_forward=1

@@ -1,0 +1,68 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "r1",
+      "icon": "leaf",
+      "position": {
+        "x": 400,
+        "y": 100
+      },
+      "group": "switches",
+      "level": "1"
+    },
+    {
+      "id": "h1",
+      "icon": "server",
+      "position": {
+        "x": 200,
+        "y": 300
+      },
+      "group": "hosts",
+      "level": "2"
+    },
+    {
+      "id": "h2",
+      "icon": "server",
+      "position": {
+        "x": 400,
+        "y": 300
+      },
+      "group": "hosts",
+      "level": "2"
+    },
+    {
+      "id": "h3",
+      "icon": "server",
+      "position": {
+        "x": 600,
+        "y": 300
+      },
+      "group": "hosts",
+      "level": "2"
+    }
+  ],
+  "groupStyleAnnotations": [
+    {
+      "id": "switches:1",
+      "name": "switches",
+      "level": "1",
+      "position": {
+        "x": 300,
+        "y": 40
+      },
+      "width": 200,
+      "height": 120
+    },
+    {
+      "id": "hosts:2",
+      "name": "hosts",
+      "level": "2",
+      "position": {
+        "x": 100,
+        "y": 240
+      },
+      "width": 600,
+      "height": 120
+    }
+  ]
+}

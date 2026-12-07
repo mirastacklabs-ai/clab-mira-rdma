@@ -1,0 +1,108 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "sw1",
+      "icon": "leaf",
+      "position": {
+        "x": 300,
+        "y": 100
+      },
+      "group": "switches",
+      "level": "1"
+    },
+    {
+      "id": "sw2",
+      "icon": "leaf",
+      "position": {
+        "x": 700,
+        "y": 100
+      },
+      "group": "switches",
+      "level": "1"
+    },
+    {
+      "id": "sw3",
+      "icon": "leaf",
+      "position": {
+        "x": 700,
+        "y": 300
+      },
+      "group": "switches",
+      "level": "1"
+    },
+    {
+      "id": "sw4",
+      "icon": "leaf",
+      "position": {
+        "x": 300,
+        "y": 300
+      },
+      "group": "switches",
+      "level": "1"
+    },
+    {
+      "id": "h1",
+      "icon": "server",
+      "position": {
+        "x": 100,
+        "y": 100
+      },
+      "group": "hosts",
+      "level": "2"
+    },
+    {
+      "id": "h2",
+      "icon": "server",
+      "position": {
+        "x": 900,
+        "y": 100
+      },
+      "group": "hosts",
+      "level": "2"
+    },
+    {
+      "id": "h3",
+      "icon": "server",
+      "position": {
+        "x": 900,
+        "y": 300
+      },
+      "group": "hosts",
+      "level": "2"
+    },
+    {
+      "id": "h4",
+      "icon": "server",
+      "position": {
+        "x": 100,
+        "y": 300
+      },
+      "group": "hosts",
+      "level": "2"
+    }
+  ],
+  "groupStyleAnnotations": [
+    {
+      "id": "switches:1",
+      "name": "switches",
+      "level": "1",
+      "position": {
+        "x": 200,
+        "y": 40
+      },
+      "width": 600,
+      "height": 320
+    },
+    {
+      "id": "hosts:2",
+      "name": "hosts",
+      "level": "2",
+      "position": {
+        "x": 0,
+        "y": 40
+      },
+      "width": 1000,
+      "height": 320
+    }
+  ]
+}

@@ -53,6 +53,7 @@ type Options struct {
 	Getenv     func(string) string
 	Dashboards fs.FS     // fixed dashboard JSON files (*.json, at the FS root or below); may be nil
 	Generate   Generator // may be nil
+	PortSpeed  string    // simulated port speed in Mb/s; when set, the written dashboards use it instead of 1000
 }
 
 // Result tells the caller where Grafana will answer.
@@ -103,6 +104,9 @@ func Inject(o Options) (Result, error) {
 		path.Join(rootDir, scrapeFile):                                 ScrapeConfig(o.Lab, targets),
 		path.Join(rootDir, provisionDir, "datasources", "mira-vm.yml"): Datasource(o.Lab),
 		path.Join(rootDir, provisionDir, "dashboards", "mira.yml"):     DashboardProvider(),
+		// Grafana logs benign errors when these provisioning directories are missing.
+		path.Join(rootDir, provisionDir, "plugins", ".keep"):  nil,
+		path.Join(rootDir, provisionDir, "alerting", ".keep"): nil,
 	}
 	if o.Dashboards != nil {
 		err := fs.WalkDir(o.Dashboards, ".", func(p string, d fs.DirEntry, err error) error {
@@ -113,7 +117,7 @@ func Inject(o Options) (Result, error) {
 			if err != nil {
 				return err
 			}
-			files[path.Join(rootDir, dashboardsDir, path.Base(p))] = b
+			files[path.Join(rootDir, dashboardsDir, path.Base(p))] = WithPortSpeed(b, o.PortSpeed)
 			return nil
 		})
 		if err != nil {
@@ -202,13 +206,14 @@ func AppendNodes(topo []byte, grafanaPort int) ([]byte, []Target, error) {
 		scalar(grafanaNode), mustNode(map[string]any{
 			"image": GrafanaImage,
 			"env": map[string]string{
-				"GF_AUTH_ANONYMOUS_ENABLED":      "true",
-				"GF_AUTH_ANONYMOUS_ORG_ROLE":     "Viewer",
-				"GF_AUTH_BASIC_ENABLED":          "false",
-				"GF_AUTH_DISABLE_LOGIN_FORM":     "true",
-				"GF_SECURITY_ALLOW_EMBEDDING":    "true",
-				"GF_ANALYTICS_REPORTING_ENABLED": "false",
-				"GF_ANALYTICS_CHECK_FOR_UPDATES": "false",
+				"GF_AUTH_ANONYMOUS_ENABLED":          "true",
+				"GF_DASHBOARDS_MIN_REFRESH_INTERVAL": "2s",
+				"GF_AUTH_ANONYMOUS_ORG_ROLE":         "Viewer",
+				"GF_AUTH_BASIC_ENABLED":              "false",
+				"GF_AUTH_DISABLE_LOGIN_FORM":         "true",
+				"GF_SECURITY_ALLOW_EMBEDDING":        "true",
+				"GF_ANALYTICS_REPORTING_ENABLED":     "false",
+				"GF_ANALYTICS_CHECK_FOR_UPDATES":     "false",
 			},
 			"binds": []string{
 				"./" + rootDir + "/" + provisionDir + ":/etc/grafana/provisioning:ro",

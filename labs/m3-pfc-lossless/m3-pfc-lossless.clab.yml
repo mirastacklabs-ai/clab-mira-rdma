@@ -10,6 +10,7 @@ topology:
     kind: linux
   nodes:
     h1:
+      labels: {graph-icon: host}
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
       env:
         MIRA_RDMA: rxe
@@ -20,6 +21,7 @@ topology:
         - ip route replace 10.0.0.0/16 via 10.0.1.254
         - mkdir -p /root/results
     h2:
+      labels: {graph-icon: host}
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
       env:
         MIRA_RDMA: rxe
@@ -30,6 +32,7 @@ topology:
         - ip route replace 10.0.0.0/16 via 10.0.2.254
         - mkdir -p /root/results
     h3:
+      labels: {graph-icon: host}
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
       env:
         MIRA_RDMA: rxe
@@ -40,6 +43,7 @@ topology:
         - ip route replace 10.0.0.0/16 via 10.0.3.254
         - mkdir -p /root/results
     h4:
+      labels: {graph-icon: host}
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
       env:
         MIRA_RDMA: rxe
@@ -50,6 +54,7 @@ topology:
         - ip route replace 10.0.0.0/16 via 10.0.4.254
         - mkdir -p /root/results
     leaf1:
+      labels: {graph-icon: switch}
       image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
       env:
         MIRA_PORTS: eth1,eth2,eth3,eth4

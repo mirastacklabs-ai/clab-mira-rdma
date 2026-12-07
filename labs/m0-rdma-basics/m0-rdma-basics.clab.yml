@@ -10,10 +10,12 @@ topology:
       MIRA_RDMA: rxe
   nodes:
     h1:
+      labels: {graph-icon: host}
       exec:
         - ip link set eth1 up
         - mkdir -p /root/results
     h2:
+      labels: {graph-icon: host}
       exec:
         - ip link set eth1 up
         - mkdir -p /root/results

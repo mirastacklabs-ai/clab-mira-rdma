@@ -14,6 +14,7 @@ topology:
     kind: linux
   nodes:
     h1:
+      labels: {graph-icon: host}
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
       env:
         MIRA_RDMA: rxe
@@ -28,6 +29,7 @@ topology:
         - mkdir -p /root/results
         - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
     h2:
+      labels: {graph-icon: host}
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
       env:
         MIRA_RDMA: rxe
@@ -42,6 +44,7 @@ topology:
         - mkdir -p /root/results
         - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
     h3:
+      labels: {graph-icon: host}
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
       env:
         MIRA_RDMA: rxe
@@ -56,6 +59,7 @@ topology:
         - mkdir -p /root/results
         - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
     h4:
+      labels: {graph-icon: host}
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
       env:
         MIRA_RDMA: rxe
@@ -70,6 +74,7 @@ topology:
         - mkdir -p /root/results
         - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
     leaf1:
+      labels: {graph-icon: switch}
       image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
       env:
         MIRA_PORTS: eth1,eth2,eth3,eth4
@@ -96,6 +101,7 @@ topology:
         GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
         GF_AUTH_BASIC_ENABLED: "false"
         GF_AUTH_DISABLE_LOGIN_FORM: "true"
+        GF_DASHBOARDS_MIN_REFRESH_INTERVAL: "2s"
         GF_SECURITY_ALLOW_EMBEDDING: "true"
       binds:
         - "./telemetry/grafana/provisioning:/etc/grafana/provisioning:ro"

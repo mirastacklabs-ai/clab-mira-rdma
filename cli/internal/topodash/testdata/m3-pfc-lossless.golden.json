@@ -1,0 +1,2086 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": false,
+  "graphTooltip": 0,
+  "links": [
+    {
+      "icon": "dashboard",
+      "keepTime": true,
+      "title": "Fabric",
+      "type": "link",
+      "url": "/d/mira-fabric"
+    },
+    {
+      "icon": "dashboard",
+      "keepTime": true,
+      "title": "Lossless Health",
+      "type": "link",
+      "url": "/d/mira-lossless"
+    },
+    {
+      "icon": "dashboard",
+      "keepTime": true,
+      "title": "Congestion Control",
+      "type": "link",
+      "url": "/d/mira-cc"
+    },
+    {
+      "icon": "dashboard",
+      "keepTime": true,
+      "title": "Per-Flow",
+      "type": "link",
+      "url": "/d/mira-flow"
+    }
+  ],
+  "panels": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mira-vm"
+      },
+      "description": "P: PFC XOFF tx+rx /s. E: ECN marks /s. D: drops /s. C: CNPs received /s (10 s rates, hidden at zero). Red node: PFC watchdog storm. Click a node to open its dashboard.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "max": 100,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 50
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C_h1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: C"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_leaf1_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_leaf1_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_leaf1_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C_h2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: C"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_leaf1_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_leaf1_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_leaf1_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C_h3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: C"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_leaf1_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_leaf1_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_leaf1_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C_h4"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: C"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_leaf1_eth4"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_leaf1_eth4"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_leaf1_eth4"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "storm_leaf1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#2b6cb0",
+                      "value": null
+                    },
+                    {
+                      "color": "#e02f44",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 18,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "infinitePan": false,
+        "inlineEditing": false,
+        "panZoom": false,
+        "root": {
+          "background": {
+            "color": {
+              "fixed": "transparent"
+            }
+          },
+          "border": {
+            "color": {
+              "fixed": "transparent"
+            }
+          },
+          "constraint": {
+            "horizontal": "left",
+            "vertical": "top"
+          },
+          "elements": [
+            {
+              "background": {
+                "color": {
+                  "fixed": "#4a5568"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "h1",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "connections": [
+                {
+                  "color": {
+                    "field": "util_h1_eth1_leaf1_eth1",
+                    "fixed": "#808080"
+                  },
+                  "path": "straight",
+                  "size": {
+                    "field": "util_h1_eth1_leaf1_eth1",
+                    "fixed": 4,
+                    "max": 14,
+                    "min": 4
+                  },
+                  "source": {
+                    "x": 0,
+                    "y": 1
+                  },
+                  "target": {
+                    "x": 0,
+                    "y": -1
+                  },
+                  "targetName": "leaf1"
+                }
+              ],
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Per-Flow",
+                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m3-pfc-lossless-h1:9102"
+                }
+              ],
+              "name": "h1",
+              "placement": {
+                "height": 60,
+                "left": 70,
+                "top": 270,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "#4a5568"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "h2",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "connections": [
+                {
+                  "color": {
+                    "field": "util_h2_eth1_leaf1_eth2",
+                    "fixed": "#808080"
+                  },
+                  "path": "straight",
+                  "size": {
+                    "field": "util_h2_eth1_leaf1_eth2",
+                    "fixed": 4,
+                    "max": 14,
+                    "min": 4
+                  },
+                  "source": {
+                    "x": 0,
+                    "y": 1
+                  },
+                  "target": {
+                    "x": 0,
+                    "y": -1
+                  },
+                  "targetName": "leaf1"
+                }
+              ],
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Per-Flow",
+                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m3-pfc-lossless-h2:9102"
+                }
+              ],
+              "name": "h2",
+              "placement": {
+                "height": 60,
+                "left": 290,
+                "top": 270,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "#4a5568"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "h3",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "connections": [
+                {
+                  "color": {
+                    "field": "util_h3_eth1_leaf1_eth3",
+                    "fixed": "#808080"
+                  },
+                  "path": "straight",
+                  "size": {
+                    "field": "util_h3_eth1_leaf1_eth3",
+                    "fixed": 4,
+                    "max": 14,
+                    "min": 4
+                  },
+                  "source": {
+                    "x": 0,
+                    "y": 1
+                  },
+                  "target": {
+                    "x": 0,
+                    "y": -1
+                  },
+                  "targetName": "leaf1"
+                }
+              ],
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Per-Flow",
+                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m3-pfc-lossless-h3:9102"
+                }
+              ],
+              "name": "h3",
+              "placement": {
+                "height": 60,
+                "left": 510,
+                "top": 270,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "#4a5568"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "h4",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "connections": [
+                {
+                  "color": {
+                    "field": "util_h4_eth1_leaf1_eth4",
+                    "fixed": "#808080"
+                  },
+                  "path": "straight",
+                  "size": {
+                    "field": "util_h4_eth1_leaf1_eth4",
+                    "fixed": 4,
+                    "max": 14,
+                    "min": 4
+                  },
+                  "source": {
+                    "x": 0,
+                    "y": 1
+                  },
+                  "target": {
+                    "x": 0,
+                    "y": -1
+                  },
+                  "targetName": "leaf1"
+                }
+              ],
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Per-Flow",
+                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m3-pfc-lossless-h4:9102"
+                }
+              ],
+              "name": "h4",
+              "placement": {
+                "height": 60,
+                "left": 730,
+                "top": 270,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "field": "storm_leaf1",
+                  "fixed": "#2b6cb0"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "leaf1",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Fabric",
+                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m3-pfc-lossless-leaf1:9101"
+                }
+              ],
+              "name": "leaf1",
+              "placement": {
+                "height": 60,
+                "left": 400,
+                "top": 70,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 12,
+                "text": {
+                  "field": "C_h1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "C_h1",
+              "placement": {
+                "height": 16,
+                "left": 211,
+                "top": 187,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_leaf1_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_leaf1_eth1",
+              "placement": {
+                "height": 16,
+                "left": 290,
+                "top": 123,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_leaf1_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_leaf1_eth1",
+              "placement": {
+                "height": 16,
+                "left": 290,
+                "top": 139,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_leaf1_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_leaf1_eth1",
+              "placement": {
+                "height": 16,
+                "left": 290,
+                "top": 155,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 12,
+                "text": {
+                  "field": "C_h2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "C_h2",
+              "placement": {
+                "height": 16,
+                "left": 335,
+                "top": 200,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_leaf1_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_leaf1_eth2",
+              "placement": {
+                "height": 16,
+                "left": 361,
+                "top": 136,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_leaf1_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_leaf1_eth2",
+              "placement": {
+                "height": 16,
+                "left": 361,
+                "top": 152,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_leaf1_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_leaf1_eth2",
+              "placement": {
+                "height": 16,
+                "left": 361,
+                "top": 168,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 12,
+                "text": {
+                  "field": "C_h3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "C_h3",
+              "placement": {
+                "height": 16,
+                "left": 531,
+                "top": 200,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_leaf1_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_leaf1_eth3",
+              "placement": {
+                "height": 16,
+                "left": 505,
+                "top": 136,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_leaf1_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_leaf1_eth3",
+              "placement": {
+                "height": 16,
+                "left": 505,
+                "top": 152,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_leaf1_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_leaf1_eth3",
+              "placement": {
+                "height": 16,
+                "left": 505,
+                "top": 168,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 12,
+                "text": {
+                  "field": "C_h4",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "C_h4",
+              "placement": {
+                "height": 16,
+                "left": 655,
+                "top": 187,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_leaf1_eth4",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_leaf1_eth4",
+              "placement": {
+                "height": 16,
+                "left": 576,
+                "top": 123,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_leaf1_eth4",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_leaf1_eth4",
+              "placement": {
+                "height": 16,
+                "left": 576,
+                "top": 139,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_leaf1_eth4",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_leaf1_eth4",
+              "placement": {
+                "height": 16,
+                "left": 576,
+                "top": 155,
+                "width": 54
+              },
+              "type": "rectangle"
+            }
+          ],
+          "name": "Element 1",
+          "type": "frame"
+        },
+        "showAdvancedTypes": false
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "100 * max(rate({__name__=~\"mira_port_(rx|tx)_bytes_total\",node=\"leaf1\",port=\"Ethernet0\"}[10s])) * 8 / (1000 * 1e6)",
+          "interval": "2s",
+          "legendFormat": "util_h1_eth1_leaf1_eth1",
+          "range": true,
+          "refId": "Q001"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h1\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "C_h1",
+          "range": true,
+          "refId": "Q002"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"leaf1\",port=\"Ethernet0\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"leaf1\",port=\"Ethernet0\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_leaf1_eth1",
+          "range": true,
+          "refId": "Q003"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"leaf1\",port=\"Ethernet0\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_leaf1_eth1",
+          "range": true,
+          "refId": "Q004"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"leaf1\",port=\"Ethernet0\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"leaf1\",port=\"Ethernet0\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_leaf1_eth1",
+          "range": true,
+          "refId": "Q005"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "100 * max(rate({__name__=~\"mira_port_(rx|tx)_bytes_total\",node=\"leaf1\",port=\"Ethernet4\"}[10s])) * 8 / (1000 * 1e6)",
+          "interval": "2s",
+          "legendFormat": "util_h2_eth1_leaf1_eth2",
+          "range": true,
+          "refId": "Q006"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h2\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "C_h2",
+          "range": true,
+          "refId": "Q007"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"leaf1\",port=\"Ethernet4\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"leaf1\",port=\"Ethernet4\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_leaf1_eth2",
+          "range": true,
+          "refId": "Q008"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"leaf1\",port=\"Ethernet4\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_leaf1_eth2",
+          "range": true,
+          "refId": "Q009"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"leaf1\",port=\"Ethernet4\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"leaf1\",port=\"Ethernet4\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_leaf1_eth2",
+          "range": true,
+          "refId": "Q010"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "100 * max(rate({__name__=~\"mira_port_(rx|tx)_bytes_total\",node=\"leaf1\",port=\"Ethernet8\"}[10s])) * 8 / (1000 * 1e6)",
+          "interval": "2s",
+          "legendFormat": "util_h3_eth1_leaf1_eth3",
+          "range": true,
+          "refId": "Q011"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h3\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "C_h3",
+          "range": true,
+          "refId": "Q012"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"leaf1\",port=\"Ethernet8\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"leaf1\",port=\"Ethernet8\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_leaf1_eth3",
+          "range": true,
+          "refId": "Q013"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"leaf1\",port=\"Ethernet8\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_leaf1_eth3",
+          "range": true,
+          "refId": "Q014"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"leaf1\",port=\"Ethernet8\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"leaf1\",port=\"Ethernet8\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_leaf1_eth3",
+          "range": true,
+          "refId": "Q015"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "100 * max(rate({__name__=~\"mira_port_(rx|tx)_bytes_total\",node=\"leaf1\",port=\"Ethernet12\"}[10s])) * 8 / (1000 * 1e6)",
+          "interval": "2s",
+          "legendFormat": "util_h4_eth1_leaf1_eth4",
+          "range": true,
+          "refId": "Q016"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h4\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "C_h4",
+          "range": true,
+          "refId": "Q017"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"leaf1\",port=\"Ethernet12\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"leaf1\",port=\"Ethernet12\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_leaf1_eth4",
+          "range": true,
+          "refId": "Q018"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"leaf1\",port=\"Ethernet12\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_leaf1_eth4",
+          "range": true,
+          "refId": "Q019"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"leaf1\",port=\"Ethernet12\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"leaf1\",port=\"Ethernet12\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_leaf1_eth4",
+          "range": true,
+          "refId": "Q020"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "max(mira_pfcwd_stormed{node=\"leaf1\"}) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "storm_leaf1",
+          "range": true,
+          "refId": "Q021"
+        }
+      ],
+      "title": "m3-pfc-lossless: link utilisation, % of 1000 Mb/s sim (= 400G real)",
+      "type": "canvas"
+    }
+  ],
+  "refresh": "2s",
+  "schemaVersion": 42,
+  "tags": [
+    "mira"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-5m",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "2s",
+      "5s",
+      "10s",
+      "30s"
+    ]
+  },
+  "title": "m3-pfc-lossless topology",
+  "uid": "mira-topology",
+  "version": 1
+}

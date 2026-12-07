@@ -1,0 +1,4824 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": false,
+  "graphTooltip": 0,
+  "links": [
+    {
+      "icon": "dashboard",
+      "keepTime": true,
+      "title": "Fabric",
+      "type": "link",
+      "url": "/d/mira-fabric"
+    },
+    {
+      "icon": "dashboard",
+      "keepTime": true,
+      "title": "Lossless Health",
+      "type": "link",
+      "url": "/d/mira-lossless"
+    },
+    {
+      "icon": "dashboard",
+      "keepTime": true,
+      "title": "Congestion Control",
+      "type": "link",
+      "url": "/d/mira-cc"
+    },
+    {
+      "icon": "dashboard",
+      "keepTime": true,
+      "title": "Per-Flow",
+      "type": "link",
+      "url": "/d/mira-flow"
+    }
+  ],
+  "panels": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mira-vm"
+      },
+      "description": "P: PFC XOFF tx+rx /s. E: ECN marks /s. D: drops /s. C: CNPs received /s (10 s rates, hidden at zero). Red node: PFC watchdog storm. Click a node to open its dashboard.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "max": 100,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 50
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C_h1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: C"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_sw1_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_sw1_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_sw1_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C_h2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: C"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_sw2_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_sw2_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_sw2_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C_h3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: C"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_sw3_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_sw3_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_sw3_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C_h4"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: C"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_sw4_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_sw4_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_sw4_eth1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_sw1_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_sw1_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_sw1_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_sw2_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_sw2_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_sw2_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_sw2_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_sw2_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_sw2_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_sw3_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_sw3_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_sw3_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_sw3_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_sw3_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_sw3_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_sw4_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_sw4_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_sw4_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_sw4_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_sw4_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_sw4_eth2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P_sw1_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: P"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#f2495c",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "E_sw1_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: E"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#ff9830",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "D_sw1_eth3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: D"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e0b400",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "match": "null+nan",
+                      "result": {
+                        "index": 0,
+                        "text": ""
+                      }
+                    },
+                    "type": "special"
+                  },
+                  {
+                    "options": {
+                      "from": 0,
+                      "result": {
+                        "index": 1,
+                        "text": ""
+                      },
+                      "to": 0.05
+                    },
+                    "type": "range"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "storm_sw1"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#2b6cb0",
+                      "value": null
+                    },
+                    {
+                      "color": "#e02f44",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "storm_sw2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#2b6cb0",
+                      "value": null
+                    },
+                    {
+                      "color": "#e02f44",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "storm_sw3"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#2b6cb0",
+                      "value": null
+                    },
+                    {
+                      "color": "#e02f44",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "storm_sw4"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#2b6cb0",
+                      "value": null
+                    },
+                    {
+                      "color": "#e02f44",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 18,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "infinitePan": false,
+        "inlineEditing": false,
+        "panZoom": false,
+        "root": {
+          "background": {
+            "color": {
+              "fixed": "transparent"
+            }
+          },
+          "border": {
+            "color": {
+              "fixed": "transparent"
+            }
+          },
+          "constraint": {
+            "horizontal": "left",
+            "vertical": "top"
+          },
+          "elements": [
+            {
+              "background": {
+                "color": {
+                  "fixed": "#4a5568"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "h1",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "connections": [
+                {
+                  "color": {
+                    "field": "util_h1_eth1_sw1_eth1",
+                    "fixed": "#808080"
+                  },
+                  "path": "straight",
+                  "size": {
+                    "field": "util_h1_eth1_sw1_eth1",
+                    "fixed": 4,
+                    "max": 14,
+                    "min": 4
+                  },
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "sw1"
+                }
+              ],
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Per-Flow",
+                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m4-pfc-failure-modes-h1:9102"
+                }
+              ],
+              "name": "h1",
+              "placement": {
+                "height": 60,
+                "left": 40,
+                "top": 70,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "#4a5568"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "h2",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "connections": [
+                {
+                  "color": {
+                    "field": "util_h2_eth1_sw2_eth1",
+                    "fixed": "#808080"
+                  },
+                  "path": "straight",
+                  "size": {
+                    "field": "util_h2_eth1_sw2_eth1",
+                    "fixed": 4,
+                    "max": 14,
+                    "min": 4
+                  },
+                  "source": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "targetName": "sw2"
+                }
+              ],
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Per-Flow",
+                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m4-pfc-failure-modes-h2:9102"
+                }
+              ],
+              "name": "h2",
+              "placement": {
+                "height": 60,
+                "left": 840,
+                "top": 70,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "#4a5568"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "h3",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "connections": [
+                {
+                  "color": {
+                    "field": "util_h3_eth1_sw3_eth1",
+                    "fixed": "#808080"
+                  },
+                  "path": "straight",
+                  "size": {
+                    "field": "util_h3_eth1_sw3_eth1",
+                    "fixed": 4,
+                    "max": 14,
+                    "min": 4
+                  },
+                  "source": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "targetName": "sw3"
+                }
+              ],
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Per-Flow",
+                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m4-pfc-failure-modes-h3:9102"
+                }
+              ],
+              "name": "h3",
+              "placement": {
+                "height": 60,
+                "left": 840,
+                "top": 270,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "#4a5568"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "h4",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "connections": [
+                {
+                  "color": {
+                    "field": "util_h4_eth1_sw4_eth1",
+                    "fixed": "#808080"
+                  },
+                  "path": "straight",
+                  "size": {
+                    "field": "util_h4_eth1_sw4_eth1",
+                    "fixed": 4,
+                    "max": 14,
+                    "min": 4
+                  },
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "sw4"
+                }
+              ],
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Per-Flow",
+                  "url": "/d/mira-flow?${__url_time_range}\u0026var-host=clab-m4-pfc-failure-modes-h4:9102"
+                }
+              ],
+              "name": "h4",
+              "placement": {
+                "height": 60,
+                "left": 40,
+                "top": 270,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "field": "storm_sw1",
+                  "fixed": "#2b6cb0"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "sw1",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "connections": [
+                {
+                  "color": {
+                    "field": "util_sw1_eth2_sw2_eth3",
+                    "fixed": "#808080"
+                  },
+                  "path": "straight",
+                  "size": {
+                    "field": "util_sw1_eth2_sw2_eth3",
+                    "fixed": 4,
+                    "max": 14,
+                    "min": 4
+                  },
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "sw2"
+                }
+              ],
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Fabric",
+                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m4-pfc-failure-modes-sw1:9101"
+                }
+              ],
+              "name": "sw1",
+              "placement": {
+                "height": 60,
+                "left": 240,
+                "top": 70,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "field": "storm_sw2",
+                  "fixed": "#2b6cb0"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "sw2",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "connections": [
+                {
+                  "color": {
+                    "field": "util_sw2_eth2_sw3_eth3",
+                    "fixed": "#808080"
+                  },
+                  "path": "straight",
+                  "size": {
+                    "field": "util_sw2_eth2_sw3_eth3",
+                    "fixed": 4,
+                    "max": 14,
+                    "min": 4
+                  },
+                  "source": {
+                    "x": 0,
+                    "y": -1
+                  },
+                  "target": {
+                    "x": 0,
+                    "y": 1
+                  },
+                  "targetName": "sw3"
+                }
+              ],
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Fabric",
+                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m4-pfc-failure-modes-sw2:9101"
+                }
+              ],
+              "name": "sw2",
+              "placement": {
+                "height": 60,
+                "left": 640,
+                "top": 70,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "field": "storm_sw3",
+                  "fixed": "#2b6cb0"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "sw3",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "connections": [
+                {
+                  "color": {
+                    "field": "util_sw3_eth2_sw4_eth3",
+                    "fixed": "#808080"
+                  },
+                  "path": "straight",
+                  "size": {
+                    "field": "util_sw3_eth2_sw4_eth3",
+                    "fixed": 4,
+                    "max": 14,
+                    "min": 4
+                  },
+                  "source": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "targetName": "sw4"
+                }
+              ],
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Fabric",
+                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m4-pfc-failure-modes-sw3:9101"
+                }
+              ],
+              "name": "sw3",
+              "placement": {
+                "height": 60,
+                "left": 640,
+                "top": 270,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "field": "storm_sw4",
+                  "fixed": "#2b6cb0"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 1
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "text": {
+                  "fixed": "sw4",
+                  "mode": "fixed"
+                },
+                "valign": "middle"
+              },
+              "connections": [
+                {
+                  "color": {
+                    "field": "util_sw4_eth2_sw1_eth3",
+                    "fixed": "#808080"
+                  },
+                  "path": "straight",
+                  "size": {
+                    "field": "util_sw4_eth2_sw1_eth3",
+                    "fixed": 4,
+                    "max": 14,
+                    "min": 4
+                  },
+                  "source": {
+                    "x": 0,
+                    "y": 1
+                  },
+                  "target": {
+                    "x": 0,
+                    "y": -1
+                  },
+                  "targetName": "sw1"
+                }
+              ],
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "links": [
+                {
+                  "targetBlank": false,
+                  "title": "Open Fabric",
+                  "url": "/d/mira-fabric?${__url_time_range}\u0026var-switch=clab-m4-pfc-failure-modes-sw4:9101"
+                }
+              ],
+              "name": "sw4",
+              "placement": {
+                "height": 60,
+                "left": 240,
+                "top": 270,
+                "width": 120
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 12,
+                "text": {
+                  "field": "C_h1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "C_h1",
+              "placement": {
+                "height": 16,
+                "left": 149,
+                "top": 58,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_sw1_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_sw1_eth1",
+              "placement": {
+                "height": 16,
+                "left": 197,
+                "top": 42,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_sw1_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_sw1_eth1",
+              "placement": {
+                "height": 16,
+                "left": 197,
+                "top": 58,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_sw1_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_sw1_eth1",
+              "placement": {
+                "height": 16,
+                "left": 197,
+                "top": 74,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 12,
+                "text": {
+                  "field": "C_h2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "C_h2",
+              "placement": {
+                "height": 16,
+                "left": 797,
+                "top": 58,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_sw2_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_sw2_eth1",
+              "placement": {
+                "height": 16,
+                "left": 749,
+                "top": 42,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_sw2_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_sw2_eth1",
+              "placement": {
+                "height": 16,
+                "left": 749,
+                "top": 58,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_sw2_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_sw2_eth1",
+              "placement": {
+                "height": 16,
+                "left": 749,
+                "top": 74,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 12,
+                "text": {
+                  "field": "C_h3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "C_h3",
+              "placement": {
+                "height": 16,
+                "left": 797,
+                "top": 258,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_sw3_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_sw3_eth1",
+              "placement": {
+                "height": 16,
+                "left": 749,
+                "top": 242,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_sw3_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_sw3_eth1",
+              "placement": {
+                "height": 16,
+                "left": 749,
+                "top": 258,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_sw3_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_sw3_eth1",
+              "placement": {
+                "height": 16,
+                "left": 749,
+                "top": 274,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#5794f2"
+                },
+                "size": 12,
+                "text": {
+                  "field": "C_h4",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "C_h4",
+              "placement": {
+                "height": 16,
+                "left": 149,
+                "top": 258,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_sw4_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_sw4_eth1",
+              "placement": {
+                "height": 16,
+                "left": 197,
+                "top": 242,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_sw4_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_sw4_eth1",
+              "placement": {
+                "height": 16,
+                "left": 197,
+                "top": 258,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_sw4_eth1",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_sw4_eth1",
+              "placement": {
+                "height": 16,
+                "left": 197,
+                "top": 274,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_sw1_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_sw1_eth2",
+              "placement": {
+                "height": 16,
+                "left": 425,
+                "top": 42,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_sw1_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_sw1_eth2",
+              "placement": {
+                "height": 16,
+                "left": 425,
+                "top": 58,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_sw1_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_sw1_eth2",
+              "placement": {
+                "height": 16,
+                "left": 425,
+                "top": 74,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_sw2_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_sw2_eth3",
+              "placement": {
+                "height": 16,
+                "left": 521,
+                "top": 42,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_sw2_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_sw2_eth3",
+              "placement": {
+                "height": 16,
+                "left": 521,
+                "top": 58,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_sw2_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_sw2_eth3",
+              "placement": {
+                "height": 16,
+                "left": 521,
+                "top": 74,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_sw2_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_sw2_eth2",
+              "placement": {
+                "height": 16,
+                "left": 707,
+                "top": 152,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_sw2_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_sw2_eth2",
+              "placement": {
+                "height": 16,
+                "left": 707,
+                "top": 168,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_sw2_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_sw2_eth2",
+              "placement": {
+                "height": 16,
+                "left": 707,
+                "top": 184,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_sw3_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_sw3_eth3",
+              "placement": {
+                "height": 16,
+                "left": 707,
+                "top": 200,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_sw3_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_sw3_eth3",
+              "placement": {
+                "height": 16,
+                "left": 707,
+                "top": 216,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_sw3_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_sw3_eth3",
+              "placement": {
+                "height": 16,
+                "left": 707,
+                "top": 232,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_sw3_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_sw3_eth2",
+              "placement": {
+                "height": 16,
+                "left": 521,
+                "top": 242,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_sw3_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_sw3_eth2",
+              "placement": {
+                "height": 16,
+                "left": 521,
+                "top": 258,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_sw3_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_sw3_eth2",
+              "placement": {
+                "height": 16,
+                "left": 521,
+                "top": 274,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_sw4_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_sw4_eth3",
+              "placement": {
+                "height": 16,
+                "left": 425,
+                "top": 242,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_sw4_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_sw4_eth3",
+              "placement": {
+                "height": 16,
+                "left": 425,
+                "top": 258,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_sw4_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_sw4_eth3",
+              "placement": {
+                "height": 16,
+                "left": 425,
+                "top": 274,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_sw4_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_sw4_eth2",
+              "placement": {
+                "height": 16,
+                "left": 307,
+                "top": 200,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_sw4_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_sw4_eth2",
+              "placement": {
+                "height": 16,
+                "left": 307,
+                "top": 216,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_sw4_eth2",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_sw4_eth2",
+              "placement": {
+                "height": 16,
+                "left": 307,
+                "top": 232,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#f2495c"
+                },
+                "size": 12,
+                "text": {
+                  "field": "P_sw1_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "P_sw1_eth3",
+              "placement": {
+                "height": 16,
+                "left": 307,
+                "top": 152,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#ff9830"
+                },
+                "size": 12,
+                "text": {
+                  "field": "E_sw1_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "E_sw1_eth3",
+              "placement": {
+                "height": 16,
+                "left": 307,
+                "top": 168,
+                "width": 54
+              },
+              "type": "rectangle"
+            },
+            {
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "config": {
+                "align": "center",
+                "color": {
+                  "fixed": "#e0b400"
+                },
+                "size": 12,
+                "text": {
+                  "field": "D_sw1_eth3",
+                  "mode": "field"
+                },
+                "valign": "middle"
+              },
+              "constraint": {
+                "horizontal": "left",
+                "vertical": "top"
+              },
+              "name": "D_sw1_eth3",
+              "placement": {
+                "height": 16,
+                "left": 307,
+                "top": 184,
+                "width": 54
+              },
+              "type": "rectangle"
+            }
+          ],
+          "name": "Element 1",
+          "type": "frame"
+        },
+        "showAdvancedTypes": false
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "100 * max(rate({__name__=~\"mira_port_(rx|tx)_bytes_total\",node=\"sw1\",port=\"Ethernet0\"}[10s])) * 8 / (1000 * 1e6)",
+          "interval": "2s",
+          "legendFormat": "util_h1_eth1_sw1_eth1",
+          "range": true,
+          "refId": "Q001"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h1\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "C_h1",
+          "range": true,
+          "refId": "Q002"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"sw1\",port=\"Ethernet0\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"sw1\",port=\"Ethernet0\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_sw1_eth1",
+          "range": true,
+          "refId": "Q003"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"sw1\",port=\"Ethernet0\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_sw1_eth1",
+          "range": true,
+          "refId": "Q004"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"sw1\",port=\"Ethernet0\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"sw1\",port=\"Ethernet0\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_sw1_eth1",
+          "range": true,
+          "refId": "Q005"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "100 * max(rate({__name__=~\"mira_port_(rx|tx)_bytes_total\",node=\"sw2\",port=\"Ethernet0\"}[10s])) * 8 / (1000 * 1e6)",
+          "interval": "2s",
+          "legendFormat": "util_h2_eth1_sw2_eth1",
+          "range": true,
+          "refId": "Q006"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h2\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "C_h2",
+          "range": true,
+          "refId": "Q007"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"sw2\",port=\"Ethernet0\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"sw2\",port=\"Ethernet0\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_sw2_eth1",
+          "range": true,
+          "refId": "Q008"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"sw2\",port=\"Ethernet0\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_sw2_eth1",
+          "range": true,
+          "refId": "Q009"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"sw2\",port=\"Ethernet0\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"sw2\",port=\"Ethernet0\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_sw2_eth1",
+          "range": true,
+          "refId": "Q010"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "100 * max(rate({__name__=~\"mira_port_(rx|tx)_bytes_total\",node=\"sw3\",port=\"Ethernet0\"}[10s])) * 8 / (1000 * 1e6)",
+          "interval": "2s",
+          "legendFormat": "util_h3_eth1_sw3_eth1",
+          "range": true,
+          "refId": "Q011"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h3\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "C_h3",
+          "range": true,
+          "refId": "Q012"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"sw3\",port=\"Ethernet0\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"sw3\",port=\"Ethernet0\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_sw3_eth1",
+          "range": true,
+          "refId": "Q013"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"sw3\",port=\"Ethernet0\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_sw3_eth1",
+          "range": true,
+          "refId": "Q014"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"sw3\",port=\"Ethernet0\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"sw3\",port=\"Ethernet0\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_sw3_eth1",
+          "range": true,
+          "refId": "Q015"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "100 * max(rate({__name__=~\"mira_port_(rx|tx)_bytes_total\",node=\"sw4\",port=\"Ethernet0\"}[10s])) * 8 / (1000 * 1e6)",
+          "interval": "2s",
+          "legendFormat": "util_h4_eth1_sw4_eth1",
+          "range": true,
+          "refId": "Q016"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_host_cnp_rx_total{node=\"h4\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "C_h4",
+          "range": true,
+          "refId": "Q017"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"sw4\",port=\"Ethernet0\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"sw4\",port=\"Ethernet0\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_sw4_eth1",
+          "range": true,
+          "refId": "Q018"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"sw4\",port=\"Ethernet0\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_sw4_eth1",
+          "range": true,
+          "refId": "Q019"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"sw4\",port=\"Ethernet0\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"sw4\",port=\"Ethernet0\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_sw4_eth1",
+          "range": true,
+          "refId": "Q020"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "100 * max(rate({__name__=~\"mira_port_(rx|tx)_bytes_total\",node=\"sw1\",port=\"Ethernet4\"}[10s])) * 8 / (1000 * 1e6)",
+          "interval": "2s",
+          "legendFormat": "util_sw1_eth2_sw2_eth3",
+          "range": true,
+          "refId": "Q021"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"sw1\",port=\"Ethernet4\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"sw1\",port=\"Ethernet4\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_sw1_eth2",
+          "range": true,
+          "refId": "Q022"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"sw1\",port=\"Ethernet4\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_sw1_eth2",
+          "range": true,
+          "refId": "Q023"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"sw1\",port=\"Ethernet4\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"sw1\",port=\"Ethernet4\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_sw1_eth2",
+          "range": true,
+          "refId": "Q024"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"sw2\",port=\"Ethernet8\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"sw2\",port=\"Ethernet8\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_sw2_eth3",
+          "range": true,
+          "refId": "Q025"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"sw2\",port=\"Ethernet8\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_sw2_eth3",
+          "range": true,
+          "refId": "Q026"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"sw2\",port=\"Ethernet8\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"sw2\",port=\"Ethernet8\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_sw2_eth3",
+          "range": true,
+          "refId": "Q027"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "100 * max(rate({__name__=~\"mira_port_(rx|tx)_bytes_total\",node=\"sw2\",port=\"Ethernet4\"}[10s])) * 8 / (1000 * 1e6)",
+          "interval": "2s",
+          "legendFormat": "util_sw2_eth2_sw3_eth3",
+          "range": true,
+          "refId": "Q028"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"sw2\",port=\"Ethernet4\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"sw2\",port=\"Ethernet4\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_sw2_eth2",
+          "range": true,
+          "refId": "Q029"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"sw2\",port=\"Ethernet4\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_sw2_eth2",
+          "range": true,
+          "refId": "Q030"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"sw2\",port=\"Ethernet4\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"sw2\",port=\"Ethernet4\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_sw2_eth2",
+          "range": true,
+          "refId": "Q031"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"sw3\",port=\"Ethernet8\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"sw3\",port=\"Ethernet8\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_sw3_eth3",
+          "range": true,
+          "refId": "Q032"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"sw3\",port=\"Ethernet8\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_sw3_eth3",
+          "range": true,
+          "refId": "Q033"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"sw3\",port=\"Ethernet8\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"sw3\",port=\"Ethernet8\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_sw3_eth3",
+          "range": true,
+          "refId": "Q034"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "100 * max(rate({__name__=~\"mira_port_(rx|tx)_bytes_total\",node=\"sw3\",port=\"Ethernet4\"}[10s])) * 8 / (1000 * 1e6)",
+          "interval": "2s",
+          "legendFormat": "util_sw3_eth2_sw4_eth3",
+          "range": true,
+          "refId": "Q035"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"sw3\",port=\"Ethernet4\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"sw3\",port=\"Ethernet4\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_sw3_eth2",
+          "range": true,
+          "refId": "Q036"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"sw3\",port=\"Ethernet4\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_sw3_eth2",
+          "range": true,
+          "refId": "Q037"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"sw3\",port=\"Ethernet4\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"sw3\",port=\"Ethernet4\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_sw3_eth2",
+          "range": true,
+          "refId": "Q038"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"sw4\",port=\"Ethernet8\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"sw4\",port=\"Ethernet8\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_sw4_eth3",
+          "range": true,
+          "refId": "Q039"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"sw4\",port=\"Ethernet8\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_sw4_eth3",
+          "range": true,
+          "refId": "Q040"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"sw4\",port=\"Ethernet8\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"sw4\",port=\"Ethernet8\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_sw4_eth3",
+          "range": true,
+          "refId": "Q041"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "100 * max(rate({__name__=~\"mira_port_(rx|tx)_bytes_total\",node=\"sw4\",port=\"Ethernet4\"}[10s])) * 8 / (1000 * 1e6)",
+          "interval": "2s",
+          "legendFormat": "util_sw4_eth2_sw1_eth3",
+          "range": true,
+          "refId": "Q042"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"sw4\",port=\"Ethernet4\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"sw4\",port=\"Ethernet4\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_sw4_eth2",
+          "range": true,
+          "refId": "Q043"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"sw4\",port=\"Ethernet4\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_sw4_eth2",
+          "range": true,
+          "refId": "Q044"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"sw4\",port=\"Ethernet4\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"sw4\",port=\"Ethernet4\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_sw4_eth2",
+          "range": true,
+          "refId": "Q045"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_pfc_tx_total{node=\"sw1\",port=\"Ethernet8\",type=\"xoff\"}[10s])) or vector(0)) + (sum(rate(mira_pfc_rx_total{node=\"sw1\",port=\"Ethernet8\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "P_sw1_eth3",
+          "range": true,
+          "refId": "Q046"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "sum(rate(mira_queue_ecn_marked_total{node=\"sw1\",port=\"Ethernet8\"}[10s])) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "E_sw1_eth3",
+          "range": true,
+          "refId": "Q047"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "(sum(rate(mira_port_drops_total{node=\"sw1\",port=\"Ethernet8\"}[10s])) or vector(0)) + (sum(rate(mira_queue_drops_total{node=\"sw1\",port=\"Ethernet8\"}[10s])) or vector(0))",
+          "interval": "2s",
+          "legendFormat": "D_sw1_eth3",
+          "range": true,
+          "refId": "Q048"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "max(mira_pfcwd_stormed{node=\"sw1\"}) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "storm_sw1",
+          "range": true,
+          "refId": "Q049"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "max(mira_pfcwd_stormed{node=\"sw2\"}) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "storm_sw2",
+          "range": true,
+          "refId": "Q050"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "max(mira_pfcwd_stormed{node=\"sw3\"}) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "storm_sw3",
+          "range": true,
+          "refId": "Q051"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mira-vm"
+          },
+          "expr": "max(mira_pfcwd_stormed{node=\"sw4\"}) or vector(0)",
+          "interval": "2s",
+          "legendFormat": "storm_sw4",
+          "range": true,
+          "refId": "Q052"
+        }
+      ],
+      "title": "m4-pfc-failure-modes: link utilisation, % of 1000 Mb/s sim (= 400G real)",
+      "type": "canvas"
+    }
+  ],
+  "refresh": "2s",
+  "schemaVersion": 42,
+  "tags": [
+    "mira"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-5m",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "2s",
+      "5s",
+      "10s",
+      "30s"
+    ]
+  },
+  "title": "m4-pfc-failure-modes topology",
+  "uid": "mira-topology",
+  "version": 1
+}

@@ -1,0 +1,37 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "icon": "server",
+      "position": {
+        "x": 250,
+        "y": 150
+      },
+      "group": "hosts",
+      "level": "2"
+    },
+    {
+      "id": "h2",
+      "icon": "server",
+      "position": {
+        "x": 550,
+        "y": 150
+      },
+      "group": "hosts",
+      "level": "2"
+    }
+  ],
+  "groupStyleAnnotations": [
+    {
+      "id": "hosts:2",
+      "name": "hosts",
+      "level": "2",
+      "position": {
+        "x": 150,
+        "y": 90
+      },
+      "width": 500,
+      "height": 120
+    }
+  ]
+}

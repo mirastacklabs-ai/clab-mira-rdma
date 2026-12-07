@@ -9,6 +9,7 @@ topology:
     kind: linux
   nodes:
     h1:
+      labels: {graph-icon: host}
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
       env:
         MIRA_RDMA: rxe
@@ -19,6 +20,7 @@ topology:
         - ip route replace 10.0.0.0/16 via 10.0.1.254
         - mkdir -p /root/results
     h2:
+      labels: {graph-icon: host}
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
       env:
         MIRA_RDMA: rxe
@@ -29,6 +31,7 @@ topology:
         - ip route replace 10.0.0.0/16 via 10.0.2.254
         - mkdir -p /root/results
     h3:
+      labels: {graph-icon: host}
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
       env:
         MIRA_RDMA: rxe
@@ -39,6 +42,7 @@ topology:
         - ip route replace 10.0.0.0/16 via 10.0.3.254
         - mkdir -p /root/results
     h4:
+      labels: {graph-icon: host}
       image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
       env:
         MIRA_RDMA: rxe
@@ -49,6 +53,7 @@ topology:
         - ip route replace 10.0.0.0/16 via 10.0.4.254
         - mkdir -p /root/results
     leaf1:
+      labels: {graph-icon: switch}
       image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
       env:
         MIRA_PORTS: eth1,eth2,eth3,eth4
@@ -74,6 +79,7 @@ topology:
         GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
         GF_AUTH_BASIC_ENABLED: "false"
         GF_AUTH_DISABLE_LOGIN_FORM: "true"
+        GF_DASHBOARDS_MIN_REFRESH_INTERVAL: "2s"
         GF_SECURITY_ALLOW_EMBEDDING: "true"
       binds:
         - "./telemetry/grafana/provisioning:/etc/grafana/provisioning:ro"
