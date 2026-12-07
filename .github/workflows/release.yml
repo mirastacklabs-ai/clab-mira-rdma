@@ -1,0 +1,57 @@
+name: release
+
+# Prebuilt `mira` binaries (P6 task B, D79): on a vX.Y.Z[-rc.N] tag, run the Go tests, then goreleaser builds
+# darwin/arm64 + linux/amd64 + linux/arm64 archives, checksums.txt and SPDX SBOMs, cosign signs checksums.txt keylessly
+# (GitHub OIDC, Sigstore bundle), and a GitHub release is created (prerelease automatically for -rc/-alpha/-beta tags).
+# image.yml also triggers on v* tags: the two workflows are independent (separate concurrency groups, separate outputs).
+# Dry run locally: `make release-snapshot`. Uses only the default GITHUB_TOKEN; no secrets or repo settings needed.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make go-test
+
+  release:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # create the release and upload assets
+      id-token: write # cosign keyless signing (OIDC)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # goreleaser needs the tag history
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.5
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
