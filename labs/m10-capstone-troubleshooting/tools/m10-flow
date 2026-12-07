@@ -1,0 +1,23 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# m10-flow: M10 lab helper (not part of mira-host), a thin wrapper around perftest's ib_write_bw on eth1.
+#   m10-flow serve [qps] [secs] [port]              server on this host
+#   m10-flow send <peer-ip> [qps] [secs] [port]     client to <peer-ip>
+# qps (queue pairs, default 1) and secs (run length, default 60) must be the same on both ends; the port (default 18515)
+# is one per flow, so give every sender its own. Clients use ToS 104 (DSCP 26 = priority 3). Stop everything with
+# `pkill -x ib_write_bw`.
+mode=$1
+usage() { sed -n '4,5p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+dev=$(mira-dev eth1) || exit 1
+ip=$(ip -4 -o addr show dev eth1 | awk '{print $4}' | cut -d/ -f1 | head -1)
+[ -n "$ip" ] || { echo "m10-flow: no IPv4 address on eth1" >&2; exit 1; }
+case "$mode" in
+  serve)
+    exec ib_write_bw -R -F -D "${3:-60}" -q "${2:-1}" -u 16 -d "$dev" --bind_source_ip="$ip" -p "${4:-18515}"
+    ;;
+  send)
+    [ -n "$2" ] || usage
+    exec ib_write_bw -R -F -D "${4:-60}" -q "${3:-1}" -u 16 -T 104 -d "$dev" --bind_source_ip="$ip" -p "${5:-18515}" "$2"
+    ;;
+  *) usage ;;
+esac

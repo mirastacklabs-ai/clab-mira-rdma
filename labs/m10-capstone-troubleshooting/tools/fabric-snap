@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# fabric-snap <tag>: M10 lab helper (not part of mira-switch). Saves one snapshot of this switch's port counters to
+# /root/results/<tag>.json: {"t": <uptime s>, "ports": [{"port", "rx_bytes", "tx_bytes", "xoff"}]} where xoff is the
+# PFC XOFF count sent for priority 3. Two snapshots a few seconds apart are a measurement window.
+set -e
+[ -n "$1" ] || { echo "usage: fabric-snap <tag>" >&2; exit 2; }
+mkdir -p /root/results
+pfc=$(mira-cli show pfc counters --json)
+mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" --argjson pfc "$pfc" \
+  '{t: ($t | tonumber), ports: [.ports[] | . as $p | {port, rx_bytes, tx_bytes,
+    xoff: ([$pfc.ports[] | select(.port == $p.port) | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0)}]}' \
+  > "/root/results/$1.json"
+echo "saved /root/results/$1.json"

@@ -1,0 +1,119 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "spine1",
+      "icon": "spine",
+      "position": {
+        "x": 330,
+        "y": 60
+      },
+      "group": "spines",
+      "level": "1"
+    },
+    {
+      "id": "spine2",
+      "icon": "spine",
+      "position": {
+        "x": 730,
+        "y": 60
+      },
+      "group": "spines",
+      "level": "1"
+    },
+    {
+      "id": "leaf1",
+      "icon": "leaf",
+      "position": {
+        "x": 180,
+        "y": 220
+      },
+      "group": "leaves",
+      "level": "2"
+    },
+    {
+      "id": "leaf2",
+      "icon": "leaf",
+      "position": {
+        "x": 880,
+        "y": 220
+      },
+      "group": "leaves",
+      "level": "2"
+    },
+    {
+      "id": "h1",
+      "icon": "server",
+      "position": {
+        "x": 130,
+        "y": 400
+      },
+      "group": "servers",
+      "level": "3"
+    },
+    {
+      "id": "h2",
+      "icon": "server",
+      "position": {
+        "x": 390,
+        "y": 400
+      },
+      "group": "servers",
+      "level": "3"
+    },
+    {
+      "id": "h3",
+      "icon": "server",
+      "position": {
+        "x": 650,
+        "y": 400
+      },
+      "group": "servers",
+      "level": "3"
+    },
+    {
+      "id": "h4",
+      "icon": "server",
+      "position": {
+        "x": 910,
+        "y": 400
+      },
+      "group": "servers",
+      "level": "3"
+    }
+  ],
+  "groupStyleAnnotations": [
+    {
+      "id": "spines:1",
+      "name": "spines",
+      "level": "1",
+      "position": {
+        "x": 230,
+        "y": 0
+      },
+      "width": 600,
+      "height": 120
+    },
+    {
+      "id": "leaves:2",
+      "name": "leaves",
+      "level": "2",
+      "position": {
+        "x": 80,
+        "y": 160
+      },
+      "width": 960,
+      "height": 120
+    },
+    {
+      "id": "servers:3",
+      "name": "servers",
+      "level": "3",
+      "position": {
+        "x": 30,
+        "y": 340
+      },
+      "width": 960,
+      "height": 120
+    }
+  ]
+}
