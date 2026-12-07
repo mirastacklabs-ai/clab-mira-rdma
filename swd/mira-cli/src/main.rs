@@ -21,7 +21,7 @@ const USAGE: &str = "usage: mira-cli [--help] <command>
   config queue <queue | port|queue> [--wred-profile NAME|none] [--max-bytes B]
   config interface ip add|remove <port> <cidr>
   show interfaces status | interfaces counters | queue counters [port] | qos map dscp-tc
-       scheduler | wred | ip route | arp | version        (all take --json)
+       scheduler | wred | ip route | arp | version | runningconfiguration  (all take --json)
   config pfcwd start|stop [--action drop|forward] [--detection-time MS] [--restoration-time MS] [port]
   config interface pfc priority <port> <prio> on|off
   config buffer profile add|set <name> --pool P --size B --dynamic-th N|--static-th B --xoff B --xon B --xon-offset B

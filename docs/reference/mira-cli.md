@@ -24,6 +24,7 @@ to the real-world equivalent at the platform scale (1 Gb/s sim = 400G real). Env
 | `show wred` | Profile, ECN, WRED, MinBytes, MaxBytes, MaxProb, Real-eq min and max, the queues using it, and whether the profile is configured or derived. |
 | `show ip route`, `show arp` | The forwarding table (Destination, Proto, Next hop, Interface) and the neighbours (Address, MacAddress, Iface, State). |
 | `show version` | The switch software version. |
+| `show runningconfiguration` | The running CONFIG_DB as JSON (read-only; unlike `config save` it does not touch the saved file). |
 | `show pfc counters [port]` | PFC frames sent and received per priority, as grids with columns 0 to 7. |
 | `show priority-group watermark\|persistent-watermark [headroom] [port]` | Peak bytes per priority group since the last clear (persistent: since start). |
 | `show queue watermark\|persistent-watermark [port]` | The same per egress queue. |

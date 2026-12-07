@@ -1137,3 +1137,15 @@ fn p3_edits_apply_whole_config_once() {
         .collect();
     assert_eq!(kinds, [true, true]);
 }
+
+#[test]
+fn show_runningconfiguration_is_read_only() {
+    let mut f = fake();
+    let dir = std::env::temp_dir().join(format!("mira-cli-rc-{}", std::process::id()));
+    let p = dir.join("config_db.json");
+    let out = exec_in(&mut f, "show runningconfiguration", p.clone());
+    out.0.unwrap();
+    let j: serde_json::Value = serde_json::from_str(&out.1).unwrap();
+    assert_eq!(j["PORT"]["Ethernet4"]["speed"], "500");
+    assert!(!p.exists(), "show must not write the saved config");
+}

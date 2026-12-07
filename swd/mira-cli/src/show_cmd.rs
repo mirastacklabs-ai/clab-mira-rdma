@@ -10,7 +10,7 @@ use std::time::Duration;
 use swd_config::control::Counters;
 use swd_config::{EffectiveConfig, naming};
 
-const SHOW_USAGE: &str = "usage: show interfaces status|counters | queue counters [port] | qos map dscp-tc | scheduler | wred | ip route | arp | version  [--json]";
+const SHOW_USAGE: &str = "usage: show interfaces status|counters | queue counters [port] | qos map dscp-tc | scheduler | wred | ip route | arp | version | runningconfiguration  [--json]";
 
 pub fn run(ctx: &mut Ctx, a: &Args) -> Result<(), CliError> {
     let w = a.words();
@@ -50,6 +50,13 @@ pub fn run(ctx: &mut Ctx, a: &Args) -> Result<(), CliError> {
         ["ip", "route"] => {
             a.allow(&["json"]).or_else(usage)?;
             route(ctx, json)
+        }
+        ["runningconfiguration"] => {
+            // Read-only: prints the running CONFIG_DB as JSON (never touches the saved file).
+            a.allow(&["json"]).or_else(usage)?;
+            let db = ctx.get_config()?;
+            writeln!(ctx.out, "{}", db.to_json_string())?;
+            Ok(())
         }
         ["arp"] => {
             a.allow(&["json"]).or_else(usage)?;
