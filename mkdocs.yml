@@ -47,6 +47,7 @@ nav:
       - "M4: PFC deadlock and watchdog": labs/m4-pfc-failure-modes.md
       - "M5: ECN and DCQCN": labs/m5-ecn-dcqcn.md
       - "M6: AI fabric design": labs/m6-ai-fabric-design.md
+      - "M8: iWARP vs RoCEv2": labs/m8-iwarp-vs-roce.md
       - "M9: InfiniBand management": labs/m9-infiniband-mgmt.md
   - GUI:
       - Open a lab in TopoViewer: gui/topoviewer.md

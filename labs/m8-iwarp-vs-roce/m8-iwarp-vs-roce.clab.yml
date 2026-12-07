@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: Apache-2.0
+# M8: two dual-NIC RDMA hosts, c1 and c2, behind one mira-switch (leaf1 is .254 on every subnet). On each host eth1
+# carries a soft-RoCE device (rxe, created by the image) and eth2 a soft-iWARP device (siw, added here with
+# `rdma link add`), so both transports run on the same hosts and the same switch, on separate ports and subnets.
+# c3 is a third RoCE host: the second sender of the PFC incast in task 3. Link MTU 1500 as in M3. MIRA_PORT_SPEED is
+# also given to the hosts (PFC pause quanta at the simulated port speed).
+# leaf1 ports: eth1 = Ethernet0 (c1 RoCE), eth2 = Ethernet4 (c1 iWARP), eth3 = Ethernet8 (c2 RoCE),
+#              eth4 = Ethernet12 (c2 iWARP), eth5 = Ethernet16 (c3 RoCE).
+name: m8-iwarp-vs-roce
+
+topology:
+  defaults:
+    kind: linux
+  nodes:
+    c1:
+      labels: {graph-icon: host}
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.1.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip addr add 10.0.2.1/24 dev eth2
+        - ip link set eth2 mtu 1500 up
+        - timeout 90 sh -c 'until mira-dev eth1 >/dev/null 2>&1; do sleep 1; done; rdma link add siw-`hostname`-`mira-dev eth1 | sed s/.*-//` type siw netdev eth2'
+        - "sh -c 'for d in /sys/class/infiniband_verbs/uverbs*; do n=/dev/infiniband/`basename $d`; [ -e $n ] || mknod $n c `cut -d: -f1 $d/dev` `cut -d: -f2 $d/dev`; done'"
+        - ip route replace 10.0.3.0/24 via 10.0.1.254 dev eth1
+        - ip route replace 10.0.4.0/24 via 10.0.2.254 dev eth2
+        - ip route replace 10.0.5.0/24 via 10.0.1.254 dev eth1
+        - mkdir -p /root/results
+    c2:
+      labels: {graph-icon: host}
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.3.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip addr add 10.0.4.1/24 dev eth2
+        - ip link set eth2 mtu 1500 up
+        - timeout 90 sh -c 'until mira-dev eth1 >/dev/null 2>&1; do sleep 1; done; rdma link add siw-`hostname`-`mira-dev eth1 | sed s/.*-//` type siw netdev eth2'
+        - "sh -c 'for d in /sys/class/infiniband_verbs/uverbs*; do n=/dev/infiniband/`basename $d`; [ -e $n ] || mknod $n c `cut -d: -f1 $d/dev` `cut -d: -f2 $d/dev`; done'"
+        - ip route replace 10.0.1.0/24 via 10.0.3.254 dev eth1
+        - ip route replace 10.0.2.0/24 via 10.0.4.254 dev eth2
+        - ip route replace 10.0.5.0/24 via 10.0.3.254 dev eth1
+        - mkdir -p /root/results
+    c3:
+      labels: {graph-icon: host}
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.5.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.5.254 dev eth1
+        - mkdir -p /root/results
+    leaf1:
+      labels: {graph-icon: switch}
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
+      env:
+        MIRA_PORTS: eth1,eth2,eth3,eth4,eth5
+        MIRA_PORT_MTU: "1500"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.1.254/24 dev eth1
+        - ip addr add 10.0.2.254/24 dev eth2
+        - ip addr add 10.0.3.254/24 dev eth3
+        - ip addr add 10.0.4.254/24 dev eth4
+        - ip addr add 10.0.5.254/24 dev eth5
+        - mkdir -p /root/results
+  links:
+    - endpoints: ["c1:eth1", "leaf1:eth1"]
+      mtu: 1500
+    - endpoints: ["c1:eth2", "leaf1:eth2"]
+      mtu: 1500
+    - endpoints: ["c2:eth1", "leaf1:eth3"]
+      mtu: 1500
+    - endpoints: ["c2:eth2", "leaf1:eth4"]
+      mtu: 1500
+    - endpoints: ["c3:eth1", "leaf1:eth5"]
+      mtu: 1500

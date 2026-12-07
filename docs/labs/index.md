@@ -13,6 +13,7 @@ real and what is modelled.
 | [M4: PFC deadlock and watchdog](m4-pfc-failure-modes.md) | `m4-pfc-failure-modes` | Build a PFC deadlock on a switch ring, break it with the PFC watchdog, survive a pause storm, and fix the routing. |
 | [M5: ECN and DCQCN](m5-ecn-dcqcn.md) | `m5-ecn-dcqcn` | Mark with ECN, notify with CNPs, slow the senders with DCQCN, converge to a fair share, and set ECN thresholds that fire before PFC. |
 | [M6: AI fabric design](m6-ai-fabric-design.md) | `m6-ai-fabric-design` | Bring up an eBGP leaf-spine underlay with ECMP, compare rail-aligned and cross-rail traffic, fix low-entropy hashing, break ECMP polarisation, and size oversubscription. |
+| [M8: iWARP vs RoCEv2](m8-iwarp-vs-roce.md) | `m8-iwarp-vs-roce` | Run one RDMA test over RoCEv2 (rxe) and iWARP (siw), sweep random loss, see that PFC fixes congestion loss but not bit errors, and compare latency. |
 | [M9: InfiniBand management](m9-infiniband-mgmt.md) | `m9-infiniband-mgmt` | Discover a simulated InfiniBand fat-tree, hand the subnet manager over, switch the routing engine, build partitions, and watch OpenSM route around a failed link. |
 
 More labs (topologies, telemetry) arrive in later phases; see the [engineering plan](../plan.md).

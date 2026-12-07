@@ -1,0 +1,284 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m8-iwarp-vs-roce
+module: M8
+title: iWARP versus RoCEv2 under loss
+summary: Run the same RDMA test over RoCEv2 (rxe) and iWARP (siw) on one switch, sweep random loss, see why PFC fixes congestion loss but not bit errors, and compare latency.
+topology: m8-iwarp-vs-roce.clab.yml
+ready:
+  timeout: 120s
+  probes:
+    - {node: c1, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev eth1 && mira-dev eth2 && command -v mira-dcb"}
+    - {node: c2, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev eth1 && mira-dev eth2 && command -v mira-dcb"}
+    - {node: c3, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev eth1 && command -v mira-dcb"}
+    - {node: leaf1, cmd: "test -d /root/results && mira-cli show version >/dev/null && ip -o link show eth5"}
+tasks:
+  - id: t1
+    title: "Baseline: the same test over RoCE and iWARP"
+  - id: t2
+    title: "Loss sweep: go-back-N against TCP"
+  - id: t3
+    title: "PFC fixes congestion loss, not bit errors"
+  - id: t4
+    title: "Latency comparison"
+checks:
+  - id: t1-roce
+    task: t1
+    desc: "RoCE baseline (c1 to c2 over eth1, 0% loss) saved with a bandwidth result"
+    node: c1
+    cmd: |
+      bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' "$1" 2>/dev/null; }
+      bw /root/results/roce_0.txt
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">", value: 0}
+    hints:
+      - "Run the server on c2 and the client on c1 with -R, -F and -D 8, binding each side's own IP on the right subnet. RoCE uses the rxe device on eth1 (10.0.1.1 to 10.0.3.1). Save the client output to /root/results/roce_0.txt on c1."
+      - "c2: ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1   c1: ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 | tee /root/results/roce_0.txt"
+  - id: t1-iwarp
+    task: t1
+    desc: "iWARP baseline (c1 to c2 over eth2, 0% loss) saved with a bandwidth result"
+    node: c1
+    cmd: |
+      bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' "$1" 2>/dev/null; }
+      bw /root/results/iwarp_0.txt
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">", value: 0}
+    hints:
+      - "Same command, the other device: the siw device on eth2 (10.0.2.1 to 10.0.4.1). iWARP needs rdma_cm, so keep -R. Run it after the RoCE test, not at the same time. Save to /root/results/iwarp_0.txt on c1."
+      - "c2: ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1   c1: ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 | tee /root/results/iwarp_0.txt"
+  - id: t1-balance
+    task: t1
+    desc: "both transports fill their port: the slower baseline reaches at least 30% of the faster (percent)"
+    node: c1
+    cmd: |
+      bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' "$1" 2>/dev/null; }
+      r=$(bw /root/results/roce_0.txt); i=$(bw /root/results/iwarp_0.txt)
+      awk -v r="$r" -v i="$i" 'BEGIN{ m = (r < i) ? r : i; M = (r < i) ? i : r; if (M > 0) printf "%.1f", 100 * m / M; else print 0 }'
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">=", value: 30}
+    hints:
+      - "Both baselines run over one switch with the same port speed, so they are limited by the same rate (or by the CPU, which both soft stacks share). Look at the BW average of the two result files."
+  - id: t2-roce-collapse
+    task: t2
+    desc: "RoCE at 1% loss keeps less than 50% of its own 0% bandwidth (percent)"
+    node: c1
+    cmd: |
+      bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' "$1" 2>/dev/null; }
+      b=$(bw /root/results/roce_0.txt); l=$(bw /root/results/roce_1.txt)
+      awk -v b="$b" -v l="$l" 'BEGIN{ if (b > 0) printf "%.1f", 100 * l / b; else print 100 }'
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: "<", value: 50}
+    hints:
+      - "Add 1% random loss with netem on eth1 and eth2 of both c1 and c2 (the loss then hits data and acknowledgements in both directions, on both transports), then rerun the RoCE test and save it as /root/results/roce_1.txt on c1."
+      - "c1 and c2: tc qdisc add dev eth1 root netem loss 1%; tc qdisc add dev eth2 root netem loss 1%   then repeat the RoCE test of task 1 with the output going to /root/results/roce_1.txt"
+  - id: t2-iwarp-holds
+    task: t2
+    desc: "iWARP at 1% loss keeps more than 25% of its own 0% bandwidth (percent)"
+    node: c1
+    cmd: |
+      bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' "$1" 2>/dev/null; }
+      b=$(bw /root/results/iwarp_0.txt); l=$(bw /root/results/iwarp_1.txt)
+      awk -v b="$b" -v l="$l" 'BEGIN{ if (b > 0) printf "%.1f", 100 * l / b; else print 0 }'
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">", value: 25}
+    hints:
+      - "With the loss still in place, rerun the iWARP test and save it as /root/results/iwarp_1.txt on c1."
+  - id: t2-ratio
+    task: t2
+    desc: "the iWARP / RoCE throughput ratio at 1% loss is at least 2 times its ratio at 0% loss (x)"
+    node: c1
+    cmd: |
+      bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' "$1" 2>/dev/null; }
+      rb=$(bw /root/results/roce_0.txt); ib=$(bw /root/results/iwarp_0.txt); rl=$(bw /root/results/roce_1.txt); il=$(bw /root/results/iwarp_1.txt)
+      awk -v rb="$rb" -v ib="$ib" -v rl="$rl" -v il="$il" 'BEGIN{ if (rb > 0 && ib > 0 && rl > 0) printf "%.2f", (il / rl) / (ib / rb); else print 0 }'
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">=", value: 2}
+    hints:
+      - "The ratio at 0% loss is the reference: the two transports are about equal there. What counts is how much it grows when loss appears, so the check compares ratios from the same run and never uses an absolute rate."
+  - id: t2-roce-counters
+    task: t2
+    desc: "c2 counted new out-of-sequence requests during the 1% RoCE run (go-back-N evidence)"
+    node: c2
+    cmd: |
+      b=$(awk '$1 == "out_of_seq_request" {print $2}' /root/results/stat_before.txt 2>/dev/null); a=$(awk '$1 == "out_of_seq_request" {print $2}' /root/results/stat_1.txt 2>/dev/null)
+      echo $(( ${a:-0} - ${b:-0} ))
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">", value: 0}
+    hints:
+      - "Save the rxe counters on c2 just before and just after the 1% RoCE run: rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_before.txt (before) and /root/results/stat_1.txt (after)."
+      - "On c1 also look at rcvd_seq_err and completer_retry_err."
+  - id: t2-tcp-retrans
+    task: t2
+    desc: "siw retransmitted TCP segments under loss: more than 3 times the 0% run plus 10 (segments above that bound)"
+    node: c1
+    cmd: |
+      a=$(awk '/TcpRetransSegs/ {print $2}' /root/results/tcp_0.txt 2>/dev/null); b=$(awk '/TcpRetransSegs/ {print $2}' /root/results/tcp_1.txt 2>/dev/null)
+      echo $(( ${b:-0} - 3 * ${a:-0} - 10 ))
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">", value: 0}
+    hints:
+      - "iWARP rides on the kernel TCP of c1, so its recovery shows in the TCP counters. Reset the history with nstat -n before each iWARP run and save nstat -az TcpRetransSegs after it, as /root/results/tcp_0.txt (0% loss) and /root/results/tcp_1.txt (1% loss)."
+      - "Repeat the iWARP runs if you did not capture the counters: c1: nstat -n; (iWARP test); nstat -az TcpRetransSegs > /root/results/tcp_1.txt. The 0% file must come from a run without loss."
+  - id: t3-lossy-drops
+    task: t3
+    desc: "without PFC, queue 3 toward c2 tail-dropped packets during the RoCE incast from c1 and c3"
+    node: leaf1
+    cmd: |
+      f=/root/results/inc_lossy_queues.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.ports[0].queues[] | select(.queue == 3)][0] | (.drops.tail + .drops.wred)' $f 2>/dev/null || echo 0
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">", value: 0}
+    hints:
+      - "Send RoCE from c1 and c3 to c2 at the same time with DSCP 26 (-T 104), with 4 queue pairs (-q 4) and two servers on c2 (-p 18515 and -p 18516). Clear the switch counters first and save mira-cli show queue counters Ethernet8 --json to /root/results/inc_lossy_queues.json on leaf1. Remove the netem loss from task 2 first."
+      - "leaf1: mira-cli clear counters. c2: two servers, ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18515 (and -p 18516). c1 and c3: ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=<own ip> -p <port> 10.0.3.1. Then leaf1: mira-cli show queue counters Ethernet8 --json > /root/results/inc_lossy_queues.json"
+  - id: t3-pfc-nodrop
+    task: t3
+    desc: "with PFC on, the same incast dropped nothing in queue 3 toward c2 while it carried traffic"
+    node: leaf1
+    cmd: |
+      f=/root/results/inc_pfc_queues.json; [ -s $f ] || { echo 999999; exit 0; }
+      jq -r '[.ports[0].queues[] | select(.queue == 3)][0] | if (.tx_packets // 0) > 1000 then ((.drops.tail // 0) + (.drops.wred // 0)) else 999999 end' $f 2>/dev/null || echo 999999
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: "==", value: 0}
+    hints:
+      - "Enable PFC for priority 3 on the leaf1 ports toward c1, c2 and c3 (Ethernet0, Ethernet8, Ethernet16) and on the three hosts, clear the counters, repeat the incast and save the queue counters as /root/results/inc_pfc_queues.json. The check also needs more than 1000 packets in queue 3."
+      - "leaf1: mira-cli config interface pfc priority Ethernet0 3 on (and Ethernet8, Ethernet16). Hosts: mira-dcb pfc set dev eth1 prio-pfc 3:on and mira-dcb app add dev eth1 dscp-prio 26:3"
+  - id: t3-xoff
+    task: t3
+    desc: "leaf1 sent PFC XOFF for priority 3 toward the senders c1 and c3 during the PFC incast"
+    node: leaf1
+    cmd: |
+      f=/root/results/inc_pfc_pfc.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.ports[] | select(.port == "Ethernet0" or .port == "Ethernet16") | .priorities[] | select(.priority == 3) | .pfc_tx_xoff] | add // 0' $f 2>/dev/null || echo 0
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">", value: 0}
+    hints:
+      - "Save the PFC counters right after the PFC incast: mira-cli show pfc counters --json > /root/results/inc_pfc_pfc.json (on leaf1)."
+      - "XOFF goes out of the ports the traffic comes in on (Ethernet0 and Ethernet16), not out of the port toward c2."
+  - id: t3-loss-hurts
+    task: t3
+    desc: "with PFC on and 3% random loss, RoCE keeps less than 50% of its PFC-on clean bandwidth (percent)"
+    node: c1
+    cmd: |
+      bw() { awk '$1 ~ /^[0-9]+$/ && NF >= 5 && $4 ~ /^[0-9.]+$/ {v=$4} END{print v+0}' "$1" 2>/dev/null; }
+      b=$(bw /root/results/pfc_clean.txt); l=$(bw /root/results/pfc_loss.txt)
+      awk -v b="$b" -v l="$l" 'BEGIN{ if (b > 0) printf "%.1f", 100 * l / b; else print 100 }'
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: "<", value: 50}
+    hints:
+      - "With PFC still on, run c1 to c2 (one flow, -T 104) clean, save /root/results/pfc_clean.txt, then add netem loss 3% on eth1 of c1 and c2 and save /root/results/pfc_loss.txt. PFC only helps when the switch queue is the cause of the loss."
+      - "c1 and c2: tc qdisc add dev eth1 root netem loss 3%. Check the switch queue counters during the lossy run: they stay at zero drops."
+  - id: t3-loss-not-congestion
+    task: t3
+    desc: "during the lossy PFC run the switch queue toward c2 dropped nothing: the loss was not congestion (drops)"
+    node: leaf1
+    cmd: |
+      f=/root/results/pfc_loss_queues.json; [ -s $f ] || { echo 999999; exit 0; }
+      jq -r '[.ports[0].queues[] | select(.queue == 3)][0] | if (.tx_packets // 0) > 100 then ((.drops.tail // 0) + (.drops.wred // 0)) else 999999 end' $f 2>/dev/null || echo 999999
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: "==", value: 0}
+    hints:
+      - "Clear the switch counters before the lossy run and save mira-cli show queue counters Ethernet8 --json to /root/results/pfc_loss_queues.json on leaf1 after it."
+  - id: t3-loss-counters
+    task: t3
+    desc: "c2 still counted out-of-sequence requests during the lossy PFC run"
+    node: c2
+    cmd: |
+      b=$(awk '$1 == "out_of_seq_request" {print $2}' /root/results/stat_pre_loss.txt 2>/dev/null); a=$(awk '$1 == "out_of_seq_request" {print $2}' /root/results/stat_post_loss.txt 2>/dev/null)
+      echo $(( ${a:-0} - ${b:-0} ))
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">", value: 0}
+    hints:
+      - "Save rdma statistic show link $(mira-dev eth1)/1 on c2 just before and after the lossy PFC run as /root/results/stat_pre_loss.txt and /root/results/stat_post_loss.txt."
+  - id: t4-lat-roce
+    task: t4
+    desc: "RoCE ib_write_lat result saved (typical latency, microseconds)"
+    node: c1
+    cmd: |
+      awk '$1 ~ /^[0-9]+$/ && $2 == 3000 && $5 ~ /^[0-9.]+$/ {v=$5} END{print v+0}' /root/results/lat_roce.txt 2>/dev/null
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">", value: 0}
+    hints:
+      - "Remove the loss first. Run ib_write_lat on both ends with -R -F -n 3000 over the RoCE device (eth1) and save the client output to /root/results/lat_roce.txt on c1."
+      - "c2: ib_write_lat -R -F -n 3000 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1   c1: ib_write_lat -R -F -n 3000 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 | tee /root/results/lat_roce.txt"
+  - id: t4-lat-iwarp
+    task: t4
+    desc: "iWARP ib_write_lat result saved (typical latency, microseconds)"
+    node: c1
+    cmd: |
+      awk '$1 ~ /^[0-9]+$/ && $2 == 3000 && $5 ~ /^[0-9.]+$/ {v=$5} END{print v+0}' /root/results/lat_iwarp.txt 2>/dev/null
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">", value: 0}
+    hints:
+      - "Same test over the siw device on eth2 (10.0.2.1 to 10.0.4.1), saved as /root/results/lat_iwarp.txt on c1."
+  - id: t4-lat-order
+    task: t4
+    desc: "both soft stacks have the same order of magnitude of latency: the lower typical latency is at least 10% of the higher (percent)"
+    node: c1
+    cmd: |
+      r=$(awk '$1 ~ /^[0-9]+$/ && $2 == 3000 && $5 ~ /^[0-9.]+$/ {v=$5} END{print v+0}' /root/results/lat_roce.txt 2>/dev/null); i=$(awk '$1 ~ /^[0-9]+$/ && $2 == 3000 && $5 ~ /^[0-9.]+$/ {v=$5} END{print v+0}' /root/results/lat_iwarp.txt 2>/dev/null)
+      awk -v r="$r" -v i="$i" 'BEGIN{ m = (r < i) ? r : i; M = (r < i) ? i : r; if (m > 0) printf "%.1f", 100 * m / M; else print 0 }'
+    expect:
+      number: {regex: "^(-?[0-9.]+)", op: ">=", value: 10}
+    hints:
+      - "Compare the t_typical column of the two result files. The comparison is relative, and both devices are software, so it says little about real NICs: see the README."
+solution:
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: c1, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/roce_0.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/roce_0.txt && break; sleep 2; done; test -s /root/results/roce_0.txt", timeout: 150s}
+  - {node: c1, cmd: "nstat -n >/dev/null; true"}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: c1, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/iwarp_0.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/iwarp_0.txt && break; sleep 2; done; test -s /root/results/iwarp_0.txt", timeout: 150s}
+  - {node: c1, cmd: "nstat -az TcpRetransSegs > /root/results/tcp_0.txt"}
+  - {node: c1, cmd: "tc qdisc replace dev eth1 root netem loss 0.1%; tc qdisc replace dev eth2 root netem loss 0.1%"}
+  - {node: c2, cmd: "tc qdisc replace dev eth1 root netem loss 0.1%; tc qdisc replace dev eth2 root netem loss 0.1%"}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: c1, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/roce_01.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/roce_01.txt && break; sleep 2; done; test -s /root/results/roce_01.txt", timeout: 150s}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: c1, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/iwarp_01.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/iwarp_01.txt && break; sleep 2; done; test -s /root/results/iwarp_01.txt", timeout: 150s}
+  - {node: c1, cmd: "tc qdisc replace dev eth1 root netem loss 1%; tc qdisc replace dev eth2 root netem loss 1%"}
+  - {node: c2, cmd: "tc qdisc replace dev eth1 root netem loss 1%; tc qdisc replace dev eth2 root netem loss 1%"}
+  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_before.txt"}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: c1, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/roce_1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/roce_1.txt && break; sleep 2; done; test -s /root/results/roce_1.txt", timeout: 150s}
+  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_1.txt"}
+  - {node: c1, cmd: "nstat -n >/dev/null; true"}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: c1, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/iwarp_1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/iwarp_1.txt && break; sleep 2; done; test -s /root/results/iwarp_1.txt", timeout: 150s}
+  - {node: c1, cmd: "nstat -az TcpRetransSegs > /root/results/tcp_1.txt"}
+  - {node: c1, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true"}
+  - {node: c2, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true"}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/s1.log 2>&1 &); (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/s2.log 2>&1 &); sleep 1"}
+  - {node: leaf1, cmd: "mira-cli clear counters"}
+  - {node: c1, cmd: "(for i in 1 2 3; do timeout 90 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/inc_lossy_c1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/inc_lossy_c1.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)"}
+  - {node: c3, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.5.1 -p 18516 10.0.3.1 > /root/results/inc_lossy_c3.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/inc_lossy_c3.txt && break; sleep 2; done; test -s /root/results/inc_lossy_c3.txt", timeout: 200s}
+  - {node: c1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/inc_lossy_c1.txt 2>/dev/null || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 60 ]", timeout: 90s}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/inc_lossy_queues.json; mira-cli show pfc counters --json > /root/results/inc_lossy_pfc.json"}
+  - {node: leaf1, cmd: "for p in Ethernet0 Ethernet8 Ethernet16; do mira-cli config interface pfc priority $p 3 on; done"}
+  - {node: c1, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3"}
+  - {node: c2, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3"}
+  - {node: c3, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3"}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/s1.log 2>&1 &); (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/s2.log 2>&1 &); sleep 1"}
+  - {node: leaf1, cmd: "mira-cli clear counters"}
+  - {node: c1, cmd: "(for i in 1 2 3; do timeout 90 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/inc_pfc_c1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/inc_pfc_c1.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)"}
+  - {node: c3, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.5.1 -p 18516 10.0.3.1 > /root/results/inc_pfc_c3.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/inc_pfc_c3.txt && break; sleep 2; done; test -s /root/results/inc_pfc_c3.txt", timeout: 200s}
+  - {node: c1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/inc_pfc_c1.txt 2>/dev/null || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 60 ]", timeout: 90s}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/inc_pfc_queues.json; mira-cli show pfc counters --json > /root/results/inc_pfc_pfc.json"}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: leaf1, cmd: "mira-cli clear counters"}
+  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_pre_clean.txt"}
+  - {node: c1, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/pfc_clean.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/pfc_clean.txt && break; sleep 2; done; test -s /root/results/pfc_clean.txt", timeout: 150s}
+  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_post_clean.txt"}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/pfc_clean_queues.json"}
+  - {node: c1, cmd: "tc qdisc replace dev eth1 root netem loss 3%"}
+  - {node: c2, cmd: "tc qdisc replace dev eth1 root netem loss 3%"}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: leaf1, cmd: "mira-cli clear counters"}
+  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_pre_loss.txt"}
+  - {node: c1, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/pfc_loss.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/pfc_loss.txt && break; sleep 2; done; test -s /root/results/pfc_loss.txt", timeout: 150s}
+  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_post_loss.txt"}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/pfc_loss_queues.json"}
+  - {node: c1, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true"}
+  - {node: c2, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true"}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (timeout 90 ib_write_lat -R -F -n 3000 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: c1, cmd: "timeout 90 ib_write_lat -R -F -n 3000 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/lat_roce.txt 2>&1; test -s /root/results/lat_roce.txt", timeout: 120s}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (timeout 90 ib_write_lat -R -F -n 3000 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
+  - {node: c1, cmd: "timeout 90 ib_write_lat -R -F -n 3000 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/lat_iwarp.txt 2>&1; test -s /root/results/lat_iwarp.txt", timeout: 120s}
