@@ -1,0 +1,456 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m10-capstone-troubleshooting
+module: M10
+title: Capstone troubleshooting
+summary: Four tickets on one broken leaf-spine fabric, each a symptom report with two or three hidden faults across QoS, congestion control, routing and links. Observe, isolate, fix, verify with counters.
+topology: m10-capstone-troubleshooting.clab.yml
+ready:
+  timeout: 240s
+  probes:
+    - {node: h1, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev eth1 >/dev/null && command -v m10-flow >/dev/null && mira-dcb pfc show dev eth1 | grep -q 3:on && mira-dcqcn show counters >/dev/null 2>&1"}
+    - {node: h2, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev eth1 >/dev/null && command -v m10-flow >/dev/null && mira-dcb pfc show dev eth1 | grep -q 3:on"}
+    - {node: h3, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev eth1 >/dev/null && command -v m10-flow >/dev/null && mira-dcb pfc show dev eth1 | grep -q 3:on"}
+    - {node: h4, cmd: "test -e /dev/infiniband/rdma_cm && test -d /root/results && mira-dev eth1 >/dev/null && command -v m10-flow >/dev/null && mira-dcb pfc show dev eth1 | grep -q 3:on && mira-dcqcn show counters >/dev/null 2>&1"}
+    - {node: leaf1, cmd: "command -v fabric-snap >/dev/null && vtysh -c 'show version' >/dev/null && mira-cli show version >/dev/null && mira-cli show buffer information --json | jq -e '[.ports[] | select(.pfc_enable | index(3))] | length == 4' >/dev/null && jq -e '.ECMP.global.hash_fields == \"src_ip,dst_ip\"' /etc/mira/config_db.json >/dev/null"}
+    - {node: leaf2, cmd: "command -v fabric-snap >/dev/null && vtysh -c 'show version' >/dev/null && mira-cli show version >/dev/null && mira-cli show interfaces status --json | jq -e --argjson s ${MIRA_PORT_SPEED:-1000} '[.[] | select(.interface == \"Ethernet4\" and .speed_mbps * 20 <= $s)] | length == 1' >/dev/null && mira-cli show qos map dscp-tc | grep -Eq '^ *0 .*,26,' && mira-cli show buffer information --json | jq -e '[.ports[] | select(.pfc_enable | index(3))] | length == 3' >/dev/null"}
+    - {node: spine1, cmd: "command -v fabric-snap >/dev/null && vtysh -c 'show version' >/dev/null && mira-cli show version >/dev/null"}
+    - {node: spine2, cmd: "command -v fabric-snap >/dev/null && vtysh -c 'show version' >/dev/null && mira-cli show version >/dev/null"}
+tasks:
+  - id: t1
+    title: "Ticket 1: the allreduce job lost its lossless class"
+  - id: t2
+    title: "Ticket 2: pause storms and an unfair share"
+  - id: t3
+    title: "Ticket 3: one uplink does all the work"
+  - id: t4
+    title: "Ticket 4: transfers to h4 crawl and pause"
+checks:
+  - id: t1-map
+    task: t1
+    desc: "leaf2 classifies DSCP 26 into traffic class 3 again"
+    node: leaf2
+    cmd: |-
+      mira-cli show qos map dscp-tc 2>/dev/null | awk '$1 == 3 { n = split($2, a, ","); for (i = 1; i <= n; i++) if (a[i] == 26) c++ } END { print c + 0 }'
+    expect:
+      number: {regex: '^(\d+)', op: ">=", value: 1}
+    hints:
+      - "Symptom: the job's packets leave leaf2 through a queue that is not the lossless one. Which queue of the port toward h3 counts them? mira-cli show queue counters Ethernet0 on leaf2, during the job."
+      - "RoCE travels in DSCP 26. The switch picks the queue from the DSCP-to-TC map: mira-cli show qos map dscp-tc, compare leaf2 with leaf1."
+      - "leaf2: mira-cli config qos dscp-tc 26 3, then mira-cli config save."
+  - id: t1-pfc
+    task: t1
+    desc: "priority 3 is lossless (PFC on) on all four ports of leaf2"
+    node: leaf2
+    cmd: |-
+      mira-cli show buffer information --json 2>/dev/null | jq '[.ports[] | select(.pfc_enable | index(3))] | length' 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 4}
+    hints:
+      - "With the class fixed the job still loses packets in queue 3 of Ethernet0 on leaf2: the ingress side does not pause its neighbours. Which leaf2 port has no lossless priority? mira-cli show buffer information."
+      - "The port toward spine1 (Ethernet8) lacks priority 3. The fix: mira-cli config interface pfc priority Ethernet8 3 on, then mira-cli config save."
+  - id: t1-lossless
+    task: t1
+    desc: "queue 3 of Ethernet0 on leaf2 carried the incast (more than 1000 packets) and dropped nothing"
+    node: leaf2
+    cmd: |-
+      f=/root/results/t1_q.json; [ -s $f ] || { echo 999999; exit 0; }
+      jq -r '[.ports[] | select(.port == "Ethernet0") | .queues[] | select(.queue == 3)][0] | if .tx_packets > 1000 then ((.drops.tail // 0) + (.drops.wred // 0)) else 999999 end' $f 2>/dev/null || echo 999999
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 0}
+    hints:
+      - "Run the incast (README, 'The job') with leaf1 and leaf2 counters cleared first, then save leaf2: mira-cli show queue counters --json > /root/results/t1_q.json."
+      - "Before the fix the packets are in queue 0 and dropped there (tail drops). After both fixes queue 3 carries them and the switch pauses instead of dropping."
+  - id: t1-class
+    task: t1
+    desc: "the RoCE flows used the lossless queue, not queue 0: queue 0 of Ethernet0 carried at most 1% of queue 3's packets"
+    node: leaf2
+    cmd: |-
+      f=/root/results/t1_q.json; [ -s $f ] || { echo 999; exit 0; }
+      jq -r '[.ports[] | select(.port == "Ethernet0") | .queues[]] as $q | ($q[] | select(.queue == 3) | .tx_packets) as $a | ($q[] | select(.queue == 0) | .tx_packets) as $b | if $a > 1000 then ($b * 100 / $a) else 999 end' $f 2>/dev/null || echo 999
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "<=", value: 1}
+    hints:
+      - "Compare the TxPkts of queue 0 and queue 3 of Ethernet0 in the saved counters of the run."
+  - id: t2-wred
+    task: t2
+    desc: "queue 3 of Ethernet0 on leaf2 uses the ROCE_LOSSLESS ECN profile"
+    node: leaf2
+    cmd: |-
+      mira-cli show wred 2>/dev/null | awk '$1 == "ROCE_LOSSLESS"' | grep -c 'Ethernet0|3'
+    expect:
+      number: {regex: '^(\d+)', op: ">=", value: 1}
+    hints:
+      - "Symptom: leaf1 pauses the senders a lot and nobody slows down. Does the congested queue mark anything? ecn_marked of queue 3 of Ethernet0 on leaf2 (mira-cli show queue counters Ethernet0)."
+      - "mira-cli show wred: which queues use a profile? The congested egress queue has none."
+      - "leaf2: mira-cli config queue 'Ethernet0|3' --wred-profile ROCE_LOSSLESS, then mira-cli config save."
+  - id: t2-marks
+    task: t2
+    desc: "queue 3 of Ethernet0 on leaf2 ECN-marked packets during the incast"
+    node: leaf2
+    cmd: |-
+      f=/root/results/t2_q.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.ports[] | select(.port == "Ethernet0") | .queues[] | select(.queue == 3)][0].ecn_marked // 0' $f 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Repeat the incast after attaching the profile; save leaf2: mira-cli show queue counters --json > /root/results/t2_q.json (counters cleared before the run)."
+  - id: t2-np
+    task: t2
+    desc: "h3 (the receiver) generated CNPs: cnp_sent above 0"
+    node: h3
+    cmd: |-
+      f=/root/results/t2_cnp.json; [ -s $f ] || { echo 0; exit 0; }
+      v=$(grep -o '"cnp_sent": *[0-9]*' $f | head -1 | grep -o '[0-9]*$'); echo ${v:-0}
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Packets are marked but no CNP comes back. mira-dcqcn show counters on h3: np_ce counts the marks it saw; is the notification point enabled? (M5)"
+      - "h3: mira-dcqcn np enable 3. After the run: mira-dcqcn -j show counters > /root/results/t2_cnp.json"
+  - id: t2-rp-h1
+    task: t2
+    desc: "h1 received CNPs and cut its rate (cnp_rx and rate_cuts above 0)"
+    node: h1
+    cmd: |-
+      f=/root/results/t2_cnt.json; [ -s $f ] || { echo 0; exit 0; }
+      g() { grep -o "\"$1\": *[0-9]*" $f | head -1 | grep -o '[0-9]*$'; }
+      a=$(g cnp_rx); b=$(g rate_cuts); a=${a:-0}; b=${b:-0}; [ $a -lt $b ] && echo $a || echo $b
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "After the run on h1: mira-dcqcn -j show counters > /root/results/t2_cnt.json"
+  - id: t2-rp-h2
+    task: t2
+    desc: "h2 received CNPs and cut its rate (cnp_rx and rate_cuts above 0)"
+    node: h2
+    cmd: |-
+      f=/root/results/t2_cnt.json; [ -s $f ] || { echo 0; exit 0; }
+      g() { grep -o "\"$1\": *[0-9]*" $f | head -1 | grep -o '[0-9]*$'; }
+      a=$(g cnp_rx); b=$(g rate_cuts); a=${a:-0}; b=${b:-0}; [ $a -lt $b ] && echo $a || echo $b
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "Both senders share the bottleneck, but only one of them reacts. Compare mira-dcqcn show counters on h1 and h2, and mira-dcqcn rp status if present."
+      - "h2: mira-dcqcn rp enable 3. After the run: mira-dcqcn -j show counters > /root/results/t2_cnt.json"
+  - id: t2-fair
+    task: t2
+    desc: "the two senders share the bottleneck: the smaller sender's ingress bytes at leaf1 are at least 0.5 of the larger one's (common window)"
+    node: leaf1
+    cmd: |-
+      f=/root/results; [ -s $f/t2_w0.json ] && [ -s $f/t2_w1.json ] || { echo 0; exit 0; }
+      d() { jq -n --slurpfile a $f/t2_w0.json --slurpfile b $f/t2_w1.json --arg p "$1" '([$b[0].ports[]|select(.port==$p)|.rx_bytes][0]) - ([$a[0].ports[]|select(.port==$p)|.rx_bytes][0])'; }
+      a=$(d Ethernet0); b=$(d Ethernet4)
+      awk -v a=$a -v b=$b 'BEGIN{ m = (a < b) ? a : b; M = (a < b) ? b : a; if (M < 100000) print 0; else printf "%.3f", m / M }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: ">=", value: 0.5}
+    hints:
+      - "Snapshots on leaf1 during the run: fabric-snap t2_w0, wait 15 s, fabric-snap t2_w1 (start both flows first and let them run a few seconds)."
+      - "Ethernet0 is h1, Ethernet4 is h2: rx_bytes of the window."
+  - id: t2-xoff
+    task: t2
+    desc: "pauses went down: XOFF per second leaf1 sent toward h1 and h2 is at most 50% of ticket 1's run (percent)"
+    node: leaf1
+    cmd: |-
+      f=/root/results
+      for x in t1 t2; do [ -s $f/${x}_w0.json ] && [ -s $f/${x}_w1.json ] || { echo 999; exit 0; }; done
+      r() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json '(([$b[0].ports[]|select(.port=="Ethernet0" or .port=="Ethernet4")|.xoff]|add) - ([$a[0].ports[]|select(.port=="Ethernet0" or .port=="Ethernet4")|.xoff]|add)) / ($b[0].t - $a[0].t)'; }
+      awk -v a=$(r t1) -v b=$(r t2) 'BEGIN{ if (a < 1) print 999; else printf "%.1f", b * 100 / a }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "<=", value: 50}
+    hints:
+      - "The comparison needs both runs: fabric-snap t1_w0 / t1_w1 on leaf1 in ticket 1's run and t2_w0 / t2_w1 in ticket 2's."
+      - "Pauses only drop when marks, CNPs and rate cuts work end to end on every sender."
+  - id: t3-sessions
+    task: t3
+    desc: "both BGP sessions of leaf1 are Established"
+    node: leaf1
+    cmd: |-
+      vtysh -c 'show bgp summary json' 2>/dev/null | jq '[.ipv4Unicast.peers[] | select(.state == "Established")] | length' 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 2}
+    hints:
+      - "Symptom: leaf1 uses one uplink only. mira-cli show ip route on leaf1: how many next hops toward 10.0.3.0/24? vtysh -c 'show bgp summary'."
+      - "A neighbor sits in Idle. vtysh -c 'show bgp neighbor 10.255.2.1' names the last error: compare the configured remote-as with the AS spine2 really runs (65002)."
+      - "vtysh -c 'configure terminal' -c 'router bgp 65011' -c 'neighbor 10.255.2.1 remote-as 65002'; the session needs up to 40 s."
+  - id: t3-ecmp
+    task: t3
+    desc: "leaf1 reaches 10.0.3.0/24 over 2 equal next hops"
+    node: leaf1
+    cmd: |-
+      mira-cli show ip route --json 2>/dev/null | jq '[.[] | select(.prefix == "10.0.3.0/24")][0].next_hops | length' 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 2}
+    hints:
+      - "Both spines announce the subnets of leaf2; ECMP needs both sessions up (as-path multipath-relax and maximum-paths are already set)."
+  - id: t3-fields
+    task: t3
+    desc: "leaf1 hashes the UDP source port too (ECMP.global.hash_fields contains src_port)"
+    node: leaf1
+    cmd: |-
+      mira-cli config save >/dev/null 2>&1; jq -r '.ECMP.global.hash_fields' /etc/mira/config_db.json 2>/dev/null | grep -c src_port || true
+    expect:
+      number: {regex: '^(\d+)', op: ">=", value: 1}
+    hints:
+      - "With both uplinks up one still carries (nearly) everything. All queue pairs of a flow share the IP pair: what do they differ in? (M6, task 3)"
+      - "leaf1: mira-cli config save; jq '.ECMP.global.hash_fields = \"src_ip,dst_ip,proto,src_port,dst_port\"' /etc/mira/config_db.json > /tmp/c.json; mira-cli config reload /tmp/c.json; mira-cli config save"
+  - id: t3-balance
+    task: t3
+    desc: "the two uplinks of leaf1 share the job: min/max of their tx bytes in the window at least 0.25"
+    node: leaf1
+    cmd: |-
+      f=/root/results; [ -s $f/t3_w0.json ] && [ -s $f/t3_w1.json ] || { echo 0; exit 0; }
+      d() { jq -n --slurpfile a $f/t3_w0.json --slurpfile b $f/t3_w1.json --arg p "$1" '([$b[0].ports[]|select(.port==$p)|.tx_bytes][0]) - ([$a[0].ports[]|select(.port==$p)|.tx_bytes][0])'; }
+      a=$(d Ethernet8); b=$(d Ethernet12)
+      awk -v a=$a -v b=$b 'BEGIN{ m = (a < b) ? a : b; M = (a < b) ? b : a; if (M < 1000000) print 0; else printf "%.3f", m / M }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: ">=", value: 0.25}
+    hints:
+      - "Job of ticket 3: one flow with 16 queue pairs, h1 to h3 (README). Snapshots on leaf1: fabric-snap t3_w0, 10 s later fabric-snap t3_w1, after the flow runs for a few seconds. Restart the flow after the config reload."
+      - "Ethernet8 is the uplink to spine1, Ethernet12 to spine2."
+  - id: t4-speed
+    task: t4
+    desc: "the port toward h4 (Ethernet4 of leaf2) runs at the same speed as the port toward h3"
+    node: leaf2
+    cmd: |-
+      mira-cli show interfaces status --json 2>/dev/null | jq '([.[] | select(.interface == "Ethernet0")][0].speed_mbps) == ([.[] | select(.interface == "Ethernet4")][0].speed_mbps) | if . then 1 else 0 end' 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 1}
+    hints:
+      - "Symptom: transfers to h4 are far slower than to h3 although nothing else is wrong. Compare the ports of leaf2: mira-cli show interfaces status."
+      - "Ethernet4 runs at a twentieth of the speed it should (the lab sets the h3 and h4 ports to a quarter). Set .PORT.Ethernet4.speed in /etc/mira/config_db.json to the value of Ethernet0, mira-cli config reload, mira-cli config save."
+  - id: t4-profile
+    task: t4
+    desc: "queue 3 of Ethernet4 uses the ROCE_LOSSLESS ECN profile"
+    node: leaf2
+    cmd: |-
+      mira-cli show wred 2>/dev/null | awk '$1 == "ROCE_LOSSLESS"' | grep -c 'Ethernet4|3'
+    expect:
+      number: {regex: '^(\d+)', op: ">=", value: 1}
+    hints:
+      - "With the speed right the incast into h4 is paused heavily and nothing is marked. mira-cli show wred: which profile sits on queue 3 of Ethernet4, and where are its thresholds against the XOFF depth? (M5, task 4)"
+      - "leaf2: mira-cli config queue 'Ethernet4|3' --wred-profile ROCE_LOSSLESS, then mira-cli config save. A reload (speed fix) restores the saved config: attach after it."
+  - id: t4-marks
+    task: t4
+    desc: "queue 3 of Ethernet4 on leaf2 ECN-marked packets during the incast into h4"
+    node: leaf2
+    cmd: |-
+      f=/root/results/t4_q.json; [ -s $f ] || { echo 0; exit 0; }
+      jq -r '[.ports[] | select(.port == "Ethernet4") | .queues[] | select(.queue == 3)][0].ecn_marked // 0' $f 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(\d+)', op: ">", value: 0}
+    hints:
+      - "The incast into h4 is the same as into h3 with the target IP 10.0.4.1 (README). Save leaf2: mira-cli show queue counters --json > /root/results/t4_q.json (counters cleared before)."
+  - id: t4-nodrop
+    task: t4
+    desc: "queue 3 of Ethernet4 carried more than 1000 packets and dropped nothing"
+    node: leaf2
+    cmd: |-
+      f=/root/results/t4_q.json; [ -s $f ] || { echo 999999; exit 0; }
+      jq -r '[.ports[] | select(.port == "Ethernet4") | .queues[] | select(.queue == 3)][0] | if .tx_packets > 1000 then ((.drops.tail // 0) + (.drops.wred // 0)) else 999999 end' $f 2>/dev/null || echo 999999
+    expect:
+      number: {regex: '^(\d+)', op: "==", value: 0}
+    hints:
+      - "Look at the TxPkts and drop columns of queue 3 of Ethernet4 in the saved counters."
+  - id: t4-rate
+    task: t4
+    desc: "the incast into h4 moves at least 60% of the bytes per second that the incast into h3 moved in ticket 2 (percent, tx rate of the destination port on leaf2)"
+    node: leaf2
+    cmd: |-
+      f=/root/results
+      for x in t2 t4; do [ -s $f/${x}_w0.json ] && [ -s $f/${x}_w1.json ] || { echo 0; exit 0; }; done
+      r() { jq -n --slurpfile a $f/$1_w0.json --slurpfile b $f/$1_w1.json --arg p "$2" '(([$b[0].ports[]|select(.port==$p)|.tx_bytes][0]) - ([$a[0].ports[]|select(.port==$p)|.tx_bytes][0])) / ($b[0].t - $a[0].t)'; }
+      awk -v a=$(r t2 Ethernet0) -v b=$(r t4 Ethernet4) 'BEGIN{ if (a <= 0) print 0; else printf "%.1f", b * 100 / a }'
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: ">=", value: 60}
+    hints:
+      - "Reference run: ticket 2's window on leaf2 (fabric-snap t2_w0 and t2_w1 there, with the incast into h3 running). Ticket 4's window the same way: fabric-snap t4_w0 / t4_w1 with the incast into h4."
+solution:
+  - node: leaf2
+    cmd: |-
+      mira-cli config qos dscp-tc 26 3
+      mira-cli config interface pfc priority Ethernet8 3 on
+      mira-cli config save
+
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters
+  - node: leaf2
+    cmd: |-
+      mira-cli clear counters
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (m10-flow serve 1 60 18515 </dev/null >/tmp/s1.log 2>&1 &)
+      (m10-flow serve 1 60 18516 </dev/null >/tmp/s2.log 2>&1 &)
+      sleep 1
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (m10-flow send 10.0.3.1 1 60 18515 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 6
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (m10-flow send 10.0.3.1 1 60 18516 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 10
+  - node: leaf1
+    cmd: |-
+      fabric-snap t1_w0
+  - node: leaf2
+    cmd: |-
+      fabric-snap t1_w0
+  - node: leaf1
+    timeout: 60s
+    cmd: |-
+      sleep 15
+      fabric-snap t1_w1
+  - node: leaf2
+    cmd: |-
+      fabric-snap t1_w1
+      mira-cli show queue counters --json > /root/results/t1_q.json
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: leaf2
+    cmd: |-
+      mira-cli config queue 'Ethernet0|3' --wred-profile ROCE_LOSSLESS
+      mira-cli config save
+  - node: h3
+    cmd: |-
+      mira-dcqcn np enable 3
+  - node: h2
+    cmd: |-
+      mira-dcqcn rp enable 3
+  - node: leaf1
+    cmd: |-
+      mira-cli clear counters
+  - node: leaf2
+    cmd: |-
+      mira-cli clear counters
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (m10-flow serve 1 60 18515 </dev/null >/tmp/s1.log 2>&1 &)
+      (m10-flow serve 1 60 18516 </dev/null >/tmp/s2.log 2>&1 &)
+      sleep 1
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (m10-flow send 10.0.3.1 1 60 18515 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 6
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (m10-flow send 10.0.3.1 1 60 18516 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 10
+  - node: leaf1
+    cmd: |-
+      fabric-snap t2_w0
+  - node: leaf2
+    cmd: |-
+      fabric-snap t2_w0
+  - node: leaf1
+    timeout: 60s
+    cmd: |-
+      sleep 15
+      fabric-snap t2_w1
+  - node: leaf2
+    cmd: |-
+      fabric-snap t2_w1
+      mira-cli show queue counters --json > /root/results/t2_q.json
+  - node: h1
+    cmd: |-
+      mira-dcqcn -j show counters > /root/results/t2_cnt.json
+      pkill -x ib_write_bw; true
+  - node: h2
+    cmd: |-
+      mira-dcqcn -j show counters > /root/results/t2_cnt.json
+      pkill -x ib_write_bw; true
+  - node: h3
+    cmd: |-
+      mira-dcqcn -j show counters > /root/results/t2_cnp.json
+      pkill -x ib_write_bw; true
+
+  - node: leaf1
+    timeout: 150s
+    cmd: |-
+      vtysh -c 'configure terminal' -c 'router bgp 65011' -c 'neighbor 10.255.2.1 remote-as 65002'
+      n=0; until [ "$(vtysh -c 'show bgp summary json' | jq '[.ipv4Unicast.peers[] | select(.state == "Established")] | length')" = 2 ] || [ $n -ge 100 ]; do n=$((n+1)); sleep 1; done
+      [ $n -lt 100 ]
+      n=0; until [ "$(mira-cli show ip route --json | jq '[.[] | select(.prefix == "10.0.3.0/24")][0].next_hops | length')" = 2 ] || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done
+      [ $n -lt 60 ]
+      mira-cli config save
+      jq '.ECMP.global.hash_fields = "src_ip,dst_ip,proto,src_port,dst_port"' /etc/mira/config_db.json > /tmp/c.json
+      mira-cli config reload /tmp/c.json
+      mira-cli config save
+      mira-cli clear counters
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (m10-flow serve 16 60 18515 </dev/null >/tmp/s1.log 2>&1 &)
+      sleep 1
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (m10-flow send 10.0.3.1 16 60 18515 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 10
+  - node: leaf1
+    timeout: 60s
+    cmd: |-
+      fabric-snap t3_w0
+      sleep 10
+      fabric-snap t3_w1
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+  - node: h3
+    cmd: |-
+      pkill -x ib_write_bw; true
+
+  - node: leaf2
+    timeout: 60s
+    cmd: |-
+      mira-cli config save
+      jq '.PORT.Ethernet4.speed = .PORT.Ethernet0.speed' /etc/mira/config_db.json > /tmp/c.json
+      mira-cli config reload /tmp/c.json
+      mira-cli config queue 'Ethernet4|3' --wred-profile ROCE_LOSSLESS
+      mira-cli config save
+      mira-cli clear counters
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (m10-flow serve 1 60 18517 </dev/null >/tmp/s1.log 2>&1 &)
+      (m10-flow serve 1 60 18518 </dev/null >/tmp/s2.log 2>&1 &)
+      sleep 1
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (m10-flow send 10.0.4.1 1 60 18517 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 6
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+      (m10-flow send 10.0.4.1 1 60 18518 </dev/null >/tmp/c.log 2>&1 &)
+      sleep 10
+  - node: leaf2
+    timeout: 60s
+    cmd: |-
+      fabric-snap t4_w0
+      sleep 15
+      fabric-snap t4_w1
+      mira-cli show queue counters --json > /root/results/t4_q.json
+  - node: h1
+    cmd: |-
+      pkill -x ib_write_bw; true
+  - node: h2
+    cmd: |-
+      pkill -x ib_write_bw; true
+  - node: h4
+    cmd: |-
+      pkill -x ib_write_bw; true
