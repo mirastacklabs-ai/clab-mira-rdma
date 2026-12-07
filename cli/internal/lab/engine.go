@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/labspec"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/runner"
+	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/telemetry"
 )
 
 const (
@@ -40,10 +42,69 @@ type Engine struct {
 	Color   bool
 	Verbose bool // print per-phase and per-step durations (verify)
 
+	// Telemetry configures the optional vm and grafana nodes. The zero value (disabled) is what verify uses: only
+	// Start reads Enabled, and verify never injects (D66).
+	Telemetry TelemetryConfig
+
 	Now     func() time.Time
 	Sleep   func(time.Duration)
 	Rand    func() string            // unique suffix for verify lab names
 	Confirm func(prompt string) bool // used by solution --apply
+}
+
+// TelemetryConfig controls telemetry injection (plan P5, D66).
+type TelemetryConfig struct {
+	Enabled    bool                // set by `lab start` unless --no-telemetry
+	Dashboards fs.FS               // embedded dashboard JSON files; may be nil
+	Generate   telemetry.Generator // extra generated dashboards (the Topology dashboard); may be nil
+	Getenv     func(string) string
+	Health     func(ctx context.Context, url string) error // default: GET <url>/api/health must return 200
+}
+
+const grafanaWait = 60 * time.Second
+
+func (c TelemetryConfig) health(ctx context.Context, url string) error {
+	if c.Health != nil {
+		return c.Health(ctx, url)
+	}
+	rctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(rctx, http.MethodGet, url+"/api/health", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("grafana health: %s", resp.Status)
+	}
+	return nil
+}
+
+// inject adds the telemetry nodes and files to the extracted lab in dir.
+func (e *Engine) inject(l *labspec.Lab, name, dir string) (telemetry.Result, error) {
+	return telemetry.Inject(telemetry.Options{Dir: dir, Topology: l.Topology, Lab: name, Context: e.Context,
+		Getenv: e.Telemetry.Getenv, Dashboards: e.Telemetry.Dashboards, Generate: e.Telemetry.Generate})
+}
+
+// announceGrafana polls Grafana for up to a minute and prints its URL, or a warning. It never fails the start.
+func (e *Engine) announceGrafana(ctx context.Context, url string) {
+	deadline := e.Now().Add(grafanaWait)
+	for {
+		err := e.Telemetry.health(ctx, url)
+		if err == nil {
+			e.printf("Grafana: %s\n", url)
+			return
+		}
+		if ctx.Err() != nil || !e.Now().Before(deadline) {
+			e.printf("warning: Grafana did not answer at %s within %s (%v); the lab itself is fine\n", url, grafanaWait, err)
+			return
+		}
+		e.Sleep(2 * time.Second)
+	}
 }
 
 // ResolveHome returns $MIRA_HOME or ~/.mira. It must be absolute, free of ':' (docker -v syntax) and not $HOME
@@ -217,10 +278,15 @@ func (e *Engine) destroy(ctx context.Context, l *labspec.Lab, name string) error
 	return os.RemoveAll(dir)
 }
 
-func (e *Engine) deploy(ctx context.Context, l *labspec.Lab, name string) error {
+func (e *Engine) deploy(ctx context.Context, l *labspec.Lab, name string, withTelemetry bool) error {
 	dir, err := e.extract(l, name)
 	if err != nil {
 		return err
+	}
+	if withTelemetry {
+		if _, err := e.inject(l, name, dir); err != nil {
+			return err
+		}
 	}
 	if err := e.Clab.Deploy(ctx, dir, l.Topology, name); err != nil {
 		return err
@@ -299,12 +365,20 @@ func (e *Engine) Start(ctx context.Context, labName, nameOverride string) error 
 		return fmt.Errorf("a containerlab lab named %q already exists; choose another --name or remove it", name)
 	}
 	// Record the lab before deploying so `mira lab stop` can always find (and clean up) a half-started lab.
-	st.Active[key(e.Context)] = &Active{Lab: l.ID, Name: name, Context: e.Context, Started: e.Now(), Hints: map[string]int{}}
+	act := &Active{Lab: l.ID, Name: name, Context: e.Context, Started: e.Now(), Hints: map[string]int{}}
+	st.Active[key(e.Context)] = act
 	if err := e.Store.Save(st); err != nil {
 		return err
 	}
 	e.printf("Deploying %s as %q (this can take a minute)...\n", l.ID, name)
 	dir, err := e.extract(l, name)
+	if err == nil && e.Telemetry.Enabled {
+		var res telemetry.Result
+		if res, err = e.inject(l, name, dir); err == nil {
+			act.Telemetry, act.GrafanaURL = true, res.URL
+			err = e.Store.Save(st)
+		}
+	}
 	if err == nil {
 		err = e.Clab.Deploy(ctx, dir, l.Topology, name)
 	}
@@ -321,8 +395,11 @@ func (e *Engine) Start(ctx context.Context, labName, nameOverride string) error 
 	if err := e.waitReady(ctx, l, name); err != nil {
 		return fmt.Errorf("%w; inspect it, or run `mira lab reset` / `mira lab stop`", err)
 	}
-	e.printf("\nLab %s is up. Task sheet: %s\n\nNext: mira lab check | hint | solution | reset | stop\n",
-		l.ID, filepath.Join(dir, "README.md"))
+	e.printf("\nLab %s is up. Task sheet: %s\n", l.ID, filepath.Join(dir, "README.md"))
+	if act.Telemetry {
+		e.announceGrafana(ctx, act.GrafanaURL)
+	}
+	e.printf("\nNext: mira lab check | hint | solution | reset | stop\n")
 	return nil
 }
 
@@ -456,10 +533,13 @@ func (e *Engine) Reset(ctx context.Context) error {
 	if err := e.Store.Save(st); err != nil {
 		return err
 	}
-	if err := e.deploy(ctx, l, a.Name); err != nil {
+	if err := e.deploy(ctx, l, a.Name, a.Telemetry); err != nil {
 		return err
 	}
 	e.printf("Lab %s is back to its starting state.\n", l.ID)
+	if a.Telemetry {
+		e.announceGrafana(ctx, a.GrafanaURL)
+	}
 	return nil
 }
 

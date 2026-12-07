@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: Apache-2.0
+# M3: four RDMA hosts, each on its own /24 behind one mira-switch (leaf1 is .254 on every subnet).
+# Link MTU 1500: native XDP on veth caps near 3500. MIRA_PORT_SPEED is also given to the hosts so their PFC agent
+# converts pause quanta at the simulated port speed.
+# leaf1 ports: eth1 = Ethernet0 (h1), eth2 = Ethernet4 (h2), eth3 = Ethernet8 (h3), eth4 = Ethernet12 (h4).
+name: m3-pfc-lossless
+topology:
+  defaults:
+    kind: linux
+  nodes:
+    h1:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.1.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.1.254
+        - mkdir -p /root/results
+    h2:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.2.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.2.254
+        - mkdir -p /root/results
+    h3:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.3.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.3.254
+        - mkdir -p /root/results
+    h4:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.4.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.4.254
+        - mkdir -p /root/results
+    leaf1:
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
+      env:
+        MIRA_PORTS: eth1,eth2,eth3,eth4
+        MIRA_PORT_MTU: "1500"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.1.254/24 dev eth1
+        - ip addr add 10.0.2.254/24 dev eth2
+        - ip addr add 10.0.3.254/24 dev eth3
+        - ip addr add 10.0.4.254/24 dev eth4
+        - mkdir -p /root/results
+    vm:
+      image: victoriametrics/victoria-metrics@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20
+      cmd: -promscrape.config=/etc/mira/scrape.yml -retentionPeriod=1d -httpListenAddr=:8428
+      binds:
+        - "./telemetry/scrape.yml:/etc/mira/scrape.yml:ro"
+    grafana:
+      image: grafana/grafana@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+      env:
+        GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+        GF_ANALYTICS_REPORTING_ENABLED: "false"
+        GF_AUTH_ANONYMOUS_ENABLED: "true"
+        GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
+        GF_AUTH_BASIC_ENABLED: "false"
+        GF_AUTH_DISABLE_LOGIN_FORM: "true"
+        GF_SECURITY_ALLOW_EMBEDDING: "true"
+      binds:
+        - "./telemetry/grafana/provisioning:/etc/grafana/provisioning:ro"
+        - "./telemetry/grafana/dashboards:/var/lib/mira/dashboards:ro"
+      ports:
+        - "127.0.0.1:13000:3000"
+  links:
+    - endpoints: ["h1:eth1", "leaf1:eth1"]
+      mtu: 1500
+    - endpoints: ["h2:eth1", "leaf1:eth2"]
+      mtu: 1500
+    - endpoints: ["h3:eth1", "leaf1:eth3"]
+      mtu: 1500
+    - endpoints: ["h4:eth1", "leaf1:eth4"]
+      mtu: 1500

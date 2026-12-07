@@ -20,6 +20,9 @@ type Active struct {
 	Context string         `json:"context"`
 	Started time.Time      `json:"started"`
 	Hints   map[string]int `json:"hints,omitempty"` // check id -> hints revealed
+
+	Telemetry  bool   `json:"telemetry,omitempty"`   // started with the vm and grafana nodes (P5)
+	GrafanaURL string `json:"grafana_url,omitempty"` // where Grafana answers on the machine running mira
 }
 
 // State is the content of $MIRA_HOME/state.json: at most one active lab per docker context.

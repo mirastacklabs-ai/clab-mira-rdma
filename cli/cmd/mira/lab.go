@@ -49,7 +49,8 @@ func newLab(out io.Writer, tty bool) *cobra.Command {
 			TimeScale: runner.TimeScale(ctx, os.Getenv), StallMs: runner.StallMs(ctx, os.Getenv)}
 		return &lab.Engine{
 			Labs: all, Exec: d, Clab: d, Store: lab.Store{Path: filepath.Join(home, "state.json")}, Home: home, Context: ctx,
-			Out: out, Color: tty && !noColor,
+			Telemetry: lab.TelemetryConfig{Getenv: os.Getenv, Dashboards: dashboards()},
+			Out:       out, Color: tty && !noColor,
 			Now: time.Now, Sleep: time.Sleep, Rand: randSuffix, Confirm: confirm,
 		}, nil
 	}
@@ -75,10 +76,15 @@ func newLab(out io.Writer, tty bool) *cobra.Command {
 	list.Flags().BoolVar(&asJSON, "json", false, "emit JSON")
 
 	var name string
+	var noTelemetry bool
 	start := &cobra.Command{Use: "start <lab>", Short: "Deploy a lab and wait until it is ready", Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			return run(func(ctx context.Context, e *lab.Engine) error { return e.Start(ctx, args[0], name) })(c, args)
+			return run(func(ctx context.Context, e *lab.Engine) error {
+				e.Telemetry.Enabled = !noTelemetry // only start enables it; verify never does (D66)
+				return e.Start(ctx, args[0], name)
+			})(c, args)
 		}}
+	start.Flags().BoolVar(&noTelemetry, "no-telemetry", false, "do not add the VictoriaMetrics and Grafana nodes")
 	start.Flags().StringVar(&name, "name", "", "containerlab name (default mira-<lab-id>)")
 
 	status := &cobra.Command{Use: "status", Short: "Show the active lab and its containers", Args: cobra.NoArgs,

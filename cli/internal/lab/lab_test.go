@@ -36,6 +36,7 @@ type fakeClab struct {
 	foreign             map[string]bool // labs that exist but were not deployed by us
 	removed             int
 	topoNames           []string
+	topos               []string // full topology file content of every deploy
 }
 
 func (f *fakeClab) Deploy(_ context.Context, dir, topo, name string) error {
@@ -43,6 +44,7 @@ func (f *fakeClab) Deploy(_ context.Context, dir, topo, name string) error {
 	if err != nil {
 		return err
 	}
+	f.topos = append(f.topos, string(data))
 	f.topoNames = append(f.topoNames, strings.SplitN(string(data), "\n", 2)[0])
 	f.deployed = append(f.deployed, name)
 	f.alive = true

@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: Apache-2.0
+# M5: M3's shape (four RDMA hosts, each on its own /24 behind one mira-switch, leaf1 is .254 on every subnet) with
+# priority 3 already lossless at startup (M3's end state: PFC on every switch port, mira-dcb on every host).
+# Link MTU 1500. MIRA_PORT_SPEED is also given to the hosts (PFC quanta, DCQCN line rate); MIRA_DCQCN_TIME_SCALE is the
+# DCQCN time scale S that `mira` sets per lab VM (D49). The DCQCN agent (mira-rpd) is off until `mira-dcqcn np|rp enable`.
+# Bottleneck rule (D35 as in M4): Ethernet8 (toward h3) runs at a quarter of the port speed on every context, so 2 or 3
+# senders overload it at least 1.5x even on the QEMU VM, where the RoCE senders offer only about 96 Mb/s in total.
+# D58: on the slower VM the lossless ingress pool is the arm64 size (83886 B, set in the same reload): queue noise is in
+# bytes, so ECN (Kmax 6.7 KB at 200 Mb/s) needs the byte budget of the fast machine to act before PFC (XOFF depth P/2).
+# leaf1 ports: eth1 = Ethernet0 (h1), eth2 = Ethernet4 (h2), eth3 = Ethernet8 (h3), eth4 = Ethernet12 (h4).
+name: m5-ecn-dcqcn
+topology:
+  defaults:
+    kind: linux
+  nodes:
+    h1:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PFC: "on"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+        MIRA_DCQCN_TIME_SCALE: ${MIRA_DCQCN_TIME_SCALE:-4}
+        MIRA_DCQCN_STALL_MS: ${MIRA_DCQCN_STALL_MS:-0}
+      exec:
+        - ip addr add 10.0.1.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.1.254
+        - mkdir -p /root/results
+        - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
+    h2:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PFC: "on"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+        MIRA_DCQCN_TIME_SCALE: ${MIRA_DCQCN_TIME_SCALE:-4}
+        MIRA_DCQCN_STALL_MS: ${MIRA_DCQCN_STALL_MS:-0}
+      exec:
+        - ip addr add 10.0.2.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.2.254
+        - mkdir -p /root/results
+        - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
+    h3:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PFC: "on"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+        MIRA_DCQCN_TIME_SCALE: ${MIRA_DCQCN_TIME_SCALE:-4}
+        MIRA_DCQCN_STALL_MS: ${MIRA_DCQCN_STALL_MS:-0}
+      exec:
+        - ip addr add 10.0.3.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.3.254
+        - mkdir -p /root/results
+        - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
+    h4:
+      image: ${MIRA_HOST_IMAGE:-ghcr.io/mirastacklabs-ai/mira-host:edge}
+      env:
+        MIRA_RDMA: rxe
+        MIRA_PFC: "on"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+        MIRA_DCQCN_TIME_SCALE: ${MIRA_DCQCN_TIME_SCALE:-4}
+        MIRA_DCQCN_STALL_MS: ${MIRA_DCQCN_STALL_MS:-0}
+      exec:
+        - ip addr add 10.0.4.1/24 dev eth1
+        - ip link set eth1 mtu 1500 up
+        - ip route replace 10.0.0.0/16 via 10.0.4.254
+        - mkdir -p /root/results
+        - sh -c "n=0; until { mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3; } >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done"
+    leaf1:
+      image: ${MIRA_SWITCH_IMAGE:-ghcr.io/mirastacklabs-ai/mira-switch:edge}
+      env:
+        MIRA_PORTS: eth1,eth2,eth3,eth4
+        MIRA_PORT_MTU: "1500"
+        MIRA_PORT_SPEED: ${MIRA_PORT_SPEED:-1000}
+      exec:
+        - ip addr add 10.0.1.254/24 dev eth1
+        - ip addr add 10.0.2.254/24 dev eth2
+        - ip addr add 10.0.3.254/24 dev eth3
+        - ip addr add 10.0.4.254/24 dev eth4
+        - mkdir -p /root/results
+        - sh -c "n=0; until mira-cli show version >/dev/null 2>&1 || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; jq --argjson d ${MIRA_PORT_SPEED:-1000} --arg k ingress --arg m dynamic --arg z 83886 '.PORT.Ethernet8.speed = ($d / 4 | floor | tostring) | if $d < 1000 then .BUFFER_POOL.ingress_lossless_pool = {type:$k,mode:$m,size:$z} else . end' /run/mira/config_db.default.json > /tmp/bottleneck.json && mira-cli config reload /tmp/bottleneck.json && for p in Ethernet0 Ethernet4 Ethernet8 Ethernet12; do mira-cli config interface pfc priority $p 3 on; done"
+    vm:
+      image: victoriametrics/victoria-metrics@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20
+      cmd: -promscrape.config=/etc/mira/scrape.yml -retentionPeriod=1d -httpListenAddr=:8428
+      binds:
+        - "./telemetry/scrape.yml:/etc/mira/scrape.yml:ro"
+    grafana:
+      image: grafana/grafana@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+      env:
+        GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+        GF_ANALYTICS_REPORTING_ENABLED: "false"
+        GF_AUTH_ANONYMOUS_ENABLED: "true"
+        GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
+        GF_AUTH_BASIC_ENABLED: "false"
+        GF_AUTH_DISABLE_LOGIN_FORM: "true"
+        GF_SECURITY_ALLOW_EMBEDDING: "true"
+      binds:
+        - "./telemetry/grafana/provisioning:/etc/grafana/provisioning:ro"
+        - "./telemetry/grafana/dashboards:/var/lib/mira/dashboards:ro"
+      ports:
+        - "127.0.0.1:13000:3000"
+  links:
+    - endpoints: ["h1:eth1", "leaf1:eth1"]
+      mtu: 1500
+    - endpoints: ["h2:eth1", "leaf1:eth2"]
+      mtu: 1500
+    - endpoints: ["h3:eth1", "leaf1:eth3"]
+      mtu: 1500
+    - endpoints: ["h4:eth1", "leaf1:eth4"]
+      mtu: 1500
