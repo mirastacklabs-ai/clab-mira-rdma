@@ -1,7 +1,8 @@
 # Handoff
 
-Last updated 2026-12-07 15:15 (P6 in progress on `p6-curriculum`). Start here when resuming. **P5 (GUI + observability) is complete: `v0.5.0-alpha.1`**
-(PR #8 merged, `main` at `ed4b69c`, images published). **Next is P6.** Start with "Starting P6 (new chat)" below.
+Last updated 2026-12-07 17:00. Start here when resuming. **P6 is complete: `v1.0.0-rc.1`** (PR #9 merged, `main` at
+`713d459`; images, signed binaries (draft release) and docs published). **Next is task C (diagrams), then `v1.0.0`.**
+Start with "Starting task C (new chat)" below.
 
 ## Task list
 
@@ -15,9 +16,9 @@ Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days again
 | P3 | Lossless: MMU, PFC, headroom, watchdog, scaling; M3–M4, golden g1/g4 | Done, `v0.3.0-alpha.1` | 12-05 | `main` |
 | P4 | DCQCN `mira-rpd`, CNP path; M5, g2/g3 | Done, `v0.4.0-alpha.1` | 12-07 | `main` |
 | P5 | Telemetry nodes, Grafana dashboards, live topology overlay, lab panel, host exporter | Done, `v0.5.0-alpha.1` | 12-07 | `main` |
-| P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **`v1.0.0-rc.1`** (D79) | In progress: all tasks built; R2 fixes, gate, release left | 12-12 | `p6-curriculum` |
-| B | Prebuilt `mira` binaries (release workflow) | Done in P6 (T5) | 12-12 | — |
-| C | Close-out: diagrams refresh, then tag **`v1.0.0`** (D79) | Queued (last) | 12-13; v1.0.0 ~12-13 (buffer 12-15) | — |
+| P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **`v1.0.0-rc.1`** (D79) | Done, `v1.0.0-rc.1` | 12-07 | `main` |
+| B | Prebuilt `mira` binaries (release workflow) | Done in P6 (T5) | 12-07 | `main` |
+| C | Close-out: diagrams refresh, then tag **`v1.0.0`** (D79) | Next | ~12-08 | — |
 | K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | ~0.5 day after release | — |
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
 | P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — | — |
@@ -39,8 +40,8 @@ P6 tasks (spec [specs/p6-curriculum.md](specs/p6-curriculum.md) §12), 2026-12-0
 | T10 | M10 capstone (4 tickets) | Done: M10 verify 3/3 per arch, pre-fix 0/20; amd64 widened t2-xoff 75%, t4-rate 50% | 12-10 |
 | T12 | `smoke-all` legs, `mira-ibsim` image CI | Done: `smoke-all` builds mira-ibsim, runs traffic-it; image.yml matrix | 12-10 |
 | T11 | Docs site complete, mike + Pages (enable Pages at release) | Part A done (reference, install, FAQ, compatibility, CHANGELOG, mike + docs.yml); part B (nav, FAQ links, CHANGELOG) done | 12-11 |
-| QA | R1 traffic, R2 labs, R3 release workflow (Opus) | R1 and R3 fixed; R2 ([findings](findings/p6-qa-r2.md)): M7/M10 items fixed, M6/M8/M9/goldens fix pass in progress | 12-11 |
-| Gate/Rel | `smoke-all`, PR, merge (user OK), tag `v1.0.0-rc.1` | Next, after the R2 fix pass | 12-12 |
+| QA | R1 traffic, R2 labs, R3 release workflow (Opus) | Done: all fixed or settled ([R2 findings](findings/p6-qa-r2.md)) | 12-11 |
+| Gate/Rel | `smoke-all`, PR, merge (user OK), tag `v1.0.0-rc.1` | Done: gate PASS both VMs, PR #9, tag pushed, release verified (checksums, cosign) | 12-07 |
 
 P5 tasks (spec [specs/p5-observability.md](specs/p5-observability.md) §9), 2026-12-07:
 
@@ -119,23 +120,40 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 
 ## Next, in order
 
-1. **P5** (TopoViewer pack, Grafana, lab panel, host `/metrics`, D47; deferred P3 QA Q08 XSK drop export goes here).
-2. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.
-3. P6 → prebuilt binaries → close-out diagrams → v1.0. Parking lot: amd64 rp-it residual reorder (D63).
+1. **User, once (rc.1):** set GitHub Pages source to the `gh-pages` branch (Settings → Pages; `docs.yml` has pushed it);
+   publish the draft `v1.0.0-rc.1` release (`docs/release.md`); optional tag ruleset for `v*`.
+2. **Task C:** diagrams refresh, then tag `v1.0.0` (D79).
+3. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.
+4. Parking lot: amd64 rp-it residual reorder (D63); siw device-name length limit (~44 chars breaks `rdma_connect`);
+   seeded random M10 faults and an MTU ticket; a shared "wait for lab ready" helper; leftover run dirs after a crashed
+   start are only removed at the next stop.
 
-## Starting P6 (new chat)
+## Starting task C (new chat)
 
-Kickoff prompt: "Start clab-mira-rdma P6: read CLAUDE.md and docs/handoff.md (top, 'Starting P6'), then plan and continue."
+Kickoff prompt: "Start clab-mira-rdma task C: read CLAUDE.md and docs/handoff.md (top, 'Starting task C'), then plan and continue."
 
-1. **State check:** `main` clean and in sync, tag `v0.5.0-alpha.1` present; `docker ps` on both lab contexts empty; VMs
-   (`vm/colima/mira-vm.sh status`, `MIRA_ARCH=x86_64` for amd64; check the `dns:` line).
-2. **Plan first:** P6 (M6–M10, `mira-traffic`, `mira-ibsim`, docs → v1.0) has no spec. Write `docs/specs/p6-*.md` from
-   plan §8 (P6 row), §4.3 (ibsim) and §4.1 (`mira-traffic`), raise open questions in one batch, branch `p6-*` off `main`.
-   Task B (prebuilt `mira` binaries) ships with P6. Phase cadence (D23).
-3. **Gate facts:** `smoke-all` now includes `obs-it` and takes about 20 min with both VMs in parallel.
-4. **Upstream (D74):** check [containerlab-app#178](https://github.com/srl-labs/containerlab-app/issues/178) and
-   [containerlab#3674](https://github.com/srl-labs/containerlab/issues/3674) for replies (no replies at 11:00 on 12-07).
-5. **Parallel agents:** each runs `mira` from its own scratch copy (a shared `cli/bin` was deleted mid-run once).
+1. **State check:** `main` clean and in sync, tag `v1.0.0-rc.1` present; `docker ps` on both lab contexts empty; VMs
+   (`vm/colima/mira-vm.sh status`, `MIRA_ARCH=x86_64` for amd64).
+2. **Scope:** plan §8 "Close-out: diagrams refresh": regenerate every PlatformCosmo diagram in `docs/diagrams/`
+   (`architecture`, `lab-vms`) from the as-built system (P6 adds `mira-traffic`, `mira-ibsim`, FRR, multi-NIC hosts,
+   the release pipeline); drop "(planned)" labels. Tooling: `pcosmo` (D13 host exceptions). Then `v1.0.0` via the same
+   release flow (gate, PR, merge with the user's OK, tag; publish the draft after `image.yml`).
+3. **P6 lessons:**
+   - VM sharing: exclusive lease dirs and a queue file; runs in the foreground; discard runs that overlap Mac sleep
+     (`pmset -g log`), keep `caffeinate` on.
+   - Never reuse a lab path on the Colima shared mount (stale VM view): `mira lab` uses fresh run dirs; P0 smoke
+     uses `CLAB_LABDIR_BASE` per run.
+   - `smoke-all` takes about 30 min per VM (legs in parallel).
+4. **Upstream (D74):** [containerlab-app#178](https://github.com/srl-labs/containerlab-app/issues/178),
+   [containerlab#3674](https://github.com/srl-labs/containerlab/issues/3674): no replies as of 12-07.
+
+## P6 notes (history)
+
+- Spec [specs/p6-curriculum.md](specs/p6-curriculum.md), decisions D76–D83. Labs M6–M10, goldens g5/g6, `traffic-it`.
+- Measured design facts: on amd64 (200 Mb/s, QEMU) hosts send at about a quarter of port speed, so M7 oversubscribes
+  at speed/8; pause frames follow throughput, not oversubscription (M6 t5, M7 t2 keep XOFF > 0 as guards; JCT
+  discriminates); siw is faster than rxe on both arches (software stacks, not protocols).
+- Gate 2026-12-07: arm64 at `dafebfc`, amd64 at `713d459`, all legs and M0–M10 PASS.
 
 ## P5 notes (history)
 
