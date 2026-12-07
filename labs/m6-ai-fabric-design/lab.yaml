@@ -60,6 +60,17 @@ checks:
     hints:
       - "mira-cli show ip route on leaf1: the route of 10.1.2.0/24 must list one next hop per spine (Ethernet16 and Ethernet20)."
       - "A single next hop means maximum-paths or the AS-path relaxation is missing, or a session is down: vtysh -c 'show ip route 10.1.2.0/24'."
+  - id: t1-ecmp-spine1
+    task: t1
+    desc: "spine1 reaches the rail-1 subnet 10.1.2.0/24 over 2 equal next hops (its two parallel links to leaf2)"
+    node: spine1
+    cmd: |-
+      mira-cli show ip route --json 2>/dev/null | jq '[.[] | select(.prefix == "10.1.2.0/24")][0].next_hops | length' 2>/dev/null || echo 0
+    expect:
+      number: {regex: '^(-?[0-9.]+)', op: "==", value: 2}
+    hints:
+      - "spine1 has two links to leaf2 (Ethernet4 and Ethernet8): once both BGP sessions are up, leaf2's server subnets have two next hops there."
+      - "One next hop means the session on 10.255.3.0 is down: see the leaf2 check."
   - id: t1-ecmp-leaf2
     task: t1
     desc: "leaf2 reaches the rail-0 subnet 10.0.2.0/24 over 4 equal next hops (two links to each spine)"
