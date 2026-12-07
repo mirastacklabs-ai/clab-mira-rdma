@@ -1,0 +1,49 @@
+{
+  "lab": "t0-fixture",
+  "title": "Fixture lab",
+  "name": "mira-t0-fixture",
+  "context": "ctx",
+  "started": "1970-01-01T00:16:40Z",
+  "telemetry": true,
+  "grafana_url": "http://127.0.0.1:13000",
+  "current_task": "t1",
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Route",
+      "checks": [
+        {
+          "id": "t1-ping",
+          "desc": "h1 reaches h2",
+          "result": "fail",
+          "reason": "exit 1, want 0",
+          "time": "1970-01-01T00:33:20Z",
+          "hints": 1,
+          "hints_total": 2
+        },
+        {
+          "id": "t1-addr",
+          "desc": "address present",
+          "result": "fail",
+          "reason": "output does not match /inet 10\\.0\\.0\\.1/",
+          "time": "1970-01-01T00:33:20Z",
+          "hints": 0,
+          "hints_total": 1
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Bandwidth",
+      "checks": [
+        {
+          "id": "t2-bw",
+          "desc": "bandwidth recorded",
+          "result": "unknown",
+          "hints": 0,
+          "hints_total": 1
+        }
+      ]
+    }
+  ]
+}

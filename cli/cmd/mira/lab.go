@@ -21,6 +21,7 @@ import (
 
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/lab"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/labspec"
+	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/panel"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/runner"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/labs"
 )
@@ -88,7 +89,30 @@ func newLab(out io.Writer, tty bool) *cobra.Command {
 	start.Flags().StringVar(&name, "name", "", "containerlab name (default mira-<lab-id>)")
 
 	status := &cobra.Command{Use: "status", Short: "Show the active lab and its containers", Args: cobra.NoArgs,
-		RunE: run(func(ctx context.Context, e *lab.Engine) error { return e.Status(ctx) })}
+		RunE: run(func(ctx context.Context, e *lab.Engine) error {
+			if asJSON {
+				return e.WriteStatusJSON(out)
+			}
+			return e.Status(ctx)
+		})}
+	status.Flags().BoolVar(&asJSON, "json", false, "emit JSON (lab, tasks, last check results, hints revealed)")
+
+	var port int
+	var noOpen bool
+	panelCmd := &cobra.Command{Use: "panel", Short: "Serve the local lab panel (tasks, checks, hints, live topology)", Args: cobra.NoArgs,
+		RunE: run(func(ctx context.Context, e *lab.Engine) error {
+			if _, err := e.StatusDoc(); err != nil {
+				return err
+			}
+			return panel.Serve(ctx, panel.EngineBackend{E: e}, port, func(url string) {
+				_, _ = fmt.Fprintf(out, "Lab panel on %s (127.0.0.1 only; Ctrl-C to stop)\n", url)
+				if !noOpen {
+					panel.OpenBrowser(url)
+				}
+			})
+		})}
+	panelCmd.Flags().IntVar(&port, "port", 13100, "port on 127.0.0.1")
+	panelCmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open the browser")
 
 	check := &cobra.Command{Use: "check", Short: "Run the lab checks", Args: cobra.NoArgs,
 		RunE: run(func(ctx context.Context, e *lab.Engine) error {
@@ -166,7 +190,7 @@ func newLab(out io.Writer, tty bool) *cobra.Command {
 	verify.Flags().BoolVar(&verbose, "verbose", false, "print the duration of every phase and step")
 	verify.Flags().BoolVar(&all, "all", false, "verify every lab")
 
-	root.AddCommand(list, start, status, check, hint, reset, solution, stop, verify)
+	root.AddCommand(list, start, status, panelCmd, check, hint, reset, solution, stop, verify)
 	return root
 }
 

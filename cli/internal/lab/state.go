@@ -4,6 +4,7 @@
 package lab
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,8 +22,18 @@ type Active struct {
 	Started time.Time      `json:"started"`
 	Hints   map[string]int `json:"hints,omitempty"` // check id -> hints revealed
 
+	// Results holds the last result of every check that has run (P5, D71); absent in older state files.
+	Results map[string]CheckRecord `json:"results,omitempty"`
+
 	Telemetry  bool   `json:"telemetry,omitempty"`   // started with the vm and grafana nodes (P5)
 	GrafanaURL string `json:"grafana_url,omitempty"` // where Grafana answers on the machine running mira
+}
+
+// CheckRecord is the last recorded result of one check.
+type CheckRecord struct {
+	Pass   bool      `json:"pass"`
+	Reason string    `json:"reason,omitempty"`
+	Time   time.Time `json:"time"`
 }
 
 // State is the content of $MIRA_HOME/state.json: at most one active lab per docker context.
@@ -87,4 +98,34 @@ func (s Store) Save(st State) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), s.Path)
+}
+
+// setResults records the last result of each check in rs.
+func (a *Active) setResults(rs []Result, now time.Time) {
+	if a.Results == nil {
+		a.Results = map[string]CheckRecord{}
+	}
+	for _, r := range rs {
+		a.Results[r.ID] = CheckRecord{Pass: r.Pass, Reason: r.Reason, Time: now.UTC()}
+	}
+}
+
+// recordResults stores rs under the lab named name: it re-reads the state under the lock so a concurrent writer
+// (the panel and the CLI, or a hint) is not overwritten, and skips silently if that lab is gone.
+func (e *Engine) recordResults(ctx context.Context, name string, rs []Result) error {
+	unlock, err := e.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	st, err := e.Store.Load()
+	if err != nil {
+		return err
+	}
+	a := st.Active[key(e.Context)]
+	if a == nil || a.Name != name {
+		return nil
+	}
+	a.setResults(rs, e.Now())
+	return e.Store.Save(st)
 }

@@ -14,12 +14,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/labspec"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/runner"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/telemetry"
+	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/topodash"
 )
 
 const (
@@ -86,8 +88,31 @@ func (c TelemetryConfig) health(ctx context.Context, url string) error {
 
 // inject adds the telemetry nodes and files to the extracted lab in dir.
 func (e *Engine) inject(l *labspec.Lab, name, dir string) (telemetry.Result, error) {
+	getenv := e.Telemetry.Getenv
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
+	speed := runner.PortSpeed(e.Context, getenv)
+	gen := e.Telemetry.Generate
+	if gen == nil {
+		gen = func(topo []byte) (map[string][]byte, error) {
+			mbps, err := strconv.Atoi(speed)
+			if err != nil {
+				return nil, fmt.Errorf("MIRA_PORT_SPEED %q is not a number", speed)
+			}
+			ann, err := os.ReadFile(filepath.Join(dir, l.Topology+".annotations.json"))
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
+			}
+			b, err := topodash.Generate(topodash.Options{Lab: name, PortSpeed: mbps, Topology: topo, Annotations: ann})
+			if err != nil {
+				return nil, err
+			}
+			return map[string][]byte{"topology.json": b}, nil
+		}
+	}
 	return telemetry.Inject(telemetry.Options{Dir: dir, Topology: l.Topology, Lab: name, Context: e.Context,
-		Getenv: e.Telemetry.Getenv, Dashboards: e.Telemetry.Dashboards, Generate: e.Telemetry.Generate})
+		Getenv: e.Telemetry.Getenv, Dashboards: e.Telemetry.Dashboards, Generate: gen, PortSpeed: speed})
 }
 
 // announceGrafana polls Grafana for up to a minute and prints its URL, or a warning. It never fails the start.
@@ -444,7 +469,11 @@ func (e *Engine) Check(ctx context.Context, task string) (*labspec.Lab, []Result
 		}
 		keep = func(c labspec.Check) bool { return c.Task == task }
 	}
-	return l, e.runChecks(ctx, l, a.Name, keep), nil
+	rs := e.runChecks(ctx, l, a.Name, keep)
+	if err := e.recordResults(ctx, a.Name, rs); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not record check results: %v\n", err)
+	}
+	return l, rs, nil
 }
 
 func checkByID(l *labspec.Lab, id string) *labspec.Check {
@@ -482,6 +511,7 @@ func (e *Engine) Hint(ctx context.Context, checkID string) error {
 		return fmt.Errorf("lab %s has no check %q", l.ID, checkID)
 	}
 	rs := e.runChecks(ctx, l, a.Name, func(c labspec.Check) bool { return checkID == "" || c.ID == checkID })
+	a.setResults(rs, e.Now()) // saved below, or by the next save of this command
 	var target *labspec.Check
 	for _, r := range rs {
 		if !r.Pass {
@@ -498,12 +528,12 @@ func (e *Engine) Hint(ctx context.Context, checkID string) error {
 		} else {
 			e.println("All checks pass; no hint needed.")
 		}
-		return nil
+		return e.Store.Save(st)
 	}
 	n := a.Hints[target.ID]
 	if n >= len(target.Hints) {
 		e.printf("%s: no more hints. Last hint (%d/%d): %s\n", target.ID, len(target.Hints), len(target.Hints), target.Hints[len(target.Hints)-1])
-		return nil
+		return e.Store.Save(st)
 	}
 	e.printf("%s (%s): hint %d/%d\n  %s\n", target.ID, target.Desc, n+1, len(target.Hints), target.Hints[n])
 	if a.Hints == nil {
@@ -529,6 +559,7 @@ func (e *Engine) Reset(ctx context.Context) error {
 		return err
 	}
 	a.Hints = map[string]int{}
+	a.Results = nil
 	a.Started = e.Now()
 	if err := e.Store.Save(st); err != nil {
 		return err
