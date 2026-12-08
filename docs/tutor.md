@@ -41,7 +41,7 @@ Where the entry is added differs per harness; follow that harness's own MCP docu
 - Use per-lab teacher notes: learning goals, the concept behind each check, common misconceptions, and Socratic
   questions. The notes are not published on this site because they spoil the labs.
 - **Demonstrate**, only when you ask ("show me"): run a command on a node, or apply the solution of one task. It
-  says what will change first.
+  says what will change first. A command marks the task it names and your current task as assisted.
 - Start, resume, redo, reset and stop labs.
 
 ## What it cannot do

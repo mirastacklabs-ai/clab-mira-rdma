@@ -123,7 +123,7 @@ func TestDemoWindowMarksAssisted(t *testing.T) {
 		t.Fatal(err)
 	}
 	if st, _ := h.e.Store.Load(); st.Active["ctx"].Demo != nil {
-		t.Fatal("reset must clear the demo window")
+		t.Fatal("reset clears the instance flag; the course record keeps the window until redo")
 	}
 }
 

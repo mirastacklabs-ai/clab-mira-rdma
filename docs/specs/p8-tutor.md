@@ -163,7 +163,9 @@ harnesses don't surface resources.
 | `start_lab` / `resume` / `redo_task` / `reset_lab` / `stop_lab` | lifecycle via the engine | destructive (start: not) |
 
 All node commands run only inside the active lab's containers through the engine's runner; node names are validated
-against the lab topology; nothing runs on the host or VM. The `show` allowlist is matched on the parsed argv (no shell
+against the lab topology; `mira mcp` itself runs nothing on the host. `show` is read-only. `apply` and `demo_fix` run
+as root in the privileged lab containers on the lab VM (which can reach the learner's home directory through Colima's
+mount), and only after the learner agrees. The `show` allowlist is matched on the parsed argv (no shell
 metacharacters); anything else must go through `apply`.
 
 **Assisted marking (D88).** `apply` and `demo_fix` record a demonstration against the current task. From then until
