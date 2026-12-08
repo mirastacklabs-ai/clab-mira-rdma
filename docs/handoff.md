@@ -132,11 +132,10 @@ with rulings and deferred minors; briefs/reports/review diffs beside it. Trust t
    (`<!-- transcript: D91 real session -->` placeholder still in README). T5 tags for M0–M10 are cherry-picked
    (`88542eb`, `c863cd0`). `go-test` + `go-lint` green on the combined tree.
 2. **In flight when the old chat ended** (agents finish on their own; check before acting):
-   - **T5 gate** (worktree `.claude/worktrees/p8-t5`, branch `p8-t5`): every lab PASS on arm64; amd64 M0–M5, M7, M9 PASS,
-     **M6 FAIL** (fabric-snap timeout while the Mac slept — likely a stall, rerun alone) and **M8 FAIL** (t1 checks
-     `t1-roce` value 0 / `t1-balance` 0 after its steps — investigate: real tagging bug or QEMU slowness). Logs
-     `.claude/worktrees/p8-t5/.smoke/`, report `.superpowers/sdd/p8-tutor-plan/task-5-report.md`. Any new lab.yaml fix
-     commit there must be reviewed and cherry-picked; then remove the worktree and branch `p8-t5`.
+   - **T5 done (implementer):** all 11 labs verify on arm64 and amd64 (amd64 M6 and M8 failed once, passed on rerun
+     with unchanged files: treated as flakes, root cause not found). Commits are on `p8-tutor` (`88542eb`, `c863cd0`);
+     worktree `p8-t5` removed. **Still needs its task review** (diff `dfea8d8..` the two commits, lab.yaml only; report
+     `.superpowers/sdd/p8-tutor-plan/task-5-report.md`).
    - **T13 step 1, agent role-play** (main checkout, Opus): tutor via `claude -p` + `mira mcp` on M0, M3, M10 (arm64);
      tunes `cli/internal/mcp/teacher/instructions.md`, `prompts/*.md`, teacher notes; commits
      `mcp: tune tutor persona from role-play (D91)`. Report `.superpowers/sdd/p8-tutor-plan/task-13-roleplay-report.md`,
