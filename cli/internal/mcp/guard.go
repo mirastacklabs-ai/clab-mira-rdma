@@ -5,6 +5,7 @@ package mcp
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 )
 
@@ -84,10 +85,46 @@ func allowed(a []string) bool {
 		return len(a) == 3 && a[1] == "-S" && !strings.HasPrefix(a[2], "-")
 	case "tc":
 		return len(a) >= 4 && a[1] == "-s" && in(a[2], "qdisc", "class", "filter") && a[3] == "show"
-	case "ibv_devinfo", "ibstat", "ibnetdiscover", "sminfo", "ibroute", "iblinkinfo":
-		return true
+	case "ibstat", "ibnetdiscover", "sminfo", "iblinkinfo":
+		// Bare only: their options and positional args can write files or
+		// change fabric state.
+		return len(a) == 1
+	case "ibroute":
+		return ibrouteArgs(a[1:])
+	case "ibv_devinfo":
+		return devinfoArgs(a[1:])
 	}
 	return false
+}
+
+var (
+	numRe  = regexp.MustCompile(`^(0[xX][0-9a-fA-F]+|[0-9]+)(,(0[xX][0-9a-fA-F]+|[0-9]+))*$`)
+	devRe  = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	portRe = regexp.MustCompile(`^[0-9]+$`)
+)
+
+func ibrouteArgs(a []string) bool {
+	for _, x := range a {
+		if !in(x, "-a", "-n", "-M", "-L", "-G", "-D") && !numRe.MatchString(x) {
+			return false
+		}
+	}
+	return true
+}
+
+func devinfoArgs(a []string) bool {
+	for i := 0; i < len(a); i++ {
+		switch {
+		case in(a[i], "-v", "-l"):
+		case a[i] == "-d" && i+1 < len(a) && devRe.MatchString(a[i+1]) && a[i+1][0] != '-':
+			i++
+		case a[i] == "-i" && i+1 < len(a) && portRe.MatchString(a[i+1]):
+			i++
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // ShellJoin single-quotes each argument for sh -c; an embedded quote is
