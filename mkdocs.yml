@@ -1,6 +1,5 @@
 site_name: clab-mira-rdma
 site_description: Containerlab platform for learning RDMA (RoCEv2, PFC, ECN/DCQCN) fabrics for AI workloads
-site_url: https://mirastacklabs-ai.github.io/clab-mira-rdma/
 repo_url: https://github.com/mirastacklabs-ai/clab-mira-rdma
 repo_name: mirastacklabs-ai/clab-mira-rdma
 edit_uri: edit/main/docs/
@@ -70,16 +69,10 @@ nav:
   - Changelog: changelog.md
   - Release: release.md
 
-# Built into the site (links between them work) but not listed in the navigation. They stay in the repo.
+# Built by `mkdocs build --strict` (the link and format check; links between them work) but not listed in the navigation. They stay in the repo.
 not_in_nav: |
   /plan.md
   /handoff.md
   /specs/
   /findings/
   /diagrams/README.md
-
-# Versioned publishing (mike, plan D79): the version selector reads versions.json on gh-pages.
-extra:
-  version:
-    provider: mike
-    default: latest

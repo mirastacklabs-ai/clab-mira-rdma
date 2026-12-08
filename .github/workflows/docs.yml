@@ -1,21 +1,16 @@
 name: docs
 
-# Versioned docs site (P6, D79): on a vX.Y.Z[-rc.N] tag, build the site with --strict, then mike publishes it to the
-# gh-pages branch as version X.Y with the alias `latest`, and `latest` is the default version of the site
-# (1.0.0-rc.1 -> 1.0). GitHub Pages must serve the gh-pages branch (one-time repo setting, docs/release.md).
-# workflow_dispatch republishes a version by hand: run it on a tag, or on a branch with the `version` input (X.Y).
-# Least privilege: the build job only reads; only the deploy job has contents: write, and its token is handed to git
-# for the single `git push` of gh-pages (checkout persists no credentials). Dry run locally: docs/release.md.
+# Docs on the GitHub wiki (plan D84, amends D79): on a v* tag, check the docs with `mkdocs build --strict`, generate the
+# wiki pages from docs/ (tools/wiki: fails on a broken include, link, anchor or image), then replace the wiki content.
+# The wiki repo only exists after its first page: create any page in the Wiki tab once (docs/release.md).
+# workflow_dispatch republishes by hand (run it on a tag, or on main).
+# Least privilege: the build job only reads; only the publish job has contents: write, and its token is handed to git
+# for the clone and the single `git push` of the wiki repo (checkout persists no credentials, nothing is checked out).
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Docs version X.Y (default: from the tag this runs on)"
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -42,71 +37,59 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main \
             || { echo "FAIL: $GITHUB_SHA is not on origin/main"; exit 1; }
 
-      - name: Build the site (strict)
+      - name: Strict mkdocs build (link and format check)
         run: make docs-build
 
-  deploy:
+      - name: Generator tests, then generate the wiki pages
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: make wiki-test wiki VERSION="$REF_NAME"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wiki
+          path: wiki/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
     needs: build
     runs-on: ubuntu-24.04
     permissions:
-      contents: write # push the gh-pages branch
+      contents: write # push the wiki repo
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false # no token in .git/config: the push step below passes it explicitly
-          fetch-depth: 0
+          name: wiki
+          path: wiki
 
-      - name: Docs version
-        id: ver
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if [ -n "$INPUT_VERSION" ]; then
-            v="$INPUT_VERSION"
-          elif [ "$REF_TYPE" = tag ]; then
-            t="${REF_NAME#v}"
-            v="$(printf '%s' "$t" | cut -d. -f1,2)"
-          else
-            echo "FAIL: run on a tag, or give the version input (X.Y)"; exit 1
-          fi
-          printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+$' || { echo "FAIL: docs version '$v' is not X.Y"; exit 1; }
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "Publishing docs version $v (alias latest)"
-
-      - name: Build the docs image (mkdocs-material + mike)
-        run: make docs-image
-
-      # Continue the existing gh-pages history, if any (the first publish creates the branch).
-      - name: Fetch gh-pages
-        run: |
-          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
-            git fetch --no-tags origin gh-pages:gh-pages
-          fi
-
-      # mike commits to the local gh-pages branch; it does not push (the next step does, with the token).
-      - name: Deploy the version to the local gh-pages branch
-        env:
-          DOCS_VERSION: ${{ steps.ver.outputs.version }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          mike() {
-            docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/docs -w /docs \
-              --entrypoint mike mira-dev-docs:local "$@"
-          }
-          mike deploy --update-aliases "$DOCS_VERSION" latest
-          mike set-default latest
-          mike list
-
-      - name: Push gh-pages
+      - name: Replace the wiki content
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          WIKI_URL: https://github.com/${{ github.repository }}.wiki.git
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
           echo "::add-mask::$auth"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin gh-pages
+          git_auth() { git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" "$@"; }
+          if ! git_auth clone --quiet "$WIKI_URL" wiki-repo; then
+            echo "FAIL: cannot clone $WIKI_URL"
+            echo "The wiki repo does not exist until its first page does: create any first page in the"
+            echo "repository's Wiki tab (UI) once, then re-run this workflow."
+            exit 1
+          fi
+          cd wiki-repo
+          # Keep nothing stale: drop every tracked file, then copy the generated pages in.
+          git rm -r -q --ignore-unmatch .
+          cp -R ../wiki/. .
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Wiki already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Docs from $REF_NAME ($SHA)"
+          git_auth push origin HEAD
