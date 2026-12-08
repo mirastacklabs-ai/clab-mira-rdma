@@ -20,6 +20,22 @@ P2 (v0.2.0-alpha.1) switch with DSCPâ†’TC classification, ETS and ECN, labs M0â€
 [Getting started](docs/getting-started.md).
 Target: v1.0.
 
+## Learn with your own AI tutor
+
+Bring the AI assistant you already use and `mira` makes it a lab instructor: it knows your course position, asks
+before it tells, ties each counter to the concept behind it, follows the hint ladder, can show you the fix when you
+ask, and picks up where you stopped. The project ships no AI and sends nothing anywhere.
+
+```json
+{"mcpServers": {"mira": {"command": "mira", "args": ["mcp"]}}}
+```
+
+Add that to your harness's MCP configuration and ask it to start the course. Claude Code: verification in progress.
+Other MCP-capable harnesses should work (plain stdio MCP) but are not yet tested. Full setup, privacy and how
+pause and resume work: [Learn with your own AI tutor](docs/tutor.md).
+
+<!-- transcript: D91 real session -->
+
 ## Quickstart (macOS)
 
 Needs Colima and the Docker CLI; nothing else is installed on the Mac.

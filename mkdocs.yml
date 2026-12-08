@@ -33,6 +33,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Getting started: getting-started.md
+  - AI tutor: tutor.md
   - Install:
       - install/index.md
       - macOS (Colima VMs): install/macos.md

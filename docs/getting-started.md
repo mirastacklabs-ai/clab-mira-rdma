@@ -96,6 +96,9 @@ Only one lab is active per Docker context. The lab text, with the tasks, is in t
 arm64 VM, 13001 on amd64). Open its Topology dashboard to watch link load, PFC, ECN and drops, or run `mira lab panel`
 for tasks, checks and the overlay in one page. See [Telemetry and dashboards](gui/grafana.md); `--no-telemetry` turns it off.
 
+**Learn with a tutor.** If you use an MCP-capable AI assistant, `mira mcp` can turn it into a lab instructor that follows
+your progress. See [Learn with your own AI tutor](tutor.md).
+
 ## 5. Work inside the nodes
 
 Open a shell in a lab node with `docker exec`. On macOS use the VM context:

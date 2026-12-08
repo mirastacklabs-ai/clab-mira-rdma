@@ -18,4 +18,11 @@ real and what is modelled.
 | [M9: InfiniBand management](m9-infiniband-mgmt.md) | `m9-infiniband-mgmt` | Discover a simulated InfiniBand fat-tree, hand the subnet manager over, switch the routing engine, build partitions, and watch OpenSM route around a failed link. |
 | [M10: Capstone troubleshooting](m10-troubleshooting.md) | `m10-troubleshooting` | Four symptom tickets on one broken leaf-spine fabric: find two or three hidden faults in each across QoS, PFC, ECN, DCQCN, BGP, ECMP and link speed, fix them, and verify with counters. |
 
+## Course map and resume
+
+Your progress through the labs is recorded locally (`$MIRA_HOME/progress.json`). `mira course` prints the map and
+status, and `mira lab panel` shows it in a **Course** view. Pause with `mira lab stop`; `mira course resume` restarts the
+lab and fast-forwards through the tasks you finished, but a task you left unfinished restarts from its beginning. Some
+labs list recommended earlier labs; that is advice, never a block. See [Learn with your own AI tutor](../tutor.md#course-progress).
+
 More labs (topologies, telemetry) arrive in later phases; see the [engineering plan](../plan.md).

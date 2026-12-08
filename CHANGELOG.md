@@ -5,6 +5,12 @@ All notable changes to clab-mira-rdma. The format follows [Keep a Changelog](htt
 versions follow [Semantic Versioning](https://semver.org/). Releases before 1.0.0 are internal alpha milestones, one per
 development phase (P1 to P5). The phase specs under `docs/specs/` have the detail.
 
+## Unreleased
+
+### Added
+
+- Docs: "Learn with your own AI tutor" page and a README section for `mira mcp` and `mira course` (P8).
+
 ## v1.0.0 (2026-12-08)
 
 The first stable release: everything below, which shipped as `v1.0.0-rc.1` on 2026-12-07, plus the close-out task C.

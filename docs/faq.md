@@ -55,6 +55,12 @@ flow A"), never absolute rates. See [M5](labs/m5-ecn-dcqcn.md#whats-real-vs-mode
 After the first run, yes. The first `mira lab start` pulls the node images and the two telemetry images. Use
 `--no-telemetry` to skip the telemetry nodes.
 
+## Does the AI tutor send my data anywhere?
+
+The project sends nothing anywhere and supplies no AI. If you use `mira mcp` with an AI harness, that harness and its
+model provider see your conversation and the lab data the tools return. Progress stays in `$MIRA_HOME/progress.json`.
+See [Learn with your own AI tutor](tutor.md#privacy).
+
 ## Where do I report a problem?
 
 Check [Troubleshooting](troubleshooting.md) first, then open an issue:

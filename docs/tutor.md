@@ -1,0 +1,102 @@
+# Learn with your own AI tutor
+
+`mira mcp` turns the AI assistant you already use into a lab instructor. It knows which lab and task you are on,
+asks before it tells, ties each counter to the concept it proves, climbs the hint ladder before giving commands, and
+remembers where you stopped last week.
+
+The project supplies **no AI**. You bring an MCP-capable harness (the assistant app or editor you already run);
+`mira` supplies the classroom: lab state, checks, hints, counters, metrics, teaching notes and a course record.
+
+## Set up
+
+`mira mcp` is a stdio MCP server built into the `mira` binary (see [Getting started](getting-started.md) to install
+it). Add one entry to your harness's MCP configuration:
+
+```json
+{"mcpServers": {"mira": {"command": "mira", "args": ["mcp"]}}}
+```
+
+On macOS the labs run in the Colima VM, so pass the usual global flag if your docker context is not the default
+for the lab: `"args": ["mcp", "--context", "colima-mira"]`.
+
+Then ask the assistant to start the course (the server offers a `start` prompt for this).
+
+### Harnesses
+
+| Harness | Status |
+|---|---|
+| Claude Code | Verification in progress. An end-to-end session (setup, a hint, a check, a demonstration) is being run; this row changes to "tested" only after it passes. |
+| Antigravity, VS Code, opencode and other MCP-capable harnesses | Should work (plain stdio MCP), **not yet tested**. No claim is made. |
+
+Where the entry is added differs per harness; follow that harness's own MCP documentation.
+
+## What the teacher can do
+
+- Show where you are: course map, current lab and task, what is next.
+- Read lab state, run your checks (the same path as `mira lab check`) and reveal hints (the same counter as the CLI
+  and the panel).
+- Read counters and configs on lab nodes through a fixed allowlist of read-only commands (`mira-cli show ...`,
+  `rdma statistic/link/res show`, `ip -s`, `ethtool -S`, results files), and query the lab's metrics with PromQL when
+  telemetry is on.
+- Use per-lab teacher notes: learning goals, the concept behind each check, common misconceptions, and Socratic
+  questions. The notes are not published on this site because they spoil the labs.
+- **Demonstrate**, only when you ask ("show me"): run a command on a node, or apply the solution of one task. It
+  says what will change first.
+- Start, resume, redo, reset and stop labs.
+
+## What it cannot do
+
+- It cannot run anything on your host or VM. Node commands run only inside the active lab's containers, and node
+  names are checked against the lab topology.
+- It cannot read the answers from you or mark a task done without a check passing.
+- It is a language model: it can be wrong. Treat the lab's checks and counters as the ground truth, and the lab's
+  "what is real and what is modelled" section as the limit of what the simulation shows. There is no RDMA NIC, so
+  numbers say nothing about hardware; see the [FAQ](faq.md#what-is-real-and-what-is-modelled).
+
+## Demonstrations and assisted marks
+
+A demonstration changes your lab, so harnesses ask for your consent first (the tools are marked destructive). After
+one, the lesson continues from the changed configuration. To keep the record honest:
+
+- Every check of that task counts all its hints as revealed.
+- Checks of that task that newly pass are recorded **assisted**, not as your own work. Marking is per task, not per
+  check touched, because over-marking is the honest direction.
+- `mira course redo <task>` rewinds the lab to the start of that task and clears its assisted and replayed marks, so
+  you can earn them yourself.
+
+## Course progress
+
+Progress is a local file, `$MIRA_HOME/progress.json`: per lab and per check, when it passed, by whom
+(`learner`, `assisted` or `replayed`), hints used and time active. It survives stop, reset and upgrades. There are
+no accounts and no sync. Labs may list recommended predecessors; this is advisory and nothing is ever blocked.
+
+```sh
+mira course                      # text map and status (also: --json)
+mira course resume [lab]         # continue where you stopped
+mira course redo <task>          # restart a task from its beginning
+mira course export [--format md|json]   # summary to hand to an instructor
+mira course forget [lab]         # delete progress (asks first)
+```
+
+`mira lab panel` has a **Course** view with the curriculum map, whether or not a lab is running.
+
+### Pause and resume
+
+Pause with `mira lab stop`; progress is already saved. Resume with `mira course resume [lab]` (default: your most
+recent in-progress lab), from the panel, or by asking the assistant.
+
+Resume starts the lab fresh and fast-forwards: it replays the solution steps of the tasks you finished, then runs
+their checks. Checks you had passed keep their mark; any that pass only now are recorded `replayed`, never
+`learner`. If a replayed check fails, resume stops there and says which one.
+
+The contract to know: resume restores an **equivalent** state built from the solution's configuration, not from your
+own commands. Work in the unfinished task is lost, and that task restarts from its beginning. `mira lab stop` tells
+you when a task is unfinished.
+
+## Privacy
+
+- The project supplies no AI and sends nothing anywhere. `mira mcp` talks only to your harness over stdio.
+- Your harness and its model provider see the conversation and whatever the tools return: lab state, check
+  results, counters, configs and metrics from your lab. Read their privacy terms; choose a harness accordingly.
+- Progress stays in `$MIRA_HOME/progress.json` on your machine. `mira course export` writes only what is in that
+  file.
