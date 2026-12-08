@@ -140,7 +140,7 @@
   ],
   "steps": [
     {
-      "caption": "1. A signed v* tag is pushed. Three workflows start independently; the tag ruleset restricts who can create v* tags and blocks updates and deletes.",
+      "caption": "1. A v* tag is pushed on main. Three workflows start independently; the tag ruleset restricts who can create v* tags and blocks updates and deletes.",
       "flows": [
         {
           "edge": "tag-img"

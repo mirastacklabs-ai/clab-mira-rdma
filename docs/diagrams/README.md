@@ -9,6 +9,11 @@ Animated isometric diagrams, generated from the `*.cosmo.json` specs in this fol
 | Mac lab VMs | `lab-vms.cosmo.json` | `vm/colima/README.md` |
 | rxe network namespaces | `rxe-netns.cosmo.json` | `docs/findings/p0-rdma-on-colima.md` |
 | Push gate | `push-gate.cosmo.json` | `CONTRIBUTING.md` |
+| mira-switch data plane | `switch-dataplane.cosmo.json` | `docs/reference/mira-cli.md` |
+| DCQCN loop | `dcqcn-loop.cosmo.json` | `labs/m5-ecn-dcqcn/README.md` |
+| M6 AI fabric | `m6-fabric.cosmo.json` | `labs/m6-ai-fabric-design/README.md` |
+| M9 InfiniBand (ibsim) | `m9-ibsim.cosmo.json` | `labs/m9-infiniband-mgmt/README.md` |
+| Release pipeline | `release-pipeline.cosmo.json` | `docs/release.md` |
 
 Each spec has an animated light build (`<name>.svg`), an animated dark build (`<name>.dark.svg`) and a
 static first frame (`<name>.static.svg`). The architecture diagram also has `architecture.png` (social
