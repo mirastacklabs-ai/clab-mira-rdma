@@ -419,6 +419,9 @@ func (e Expect) validate() error {
 	return nil
 }
 
+// TopologyNodes returns the node names of the lab's containerlab topology.
+func (l *Lab) TopologyNodes() (map[string]bool, error) { return topologyNodes(l.FS, l.Topology) }
+
 // topologyNodes returns the node names of a containerlab topology file.
 func topologyNodes(fsys fs.FS, file string) (map[string]bool, error) {
 	data, err := fs.ReadFile(fsys, file)
@@ -438,4 +441,14 @@ func topologyNodes(fsys fs.FS, file string) (map[string]bool, error) {
 		nodes[n] = true
 	}
 	return nodes, nil
+}
+
+// HasTaskSteps reports whether any solution step is tagged with a task.
+func (l *Lab) HasTaskSteps() bool {
+	for _, s := range l.Solution {
+		if s.Task != "" {
+			return true
+		}
+	}
+	return false
 }

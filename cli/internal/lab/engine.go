@@ -686,7 +686,19 @@ func (e *Engine) Solution(ctx context.Context, apply, yes bool) error {
 }
 
 func (e *Engine) applySolution(ctx context.Context, l *labspec.Lab, name string) error {
-	for i, s := range l.Solution {
+	return e.applySteps(ctx, l, name, l.Solution)
+}
+
+// applySteps runs the given solution steps in order on the lab named name.
+func (e *Engine) applySteps(ctx context.Context, _ *labspec.Lab, name string, steps []labspec.Step) error {
+	_, err := e.runSteps(ctx, name, steps)
+	return err
+}
+
+// runSteps is applySteps that also returns what the steps printed.
+func (e *Engine) runSteps(ctx context.Context, name string, steps []labspec.Step) (string, error) {
+	var all strings.Builder
+	for i, s := range steps {
 		limit := s.Timeout.Std()
 		if limit == 0 {
 			limit = defaultStepLimit
@@ -694,14 +706,18 @@ func (e *Engine) applySolution(ctx context.Context, l *labspec.Lab, name string)
 		done := e.phase(fmt.Sprintf("solution step %d [%s]", i+1, s.Node))
 		out, exit, err := e.Exec.Run(ctx, runner.ContainerName(name, s.Node), s.Cmd, limit)
 		done()
+		fmt.Fprintf(&all, "[%s] %s\n%s", s.Node, s.Cmd, out)
+		if out != "" && !strings.HasSuffix(out, "\n") {
+			all.WriteString("\n")
+		}
 		if err == nil && exit != 0 {
 			err = fmt.Errorf("exit %d: %s", exit, strings.TrimSpace(out))
 		}
 		if err != nil {
-			return fmt.Errorf("solution step %d [%s] %s: %w", i+1, s.Node, s.Cmd, err)
+			return all.String(), fmt.Errorf("solution step %d [%s] %s: %w", i+1, s.Node, s.Cmd, err)
 		}
 	}
-	return nil
+	return all.String(), nil
 }
 
 // Stop destroys the active lab, removes its files and clears the state. With force the state and files are
@@ -811,22 +827,40 @@ func (e *Engine) Verify(ctx context.Context, l *labspec.Lab) (err error) {
 		return errors.New("every check already passes before the solution (checks are vacuous)")
 	}
 	e.printf("  before solution, failing as expected: %s\n", strings.Join(failing, ", "))
-	if err := e.applySolution(ctx, l, name); err != nil {
+	if l.HasTaskSteps() {
+		for _, t := range l.Tasks {
+			if err := e.applySteps(ctx, l, name, l.StepsForTasks([]string{t.ID})); err != nil {
+				return err
+			}
+			rs := e.runChecks(ctx, l, name, func(c labspec.Check) bool { return c.Task == t.ID })
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if !AllPass(rs) {
+				return fmt.Errorf("task %s: checks failing after its steps: %s", t.ID, failures(rs))
+			}
+		}
+	} else if err := e.applySolution(ctx, l, name); err != nil {
 		return err
 	}
 	done = e.phase("checks after solution")
 	rs = e.runChecks(ctx, l, name, nil)
 	done()
 	if !AllPass(rs) {
-		var bad []string
-		for _, r := range rs {
-			if !r.Pass {
-				bad = append(bad, fmt.Sprintf("%s (%s)", r.ID, r.Reason))
-			}
-		}
-		return fmt.Errorf("checks still failing after the solution: %s", strings.Join(bad, "; "))
+		return fmt.Errorf("checks still failing after the solution: %s", failures(rs))
 	}
 	return nil
+}
+
+// failures lists the failing results as "id (reason); ...".
+func failures(rs []Result) string {
+	var bad []string
+	for _, r := range rs {
+		if !r.Pass {
+			bad = append(bad, fmt.Sprintf("%s (%s)", r.ID, r.Reason))
+		}
+	}
+	return strings.Join(bad, "; ")
 }
 
 // Console output is best effort: a closed stdout must not turn a successful lab action into a failure.
