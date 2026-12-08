@@ -82,6 +82,7 @@ topology:
         GF_DASHBOARDS_MIN_REFRESH_INTERVAL: "2s"
         GF_PLUGINS_PREINSTALL_DISABLED: "true"
         GF_SECURITY_ALLOW_EMBEDDING: "true"
+        GF_USERS_DEFAULT_THEME: "light"
       binds:
         - "./telemetry/grafana/provisioning:/etc/grafana/provisioning:ro"
         - "./telemetry/grafana/dashboards:/var/lib/mira/dashboards:ro"

@@ -231,6 +231,7 @@ func AppendNodes(topo []byte, grafanaPort int) ([]byte, []Target, error) {
 			"image": GrafanaImage,
 			"env": map[string]string{
 				"GF_AUTH_ANONYMOUS_ENABLED":          "true",
+				"GF_USERS_DEFAULT_THEME":             "light", // match the MiraStack-branded panel the dashboards open from
 				"GF_DASHBOARDS_MIN_REFRESH_INTERVAL": "2s",
 				"GF_AUTH_ANONYMOUS_ORG_ROLE":         "Viewer",
 				"GF_AUTH_BASIC_ENABLED":              "false",

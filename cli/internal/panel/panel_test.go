@@ -246,6 +246,14 @@ func TestStatusShapeAndHeaders(t *testing.T) {
 	if code, _, _ := do(t, "GET", ts.URL+"/panel.js", nil); code != 200 {
 		t.Errorf("panel.js %d", code)
 	}
+	if !strings.Contains(h.Get("Content-Security-Policy"), "font-src 'self';") {
+		t.Errorf("csp lacks font-src 'self': %q", h.Get("Content-Security-Policy"))
+	}
+	for _, p := range []string{"/fonts/fonts.css", "/fonts/oswald-latin-wght-normal.woff2", "/fonts/jetbrains-mono-latin-400-normal.woff2"} {
+		if code, _, _ := do(t, "GET", ts.URL+p, nil); code != 200 {
+			t.Errorf("%s %d", p, code)
+		}
+	}
 	if code, _, _ := do(t, "GET", ts.URL+"/solution.md", nil); code != 404 {
 		t.Errorf("unknown path %d", code)
 	}

@@ -92,9 +92,14 @@ type file struct {
 func NewHandler(b Backend, port int) http.Handler {
 	s := &server{b: b, port: strconv.Itoa(port), files: map[string]file{}}
 	for path, f := range map[string]struct{ name, ctyp string }{
-		"/":          {"static/index.html", "text/html; charset=utf-8"},
-		"/panel.js":  {"static/panel.js", "text/javascript; charset=utf-8"},
-		"/panel.css": {"static/panel.css", "text/css; charset=utf-8"},
+		"/":                                     {"static/index.html", "text/html; charset=utf-8"},
+		"/panel.js":                             {"static/panel.js", "text/javascript; charset=utf-8"},
+		"/panel.css":                            {"static/panel.css", "text/css; charset=utf-8"},
+		"/fonts/fonts.css":                      {"static/fonts/fonts.css", "text/css; charset=utf-8"},
+		"/fonts/oswald-latin-wght-normal.woff2": {"static/fonts/oswald-latin-wght-normal.woff2", "font/woff2"},
+		"/fonts/oswald-latin-ext-wght-normal.woff2":    {"static/fonts/oswald-latin-ext-wght-normal.woff2", "font/woff2"},
+		"/fonts/jetbrains-mono-latin-400-normal.woff2": {"static/fonts/jetbrains-mono-latin-400-normal.woff2", "font/woff2"},
+		"/fonts/jetbrains-mono-latin-600-normal.woff2": {"static/fonts/jetbrains-mono-latin-600-normal.woff2", "font/woff2"},
 	} {
 		data, err := staticFS.ReadFile(f.name)
 		if err != nil {
@@ -185,7 +190,7 @@ func (s *server) static(w http.ResponseWriter, r *http.Request) {
 		if d, err := s.b.StatusDoc(); err == nil && d.Telemetry && lab.ValidGrafanaURL(d.GrafanaURL) {
 			frame = d.GrafanaURL
 		}
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "+
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; "+
 			"connect-src 'self'; frame-src "+frame+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	}
 	if r.Method == http.MethodGet {
