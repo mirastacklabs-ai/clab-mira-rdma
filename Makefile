@@ -14,7 +14,7 @@ RUST_IMAGE       ?= rust:1.100.0
 MDLINT_IMAGE     ?= davidanson/markdownlint-cli2:v0.24.2
 HADOLINT_IMAGE   ?= hadolint/hadolint:v2.15.1
 SHELLCHECK_IMAGE ?= koalaman/shellcheck:v0.11.0
-# Docs image = pinned mkdocs-material + mike (images/dev/docs/Dockerfile).
+# Docs image = pinned mkdocs-material (images/dev/docs/Dockerfile); also runs the wiki generator (python3).
 DOCS_IMAGE       ?= mira-dev-docs:local
 # goreleaser v2.20.5 (syft 1.57.2, cosign), pinned by digest. The image bundles a newer Go, so the snapshot pins
 # GOTOOLCHAIN=go$(GO_VERSION) (= `go` in cli/go.mod, keep in sync); release.yml gets the same Go from setup-go.
@@ -37,7 +37,7 @@ RUST_BPF_RUN     = $(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -v mira-car
                    -v "$(CURDIR)":/w -w /w/swd
 
 .DEFAULT_GOAL := help
-.PHONY: help lint lint-md lint-docker lint-sh go-test go-lint go-build go-vet-darwin release-snapshot third-party-notices lint-actions rust-test rust-lint dev-image-rust-bpf swd-build swd-dist image-mira-switch docs-serve docs-build docs-ref docs-image clean-cache _need-cli
+.PHONY: help lint lint-md lint-docker lint-sh go-test go-lint go-build go-vet-darwin release-snapshot third-party-notices lint-actions rust-test rust-lint dev-image-rust-bpf swd-build swd-dist image-mira-switch docs-serve docs-build docs-ref docs-image wiki wiki-test clean-cache _need-cli
 
 help: ## Show this help
 	@awk 'BEGIN{FS=":.*## "} /^[a-zA-Z_-]+:.*## /{printf "  \033[36m%-12s\033[0m %s\n",$$1,$$2}' $(MAKEFILE_LIST)
@@ -156,7 +156,7 @@ MIRA_SWITCH_IMAGE ?= ghcr.io/mirastacklabs-ai/mira-switch:dev
 image-mira-switch: ## Build mira-switch from prebuilt binaries (run swd-dist first; DOCKER="docker --context colima-mira[-amd64]")
 	$(DOCKER) build -f images/mira-switch/Dockerfile --build-arg BIN=prebuilt -t $(MIRA_SWITCH_IMAGE) .
 
-docs-image: ## Build the docs image (mkdocs-material + mike)
+docs-image: ## Build the docs image (mkdocs-material)
 	$(DOCKER) build -q -t $(DOCS_IMAGE) images/dev/docs >/dev/null
 
 docs-serve: docs-image ## Preview docs at http://localhost:8000
@@ -164,6 +164,14 @@ docs-serve: docs-image ## Preview docs at http://localhost:8000
 
 docs-build: docs-image ## Build docs into site/ with --strict
 	$(DOCKER) run --rm --user $(UID_GID) -v "$(CURDIR)":/docs $(DOCS_IMAGE) build --strict
+
+WIKI_RUN = $(DOCKER) run --rm --user $(UID_GID) -e HOME=/tmp -v "$(CURDIR)":/docs -w /docs --entrypoint python3 $(DOCS_IMAGE)
+
+wiki-test: docs-image ## Unit tests of the wiki generator (tools/wiki)
+	$(WIKI_RUN) -B -m unittest discover -s tools/wiki -t tools/wiki -v
+
+wiki: docs-image ## Generate the GitHub wiki pages from docs/ into wiki/ (fails on a broken link, anchor, include or image)
+	$(WIKI_RUN) -B tools/wiki/build_wiki.py --out wiki --ref "$(VERSION)" --commit "$(shell git rev-parse --short HEAD 2>/dev/null)"
 
 docs-ref: _need-cli ## Regenerate docs/reference/cli.md from the cobra command tree (commit the result)
 	$(GO_RUN) $(GO_IMAGE) go run ./cmd/mira gen-docs /w/docs/reference

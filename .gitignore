@@ -16,6 +16,9 @@ cosign.key
 
 # Go
 cli/bin/
+
+# Generated wiki pages (make wiki)
+/wiki/
 /cli/**/*.test
 
 # eBPF build output

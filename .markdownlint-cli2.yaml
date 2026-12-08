@@ -5,6 +5,7 @@ config:
   MD060: false   # compact |---| table separators are fine
 ignores:
   - "site/**"
+  - "wiki/**"
   - "**/target/**"
   - ".claude/**"
   - "dist/**"
