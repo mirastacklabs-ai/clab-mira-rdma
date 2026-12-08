@@ -207,12 +207,15 @@ func contains(ss []string, s string) bool {
 	return false
 }
 
-func (b *EngineBackend) Apply(ctx context.Context, node, cmd string) (string, int, error) {
+func (b *EngineBackend) Apply(ctx context.Context, node, cmd, task string) (string, int, error) {
 	e, w, err := b.engine(ctx)
 	if err != nil {
 		return "", -1, err
 	}
-	out, exit, err := e.Apply(ctx, node, cmd)
+	out, exit, marked, err := e.Apply(ctx, node, cmd, task)
+	if err == nil && marked != "" {
+		out += "\nassisted: " + marked
+	}
 	return withWarnings(out, w), exit, err
 }
 

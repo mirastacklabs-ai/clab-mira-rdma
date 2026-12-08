@@ -59,8 +59,8 @@ func (f *fake) Exec(_ context.Context, _ string, argv []string) (string, int, er
 	f.execs = append(f.execs, argv)
 	return "out of " + strings.Join(argv, " "), 0, nil
 }
-func (f *fake) Apply(_ context.Context, node, cmd string) (string, int, error) {
-	f.applied = append(f.applied, node+":"+cmd)
+func (f *fake) Apply(_ context.Context, node, cmd, task string) (string, int, error) {
+	f.applied = append(f.applied, node+":"+cmd+":"+task)
 	return "applied", 0, nil
 }
 func (f *fake) DemoFix(context.Context, string) (string, error) { return "demo ran", nil }

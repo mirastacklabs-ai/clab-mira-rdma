@@ -33,7 +33,7 @@ type Backend interface {
 	LabInfo(id, part string) (string, error)
 	// Exec runs a read-only command (already parsed) on a node of the active lab.
 	Exec(ctx context.Context, node string, argv []string) (out string, exit int, err error)
-	Apply(ctx context.Context, node, cmd string) (out string, exit int, err error)
+	Apply(ctx context.Context, node, cmd, task string) (out string, exit int, err error)
 	DemoFix(ctx context.Context, task string) (string, error)
 	Start(ctx context.Context, labID, name string) (string, error)
 	Resume(ctx context.Context, labID string) (string, error)

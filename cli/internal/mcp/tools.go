@@ -45,6 +45,7 @@ type metricsInput struct {
 type applyInput struct {
 	Node string `json:"node" jsonschema:"lab node name"`
 	Cmd  string `json:"cmd" jsonschema:"shell command to run on the node (a demonstration; marks the task assisted)"`
+	Task string `json:"task,omitempty" jsonschema:"task being demonstrated; default: the course's current task"`
 }
 
 type demoInput struct {
@@ -205,11 +206,12 @@ func (t *tutor) addTools(s *mcp.Server) {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "apply", Annotations: ann(false, true, false),
-		Description: "DEMONSTRATION. Run one command on a lab node. It changes the lab and marks the current task as " +
-			"assisted (its checks stop counting as learner passes). Use only when the learner asks you to do it; say what " +
+		Description: "DEMONSTRATION. Run one command on a lab node. It changes the lab and marks the task you name in " +
+			"task (default: the course's current task) as assisted: its checks stop counting as learner passes and all its " +
+			"hints count as revealed. The result names the marked task. Use only when the learner asks you to do it; say what " +
 			"will change first."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in applyInput) (*mcp.CallToolResult, any, error) {
-			out, exit, err := b.Apply(withProgress(ctx, req), in.Node, in.Cmd)
+			out, exit, err := b.Apply(withProgress(ctx, req), in.Node, in.Cmd, in.Task)
 			if err != nil {
 				return nil, nil, fail(err)
 			}

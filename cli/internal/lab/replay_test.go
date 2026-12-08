@@ -332,15 +332,15 @@ func TestApplyRejectsUnknownNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := len(h.ex.calls)
-	_, _, err := h.e.Apply(ctx, "host", "id")
+	_, _, _, err := h.e.Apply(ctx, "host", "id", "")
 	if err == nil || err.Error() != `unknown node "host" in lab t0-fixture` {
 		t.Fatalf("err %v", err)
 	}
 	if len(h.ex.calls) != n {
 		t.Fatal("something ran")
 	}
-	if _, _, err := h.e.Apply(ctx, "h1", "id"); err != nil {
-		t.Fatal(err)
+	if _, _, marked, err := h.e.Apply(ctx, "h1", "id", ""); err != nil || marked != "t1" {
+		t.Fatalf("marked %q err %v", marked, err)
 	}
 	if st, _ := h.e.Store.Load(); !st.Active["ctx"].Demo["t1"] {
 		t.Fatalf("demo %v", st.Active["ctx"].Demo)
@@ -365,5 +365,57 @@ func TestResetClearsStaleReplaying(t *testing.T) {
 	}
 	if by := loadProg(t, f).Labs["t0-fixture"].Checks["t1-ping"].By; by != course.ByLearner {
 		t.Fatalf("by %s, want learner", by)
+	}
+}
+
+func TestApplyMarksTheNamedTaskAndCountsItsHints(t *testing.T) {
+	h, f, _ := taggedHarness(t)
+	ctx := context.Background()
+	if err := h.e.Start(ctx, "t0-fixture", ""); err != nil {
+		t.Fatal(err)
+	}
+	_, _, marked, err := h.e.Apply(ctx, "h1", "id", "t2")
+	if err != nil || marked != "t2" {
+		t.Fatalf("marked %q err %v", marked, err)
+	}
+	st, _ := h.e.Store.Load()
+	a := st.Active["ctx"]
+	if !a.Demo["t2"] || a.Demo["t1"] || a.Hints["t2-bw"] != 1 || a.Hints["t1-ping"] != 0 {
+		t.Fatalf("demo %v hints %v", a.Demo, a.Hints)
+	}
+	if c := loadProg(t, f).Labs["t0-fixture"].Checks["t2-bw"]; c == nil || c.Hints != 1 {
+		t.Fatalf("t2-bw %+v", c)
+	}
+}
+
+func TestApplyRejectsUnknownTask(t *testing.T) {
+	h, _, _ := taggedHarness(t)
+	ctx := context.Background()
+	if err := h.e.Start(ctx, "t0-fixture", ""); err != nil {
+		t.Fatal(err)
+	}
+	n := len(h.ex.calls)
+	_, _, _, err := h.e.Apply(ctx, "h1", "id", "t9")
+	if err == nil || !strings.Contains(err.Error(), `no task "t9"`) || !strings.Contains(err.Error(), "t1, t2, t3") {
+		t.Fatalf("err %v", err)
+	}
+	if len(h.ex.calls) != n {
+		t.Fatal("something ran")
+	}
+}
+
+func TestResumeSeedsHintCountersFromRecord(t *testing.T) {
+	h, f, _ := taggedHarness(t)
+	l := h.e.Labs[0]
+	writeProg(t, f, l, func(p *course.Progress) {
+		progAt(time.Unix(500, 0), l, "t3", "t1-ping")(p)
+		p.RecordHint(l, "t1-ping", 2, time.Unix(500, 0))
+	})
+	if _, err := h.e.Resume(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := h.e.Store.Load()
+	if got := st.Active["ctx"].Hints["t1-ping"]; got != 2 {
+		t.Fatalf("hints %v", st.Active["ctx"].Hints)
 	}
 }

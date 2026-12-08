@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/course"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/labspec"
@@ -91,6 +92,9 @@ func (e *Engine) Resume(ctx context.Context, labID string) (string, error) {
 	if err := e.Start(ctx, l.ID, ""); err != nil {
 		return "", err
 	}
+	if err := e.seedHints(ctx, l, p.Labs[l.ID]); err != nil {
+		return "", err
+	}
 	if len(before) == 0 {
 		return target, nil
 	}
@@ -98,6 +102,32 @@ func (e *Engine) Resume(ctx context.Context, labID string) (string, error) {
 		return "", err
 	}
 	return target, nil
+}
+
+// seedHints raises the per-instance hint counters of the active lab to what the course record says was revealed, so
+// next_hint continues where the learner left off and the counters agree with the record.
+func (e *Engine) seedHints(ctx context.Context, l *labspec.Lab, lp *course.LabProgress) error {
+	if lp == nil {
+		return nil
+	}
+	unlock, err := e.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	st, a, _, err := e.active()
+	if err != nil {
+		return err
+	}
+	if a.Hints == nil {
+		a.Hints = map[string]int{}
+	}
+	for _, c := range l.Checks {
+		if cp := lp.Checks[c.ID]; cp != nil && cp.Hints > a.Hints[c.ID] {
+			a.Hints[c.ID] = min(cp.Hints, len(c.Hints))
+		}
+	}
+	return e.Store.Save(st)
 }
 
 // RedoTask resets the active lab, replays the tasks before task and clears the assisted and replayed marks of task.
@@ -230,6 +260,19 @@ func (e *Engine) DemoFix(ctx context.Context, task string) (string, error) {
 		unlock()
 		return "", err
 	}
+	e.markAssisted(l, a, task)
+	err = e.Store.Save(st)
+	name := a.Name
+	unlock()
+	if err != nil {
+		return "", err
+	}
+	return e.runSteps(ctx, name, l.StepsForTasks([]string{task}))
+}
+
+// markAssisted opens the demonstration window of task and counts all its hints as revealed, in the active lab
+// state a and in the course record. The caller holds the engine lock and saves state.
+func (e *Engine) markAssisted(l *labspec.Lab, a *Active, task string) {
 	if a.Demo == nil {
 		a.Demo = map[string]bool{}
 	}
@@ -251,48 +294,55 @@ func (e *Engine) DemoFix(ctx context.Context, task string) (string, error) {
 			}
 		}
 	})
-	err = e.Store.Save(st)
-	name := a.Name
-	unlock()
-	if err != nil {
-		return "", err
-	}
-	return e.runSteps(ctx, name, l.StepsForTasks([]string{task}))
 }
 
-// Apply runs cmd on node of the active lab and opens the demonstration window of the current task.
-func (e *Engine) Apply(ctx context.Context, node, cmd string) (string, int, error) {
+// Apply runs cmd on node of the active lab and opens the demonstration window of task (empty: the current task),
+// counting its hints as revealed. It returns the task it marked ("" when none is left).
+func (e *Engine) Apply(ctx context.Context, node, cmd, task string) (string, int, string, error) {
 	unlock, err := e.lock(ctx)
 	if err != nil {
-		return "", -1, err
+		return "", -1, "", err
 	}
 	st, a, l, err := e.active()
 	if err != nil {
 		unlock()
-		return "", -1, err
+		return "", -1, "", err
 	}
 	nodes, err := l.TopologyNodes()
 	if err != nil {
 		unlock()
-		return "", -1, err
+		return "", -1, "", err
 	}
 	if !nodes[node] {
 		unlock()
-		return "", -1, fmt.Errorf("unknown node %q in lab %s", node, l.ID)
+		return "", -1, "", fmt.Errorf("unknown node %q in lab %s", node, l.ID)
 	}
-	if t := e.currentTask(l, a); t != "" {
-		if a.Demo == nil {
-			a.Demo = map[string]bool{}
-		}
-		a.Demo[t] = true
+	if task != "" && !hasTask(l, task) {
+		unlock()
+		return "", -1, "", fmt.Errorf("lab %s has no task %q; tasks: %s", l.ID, task, taskIDs(l))
+	}
+	if task == "" {
+		task = e.currentTask(l, a)
+	}
+	if task != "" {
+		e.markAssisted(l, a, task)
 		if err := e.Store.Save(st); err != nil {
 			unlock()
-			return "", -1, err
+			return "", -1, "", err
 		}
 	}
 	name := a.Name
 	unlock()
-	return e.Exec.Run(ctx, runner.ContainerName(name, node), cmd, defaultStepLimit)
+	out, exit, err := e.Exec.Run(ctx, runner.ContainerName(name, node), cmd, defaultStepLimit)
+	return out, exit, task, err
+}
+
+func taskIDs(l *labspec.Lab) string {
+	ids := make([]string, len(l.Tasks))
+	for i, t := range l.Tasks {
+		ids[i] = t.ID
+	}
+	return strings.Join(ids, ", ")
 }
 
 // currentTask is the first task with an unpassed check (by progress when enabled, else by the last results).
