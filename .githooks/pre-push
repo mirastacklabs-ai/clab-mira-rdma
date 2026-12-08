@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Run `make smoke-all` before pushing changes under images/, labs/, vm/, cli/, Makefile or .githooks/
-# (markdown-only changes are ignored). Enable with `make hooks`. Bypass with `git push --no-verify`.
+# (markdown and images/dev/docs changes are ignored). Enable with `make hooks`. Bypass with `git push --no-verify`.
 set -uo pipefail
 
 pattern='^(images|labs|vm|cli|\.githooks)/|^Makefile$'
@@ -23,7 +23,9 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
     git cat-file -e "$base^{commit}" 2>/dev/null || { run=1; continue; }
   fi
   changed=$(git diff --name-only "$base" "$local_sha")
-  filtered=$(grep -v '\.md$' <<<"$changed" || true)
+  # Markdown and the docs tooling image (images/dev/docs: mkdocs build and wiki generator, never in a lab) don't
+  # affect labs.
+  filtered=$(grep -vE '\.md$|^images/dev/docs/' <<<"$changed" || true)
   if grep -qE "$pattern" <<<"$filtered"; then run=1; fi
 done
 
