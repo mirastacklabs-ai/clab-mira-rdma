@@ -20,7 +20,7 @@ Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days again
 | C | Close-out: diagrams refresh, then tag **`v1.0.0`** (D79) | Done, `v1.0.0` | 12-08 | `main` |
 | K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | ~0.5 day after release | — |
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
-| P8 | MCP tutor: the learner's own AI harness becomes a teacher (D85) | **Building on `p8-tutor`** (see "Resuming P8") | — | — |
+| P8 | MCP tutor: the learner's own AI harness becomes a teacher (D85) | **PR open on `p8-tutor`; only the user's real session (D91) left** (see "Resuming P8") | — | — |
 | P7 | ns-3 fidelity: offline mode first (plan §4.4) | Deferred: decide after P8 (D85) | 1–2 wks (offline) | — |
 
 P6 tasks (spec [specs/p6-curriculum.md](specs/p6-curriculum.md) §12), 2026-12-07:
@@ -119,6 +119,19 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
     the pre-push hook at `7e62db8`: all PASS on both arches (11 min). amd64 VM is 10 vCPU.
 
 ## Resuming P8 (new chat)
+
+**Status 2026-12-08 18:35 (read this first).** All 13 plan tasks done and reviewed, plus the MiraStack panel brand
+(Oswald + JetBrains Mono vendored, OFL; light theme; Grafana light), role-play product fixes (T13b) and the final
+whole-branch review (Opus) with its fix wave (C1, I1–I6, M1–M5: assisted windows persist until `redo_task`,
+`solution --apply` marks assisted, `next_hint all`, resume with telemetry, real `apply` boundary in docs). Gate
+`smoke-all` at `d986860`: every leg and M0–M10 PASS on arm64, every leg PASS on amd64 (verify was finishing when the user
+left); later commits touch only `cli/` and docs. `p8-tutor` pushed with `--no-verify` (user, 18:35) and PR opened.
+**Left:** (1) the user's real session (D91): `make DOCKER="docker --context colima" mira-host-bin`, then
+`cd ~/mira-tutor-session && claude --setting-sources project` (its `.mcp.json` points at `cli/bin/mira-darwin-arm64` with
+`:dev` images), M3, record with Cmd+Shift+5; excerpt into the README `<!-- transcript: D91 real session -->`
+placeholder, recording into `docs/tutor.md`, Claude Code row → tested. (2) Regenerate `THIRD_PARTY_NOTICES`
+(`make third-party-notices`, needs network). (3) CI green, merge (user OK), tag `v1.1.0`, verify release. Parked
+minors and every ruling: ledger `.superpowers/sdd/p8-tutor-plan/progress.md` (local only).
 
 Kickoff prompt: see the end of this section. Branch **`p8-tutor`** (local, **not pushed**), main checkout. Plan
 [specs/p8-tutor-plan.md](specs/p8-tutor-plan.md) (13 tasks), spec [specs/p8-tutor.md](specs/p8-tutor.md) (D85–D91).
