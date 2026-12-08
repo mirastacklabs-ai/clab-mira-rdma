@@ -173,3 +173,86 @@ func TestM9OptsOutOfTelemetry(t *testing.T) {
 		t.Error("m9 must set telemetry: false")
 	}
 }
+
+// withLab returns the fixture with lab.yaml edited by f.
+func withLab(t *testing.T, f func(y string) string) fstest.MapFS {
+	t.Helper()
+	m := fixture(t)
+	m["t0-fixture/lab.yaml"] = &fstest.MapFile{Data: []byte(f(string(m["t0-fixture/lab.yaml"].Data)))}
+	return m
+}
+
+func solutionYAML(y, sol string) string {
+	return y[:strings.Index(y, "solution:")] + "solution:\n" + sol
+}
+
+func wantLoadErr(t *testing.T, m fstest.MapFS, want string) {
+	t.Helper()
+	if _, err := Load(m); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want error containing %q, got %v", want, err)
+	}
+}
+
+func TestStepTaskTagsAllOrNone(t *testing.T) {
+	m := withLab(t, func(y string) string {
+		return solutionYAML(y, "  - {node: h1, task: t1, cmd: \"true\"}\n  - {node: h1, cmd: \"true\"}\n")
+	})
+	wantLoadErr(t, m, "solution step 2: task is required once any step has one")
+}
+
+func TestStepTaskUnknown(t *testing.T) {
+	m := withLab(t, func(y string) string { return solutionYAML(y, "  - {node: h1, task: t9, cmd: \"true\"}\n") })
+	wantLoadErr(t, m, `solution step 1: unknown task "t9"`)
+}
+
+func TestStepTasksInOrder(t *testing.T) {
+	m := withLab(t, func(y string) string {
+		return solutionYAML(y, "  - {node: h1, task: t2, cmd: \"true\"}\n  - {node: h1, task: t1, cmd: \"true\"}\n")
+	})
+	wantLoadErr(t, m, "solution step 2: task t1 comes after task t2")
+}
+
+func TestStepsForTasks(t *testing.T) {
+	m := withLab(t, func(y string) string {
+		return solutionYAML(y, "  - {node: h1, task: t1, cmd: \"a\"}\n  - {node: h1, task: t1, cmd: \"b\"}\n  - {node: h2, task: t2, cmd: \"c\"}\n")
+	})
+	ls, err := Load(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ls[0].StepsForTasks([]string{"t1"})
+	if len(got) != 2 || got[0].Cmd != "a" || got[1].Cmd != "b" {
+		t.Fatalf("steps = %+v", got)
+	}
+	if b := ls[0].TasksBefore("t2"); len(b) != 1 || b[0] != "t1" {
+		t.Fatalf("TasksBefore(t2) = %v", b)
+	}
+	if b := ls[0].TasksBefore("t1"); len(b) != 0 {
+		t.Fatalf("TasksBefore(t1) = %v", b)
+	}
+}
+
+func TestValidateCourseCycle(t *testing.T) {
+	labs := []*Lab{{Manifest: Manifest{ID: "m-a", Requires: []string{"m-b"}}}, {Manifest: Manifest{ID: "m-b", Requires: []string{"m-a"}}}}
+	if err := ValidateCourse(labs); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestValidateCourseUnknown(t *testing.T) {
+	labs := []*Lab{{Manifest: Manifest{ID: "m-a", Requires: []string{"nope"}}}}
+	err := ValidateCourse(labs)
+	if err == nil || err.Error() != `lab m-a requires unknown lab "nope"` {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestTeacherFileRequiredWhenPresentHeadings(t *testing.T) {
+	m := fixture(t)
+	m["t0-fixture/teacher.md"] = &fstest.MapFile{Data: []byte("## Concepts by task\n## Checks\n## Sim pitfalls\n## If stuck\n")}
+	wantLoadErr(t, m, "## Learning goals")
+	m["t0-fixture/teacher.md"] = &fstest.MapFile{Data: []byte("## Learning goals\n## Concepts by task\n## Checks\n## Sim pitfalls\n## If stuck\n")}
+	if _, err := Load(m); err != nil {
+		t.Fatal(err)
+	}
+}

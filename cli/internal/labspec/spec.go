@@ -16,6 +16,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// TeacherFile is the optional per-lab tutor guide; when present it needs the TeacherHeadings.
+const TeacherFile = "teacher.md"
+
+// TeacherHeadings are the level-2 headings a teacher.md must contain.
+var TeacherHeadings = []string{"## Learning goals", "## Concepts by task", "## Checks", "## Sim pitfalls", "## If stuck"}
+
 const (
 	defaultCheckTimeout = 30 * time.Second
 	defaultReadyTimeout = 120 * time.Second
@@ -48,6 +54,8 @@ type Manifest struct {
 	Title    string `yaml:"title" json:"title"`
 	Summary  string `yaml:"summary" json:"summary"`
 	Topology string `yaml:"topology" json:"-"`
+	// Requires lists lab ids that should be done first. Advisory: nothing refuses to start because of it.
+	Requires []string `yaml:"requires" json:"requires,omitempty"`
 	// Telemetry false opts the lab out of the VictoriaMetrics/Grafana injection of `mira lab start` (no exporters to
 	// scrape, e.g. M9). Absent means true.
 	Telemetry *bool   `yaml:"telemetry" json:"-"`
@@ -104,6 +112,7 @@ type Number struct {
 
 // Step is one solution command.
 type Step struct {
+	Task    string   `yaml:"task"`
 	Node    string   `yaml:"node"`
 	Cmd     string   `yaml:"cmd"`
 	Timeout Duration `yaml:"timeout"`
@@ -164,6 +173,9 @@ func Load(fsys fs.FS) ([]*Lab, error) {
 		return nil, errors.Join(errs...)
 	}
 	sort.Slice(labs, func(i, j int) bool { return labs[i].ID < labs[j].ID })
+	if err := ValidateCourse(labs); err != nil {
+		return nil, err
+	}
 	return labs, nil
 }
 
@@ -263,13 +275,118 @@ func (l *Lab) Validate(dir string) error {
 			bad("%s: %v", where, err)
 		}
 	}
+	taskIdx := map[string]int{}
+	for i, t := range l.Tasks {
+		taskIdx[t.ID] = i
+	}
+	tagged := false
+	for _, s := range l.Solution {
+		if s.Task != "" {
+			tagged = true
+		}
+	}
+	maxIdx, maxID := -1, ""
 	for i, s := range l.Solution {
-		node(fmt.Sprintf("solution step %d", i+1), s.Node)
+		where := fmt.Sprintf("solution step %d", i+1)
+		node(where, s.Node)
 		if s.Cmd == "" {
-			bad("solution step %d: cmd is required", i+1)
+			bad("%s: cmd is required", where)
+		}
+		if !tagged {
+			continue
+		}
+		if s.Task == "" {
+			bad("%s: task is required once any step has one", where)
+			continue
+		}
+		idx, ok := taskIdx[s.Task]
+		switch {
+		case !ok:
+			bad("%s: unknown task %q", where, s.Task)
+		case idx < maxIdx:
+			bad("%s: task %s comes after task %s", where, s.Task, maxID)
+		default:
+			maxIdx, maxID = idx, s.Task
+		}
+	}
+	if data, err := fs.ReadFile(l.FS, TeacherFile); err == nil {
+		for _, h := range TeacherHeadings {
+			if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(h) + `\s*$`).Match(data) {
+				bad("%s needs a %q heading", TeacherFile, h)
+			}
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// StepsForTasks returns the solution steps whose Task is in ids, in file order.
+func (l *Lab) StepsForTasks(ids []string) []Step {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	var out []Step
+	for _, s := range l.Solution {
+		if want[s.Task] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// TasksBefore returns the ids of the tasks that come before id, in Tasks order (all of them if id is unknown).
+func (l *Lab) TasksBefore(id string) []string {
+	var out []string
+	for _, t := range l.Tasks {
+		if t.ID == id {
+			break
+		}
+		out = append(out, t.ID)
+	}
+	return out
+}
+
+// ValidateCourse checks that every requires id names a lab in labs and that requires has no cycle.
+func ValidateCourse(labs []*Lab) error {
+	byID := map[string]*Lab{}
+	for _, l := range labs {
+		byID[l.ID] = l
+	}
+	var errs []error
+	for _, l := range labs {
+		for _, r := range l.Requires {
+			if byID[r] == nil {
+				errs = append(errs, fmt.Errorf("lab %s requires unknown lab %q", l.ID, r))
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	state := map[string]int{} // 1 visiting, 2 done
+	var visit func(id string, path []string) error
+	visit = func(id string, path []string) error {
+		switch state[id] {
+		case 1:
+			return fmt.Errorf("requires cycle: %s", strings.Join(append(path, id), " -> "))
+		case 2:
+			return nil
+		}
+		state[id] = 1
+		for _, r := range byID[id].Requires {
+			if err := visit(r, append(path, id)); err != nil {
+				return err
+			}
+		}
+		state[id] = 2
+		return nil
+	}
+	for _, l := range labs {
+		if err := visit(l.ID, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (e Expect) validate() error {
