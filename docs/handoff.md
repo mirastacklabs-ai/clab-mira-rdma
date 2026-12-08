@@ -1,7 +1,7 @@
 # Handoff
 
-Last updated 2026-12-08. Start here when resuming. **v1.0.0 is released** (task C: diagrams refresh; docs on the
-GitHub wiki, D84). The v1.0 plan is complete; what's next is the kernel bump (D17) and the parking lot below.
+Last updated 2026-12-08. Start here when resuming. **v1.0.0 is released.** **Next is P8 (MCP tutor), in design:**
+start with "Starting P8 (new chat)" below. P7 (ns-3) is deferred until after P8 (D85).
 
 ## Task list
 
@@ -20,7 +20,8 @@ Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days again
 | C | Close-out: diagrams refresh, then tag **`v1.0.0`** (D79) | Done, `v1.0.0` | 12-08 | `main` |
 | K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | ~0.5 day after release | — |
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
-| P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — | — |
+| P8 | MCP tutor: the learner's own AI harness becomes a teacher (D85) | **Next: design in progress** (see "Starting P8") | — | — |
+| P7 | ns-3 fidelity: offline mode first (plan §4.4) | Deferred: decide after P8 (D85) | 1–2 wks (offline) | — |
 
 P6 tasks (spec [specs/p6-curriculum.md](specs/p6-curriculum.md) §12), 2026-12-07:
 
@@ -116,6 +117,27 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
     clients `-u 16`, wait for server LISTEN). Golden g1/g4 with references for both arches.
   - Gate: `smoke-all` runs both VMs in parallel (logs in `.smoke/`), M0–M4. Last run 2026-12-05 16:44 and again in
     the pre-push hook at `7e62db8`: all PASS on both arches (11 min). amd64 VM is 10 vCPU.
+
+## Starting P8 (new chat)
+
+Kickoff prompt: "Continue clab-mira-rdma P8 (MCP tutor) design: read CLAUDE.md and docs/handoff.md ('Starting P8'), then continue the design discussion."
+
+1. **Decided (user, 2026-12-08, D85):** the project supplies no AI. Learners bring any MCP-capable harness (Claude, Antigravity,
+   VS Code, opencode, …), and with `clab-mira-rdma` it should **feel like a real human teacher is teaching them in the lab**.
+2. **Proposals played back (not yet confirmed):** the teacher ships with the MCP server (server instructions/prompts), not the
+   harness; it is curriculum-aware (current lab, task, failing checks, the lab's concept, real-vs-modelled) and ties counters
+   to concepts; it is Socratic and follows the existing graded hint ladder instead of giving answers; plain MCP, no
+   per-harness plugins.
+3. **Decided: the teacher may demonstrate (option C, user 2026-12-08).** It reads state, checks, counters and configs, runs
+   diagnostics in the lab, and can change config and apply fixes when the learner asks ("show me"), then reset. The
+   design must keep this from turning into the teacher doing the lab: demonstrations happen on request, follow the hint
+   ladder, and the learner still has to pass the checks themselves. Next in the design: approaches (how the MCP server is
+   built and shipped, which tools/resources/prompts), then the spec.
+4. **Building blocks that exist:** `mira lab status --json`; check results in lab state; graded hints (`mira lab hint`) and
+   solutions per check; `mira lab panel` (local page); telemetry in VictoriaMetrics (PromQL); the engine already execs in lab
+   containers (checks). Go CLI in `cli/` (cobra), labs embedded in the binary.
+5. **Process:** brainstorming → approaches → design doc (`docs/specs/p8-*.md`, builder check) → user approval → plan → build.
+   Branch `p8-*` off `main`.
 
 ## Next, in order
 
