@@ -15,6 +15,7 @@ pinned containers through `make`:
 | `make go-test` / `make go-lint` / `make go-build` | Go CLI in `cli/` |
 | `make rust-test` / `make rust-lint` | Rust data plane in `swd/` |
 | `make docs-serve` / `make docs-build` | docs preview and strict build |
+| `make wiki-test` / `make wiki` | wiki generator tests, and wiki pages from `docs/` into `wiki/` |
 
 `make clean-cache` removes the named Docker cache volumes (Go, Cargo, rustup).
 

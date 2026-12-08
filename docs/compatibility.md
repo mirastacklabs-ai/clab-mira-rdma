@@ -55,8 +55,8 @@ Everything builds in containers; nothing is installed on your machine.
 |---|---|
 | Go (`mira`) | 1.26.11 |
 | Rust (`mira-swd`, `mira-cli`) | 1.100.0 |
-| MkDocs Material | 9.7.7, with `mike` 2.1.4 for versioned publishing |
+| MkDocs Material | 9.7.7 (strict link and format check; the wiki generator uses its Python 3) |
 
 ## Documentation versions
 
-The docs site is versioned. `latest` is the newest release; a release `1.0.0-rc.1` is published as `1.0`.
+The docs are published to the [GitHub wiki](https://github.com/mirastacklabs-ai/clab-mira-rdma/wiki) on each release tag, so the wiki always shows the newest release. Older versions are the `docs/` folder at their tag.

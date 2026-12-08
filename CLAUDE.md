@@ -25,7 +25,7 @@ fabric design and troubleshooting for AI workloads. Real Linux RDMA stack on hos
 When no work is in progress locally, the workspace is clean:
 
 - everything is committed and pushed, with no stray branches or worktrees;
-- no build outputs (`cli/bin/`, `site/`, `dist/`) or scratch files;
+- no build outputs (`cli/bin/`, `site/`, `dist/`, `wiki/`) or scratch files;
 - no waiters, lab containers or session leftovers in Docker;
 - lab VMs are stopped (`mira-vm.sh down`), and the docker context is `colima`.
 
@@ -45,7 +45,7 @@ Clean up at the end of every task, and before the user goes offline.
 
 `images/` container images · `swd/` Rust DP · `rp/` DCQCN reaction point · `cli/` Go `mira` CLI ·
 `traffic/` · `gui/` · `labs/` (M0–M10) · `vm/colima/` lab VM setup · `validation/` golden scenarios ·
-`docs/` mkdocs-material. Full tree: plan §7.
+`docs/` mkdocs-material (strict check) and the wiki source (`tools/wiki`, `make wiki`; published to the GitHub wiki, D84). Full tree: plan §7.
 
 ## Containers only: install nothing on the host
 

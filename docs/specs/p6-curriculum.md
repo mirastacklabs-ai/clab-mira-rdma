@@ -226,3 +226,4 @@ signing, supply chain). Then `caffeinate -i make smoke-all`, PR, merge (user OK)
 - M9: `mira-sm engine` needs a running OpenSM and reads only the log since its last start (the supervisor writes a start
   marker); the t3 checks also require `routing_engine ftree` in each SM's config.
 - Checks read the running config with `mira-cli show runningconfiguration` (read-only), never `config save`.
+- Docs publishing (D84, 2026-12-08): the site went to the GitHub wiki instead of Pages with mike (T11, D79 amended).

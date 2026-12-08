@@ -21,7 +21,7 @@ Phase P6: the curriculum is complete, and the project is installable and documen
   `MIRA_RDMA_NETDEV` accepts a list for multi-NIC hosts.
 - Prebuilt `mira` binaries for macOS Apple Silicon, Linux amd64 and Linux arm64, with checksums, SPDX SBOMs and keyless
   cosign signatures. `mira version` prints the tag, commit and date.
-- Documentation site, versioned with mike and published to GitHub Pages: install guides for macOS and Linux,
+- Documentation, published to the GitHub wiki: install guides for macOS and Linux,
   reference (generated `mira` CLI, `mira-cli`, CONFIG_DB schema, metrics, host tools, environment variables),
   troubleshooting, FAQ, compatibility and this changelog.
 - Golden scenarios g5 (ECMP polarisation) and g6 (RoCE against iWARP under random loss), and the `traffic-it` gate
@@ -30,6 +30,8 @@ Phase P6: the curriculum is complete, and the project is installable and documen
 ### Changed
 
 - The public docs navigation no longer lists the engineering plan and the P1 spec; they stay in the repository.
+- Documentation is published to the GitHub wiki, generated from `docs/` (`make wiki`); GitHub Pages and mike are removed.
+  `mkdocs build --strict` stays as the link and format check.
 
 ### Fixed
 

@@ -44,6 +44,7 @@ Linux amd64 and arm64, and macOS on Apple Silicon through Colima VMs. No Windows
 
 ## Docs
 
+- [Documentation wiki](https://github.com/mirastacklabs-ai/clab-mira-rdma/wiki): install, labs, reference (generated from `docs/`)
 - [Engineering plan](docs/plan.md): architecture, phases, decisions
 - [P0 finding: RDMA on Colima](docs/findings/p0-rdma-on-colima.md)
 - [P0 smoke lab](labs/p0-smoke/README.md) and [lab VM setup](vm/colima/README.md)

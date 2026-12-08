@@ -120,7 +120,7 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 
 ## Next, in order
 
-1. **User, once (rc.1):** set GitHub Pages source to the `gh-pages` branch (Settings → Pages; `docs.yml` has pushed it);
+1. **User, once (rc.1):** create the first wiki page in the repo Wiki tab, then run `docs.yml` (D84: docs are on the wiki, not Pages);
    publish the draft `v1.0.0-rc.1` release (`docs/release.md`); optional tag ruleset for `v*`.
 2. **Task C:** diagrams refresh, then tag `v1.0.0` (D79).
 3. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.

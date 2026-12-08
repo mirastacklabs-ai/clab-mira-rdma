@@ -371,8 +371,9 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 | D76 | `mira-traffic` | C verbs tool (rdma-cm, persistent QP mesh, TCP barriers, JSON JCT) built in the `mira-host` perftest stage. Spec [specs/p6-curriculum.md](specs/p6-curriculum.md) (user, 2026-12-07) |
 | D77 | `mira-ibsim` shape | Multi-container: ibsim fabric node + two OpenSM nodes + admin node from one image; distro ibsim; spike first, single-container SMs as fallback (user, 2026-12-07) |
 | D78 | M10 format | Four fixed tickets written as symptom reports, 2–3 mixed faults each; random fault generator parked (user, 2026-12-07) |
-| D79 | v1.0 release | P6 merge tags `v1.0.0-rc.1` (images, binaries, docs on GitHub Pages via mike); `v1.0.0` after task C (user, 2026-12-07) |
+| D79 | v1.0 release | P6 merge tags `v1.0.0-rc.1` (images, binaries, docs on GitHub Pages via mike, now the GitHub wiki: D84); `v1.0.0` after task C (user, 2026-12-07) |
 | D80 | M6 underlay | FRR eBGP over numbered /31 links in `mira-switch` (`MIRA_FRR=1`); `swd` honours `ECMP.hash_fields`. Unnumbered (RFC 5549) needs `RTA_VIA` + IPv6 neighbour support in `swd-fib`: parked (2026-12-07) |
 | D81 | Multi-NIC hosts | `MIRA_RDMA_NETDEV` takes a list, one soft-RDMA device per netdev (2026-12-07) |
 | D82 | P6 check style | Balance, JCT and loss checks are relative within one run; no absolute rates (2026-12-07) |
 | D83 | VM scheduling | Measuring runs hold a lab VM alone; functional runs (M9, FRR, builds) may share it (2026-12-07) |
+| D84 | Docs on the GitHub wiki | Public docs are published to the GitHub wiki, generated from `docs/` (single source) by `tools/wiki/build_wiki.py` on `v*` tags; GitHub Pages, mike and the gh-pages branch are dropped; `mkdocs build --strict` stays as the link and format check. Amends D79 (user, 2026-12-08) |

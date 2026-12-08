@@ -8,8 +8,8 @@
    - `release.yml`: tests, goreleaser (3 archives, SPDX SBOMs, `checksums.txt`), keyless cosign signature, then a
      self-check that runs the documented `cosign verify-blob` and `sha256sum -c`. The GitHub release is a **draft**.
    - `image.yml`: builds and signs the `mira-host` / `mira-switch` / `mira-ibsim` images (tags `X.Y.Z`, `X.Y`, `latest`).
-   - `docs.yml`: builds the docs with `--strict` and publishes them with mike to the `gh-pages` branch as version `X.Y`
-     with the alias `latest` (`v1.0.0-rc.1` becomes `1.0`), and keeps `latest` as the default version of the site.
+   - `docs.yml`: builds the docs with `--strict`, generates the wiki pages from `docs/` and publishes them to the
+     GitHub wiki (see "Docs (GitHub wiki)" below).
 3. `mira` pulls the images tagged with its own version, so a release whose images are missing is broken. **Publish the
    draft only after `image.yml` is green for the tag.** Prereleases (`-rc`, `-alpha`, `-beta`) are marked automatically.
 4. Dry run without signing or publishing: `make release-snapshot` (output in `dist/`, then `rm -rf dist`).
@@ -17,24 +17,24 @@
 
 Users verify downloads as described in [Getting started](getting-started.md#install-a-prebuilt-mira).
 
-## Docs site (mike, GitHub Pages)
+## Docs (GitHub wiki)
 
-- **Pages source must be the `gh-pages` branch (one-time repo setting):** Settings, Pages, Source "Deploy from a branch",
-  branch `gh-pages`, folder `/ (root)`. The branch does not exist before the first `docs.yml` run; run the workflow
-  once, then set the source. The site is at <https://mirastacklabs-ai.github.io/clab-mira-rdma/>.
-- `docs.yml` has `contents: write` only in its deploy job. Checkout stores no credentials; the token is passed to
-  the single `git push origin gh-pages` explicitly. A failed build job stops the deploy.
-- Republish a version by hand: Actions, docs, Run workflow, on the tag (or on `main` with the `version` input `X.Y`).
-- Dry run, no push, into a throwaway clone (needs only Docker; under Colima put the clone below your home directory):
+The public docs are generated from `docs/` (the single source) into the GitHub wiki: `tools/wiki/build_wiki.py` turns the
+`mkdocs.yml` nav into wiki pages (admonitions become GitHub alerts, includes are resolved, links point at wiki pages or
+at repository files on `main`), plus `_Sidebar` and `_Footer`. Never edit the wiki by hand: the next publish replaces it.
 
-  ```sh
-  make docs-image
-  git clone --no-local . ~/docs-dry && cd ~/docs-dry
-  git config user.name dry && git config user.email dry@example.invalid
-  docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/docs -w /docs --entrypoint mike \
-    mira-dev-docs:local deploy --update-aliases 1.0 latest
-  git show gh-pages:versions.json
-  ```
+- **One-time:** the wiki repo does not exist until the first page does. Create any first page in the repo's Wiki tab (UI),
+  then run the workflow. `docs.yml` fails with that reminder while the wiki repo is missing.
+- `docs.yml` runs on a `v*` tag (and by hand). Its build job requires the commit to be on `main`, runs
+  `make docs-build` (`mkdocs build --strict`, the link and format check) and `make wiki-test wiki`, which fails on a
+  broken include, link, anchor or image. Its publish job has `contents: write`; checkout stores no credentials, and
+  the token is passed explicitly to the clone and the single `git push` of the wiki repo. It replaces the whole wiki
+  content, so removed pages disappear.
+- Republish by hand: Actions, docs, Run workflow, on the tag (or on `main`).
+- Local preview, no push: `make wiki` writes `wiki/` (then `rm -rf wiki`). `make docs-serve` previews the mkdocs site.
+- Page names (flat): `Home`, the nav title with spaces as `-` (`Getting-started`, `Troubleshooting`), section index pages
+  named after the section (`Install`, `Labs`, `Reference`), and a prefix per section: `Install-`, `Lab-`
+  (`Lab-M6-AI-fabric-design`), `GUI-`, `Ref-`.
 
 - `make docs-ref` regenerates `docs/reference/cli.md` from the `mira` command tree; commit the result when commands or
   flags change.
