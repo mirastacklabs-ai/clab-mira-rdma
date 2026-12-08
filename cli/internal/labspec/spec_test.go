@@ -256,3 +256,34 @@ func TestTeacherFileRequiredWhenPresentHeadings(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCurriculumLabNeedsTeacherNotes(t *testing.T) {
+	m := fixture(t)
+	y := string(m["t0-fixture/lab.yaml"].Data)
+	m["t0-fixture/lab.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(y, "module: T0", "module: M3", 1))}
+	wantLoadErr(t, m, "missing teacher.md (required for curriculum labs)")
+	m["t0-fixture/teacher.md"] = &fstest.MapFile{Data: []byte("## Learning goals\n## Concepts by task\n## Checks\n## Sim pitfalls\n## If stuck\n")}
+	if _, err := Load(m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEmbeddedLabsHaveTeacherNotes(t *testing.T) {
+	ls, err := Load(labs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, l := range ls {
+		if !strings.HasPrefix(l.Module, "M") {
+			continue
+		}
+		n++
+		if _, err := fs.Stat(l.FS, TeacherFile); err != nil {
+			t.Errorf("%s: missing %s", l.ID, TeacherFile)
+		}
+	}
+	if n == 0 {
+		t.Skip("no curriculum labs embedded")
+	}
+}

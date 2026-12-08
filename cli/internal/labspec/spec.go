@@ -16,7 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TeacherFile is the optional per-lab tutor guide; when present it needs the TeacherHeadings.
+// TeacherFile is the per-lab tutor guide (required for curriculum labs, modules M*); when present it needs the TeacherHeadings.
 const TeacherFile = "teacher.md"
 
 // TeacherHeadings are the level-2 headings a teacher.md must contain.
@@ -309,7 +309,11 @@ func (l *Lab) Validate(dir string) error {
 			maxIdx, maxID = idx, s.Task
 		}
 	}
-	if data, err := fs.ReadFile(l.FS, TeacherFile); err == nil {
+	data, terr := fs.ReadFile(l.FS, TeacherFile)
+	if terr != nil && strings.HasPrefix(l.Module, "M") {
+		bad("missing %s (required for curriculum labs)", TeacherFile)
+	}
+	if terr == nil {
 		for _, h := range TeacherHeadings {
 			if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(h) + `\s*$`).Match(data) {
 				bad("%s needs a %q heading", TeacherFile, h)
