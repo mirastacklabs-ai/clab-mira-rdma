@@ -213,8 +213,12 @@ func (b *EngineBackend) Apply(ctx context.Context, node, cmd, task string) (stri
 		return "", -1, err
 	}
 	out, exit, marked, err := e.Apply(ctx, node, cmd, task)
-	if err == nil && marked != "" {
-		out += "\nassisted: " + marked
+	if marked != "" {
+		if err != nil {
+			err = fmt.Errorf("%w (assisted: %s)", err, marked)
+		} else {
+			out += "\nassisted: " + marked
+		}
 	}
 	return withWarnings(out, w), exit, err
 }

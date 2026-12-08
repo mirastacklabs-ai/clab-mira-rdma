@@ -237,6 +237,8 @@ func TestShowRefusesNonReadOnly(t *testing.T) {
 	for _, cmd := range []string{"ip link set eth1 down", "rdma statistic show; reboot", "cat /etc/shadow", "rm -rf /"} {
 		if out, isErr := call(t, cs, "show", map[string]any{"node": "h1", "cmd": cmd}); !isErr {
 			t.Errorf("%q was accepted: %q", cmd, out)
+		} else if strings.Contains(out, "apply") || strings.Count(out, "read-only") != 1 {
+			t.Errorf("%q: refusal %q should state once what show allows and not mention apply", cmd, out)
 		}
 	}
 	if len(f.execs) != 0 {

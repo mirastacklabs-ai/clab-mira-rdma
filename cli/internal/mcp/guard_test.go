@@ -33,7 +33,7 @@ func TestParseReadOnly(t *testing.T) {
 		"cat /root/results/t1_w0.json /root/results/t1_w1.json",
 		"mira-cli --help",
 		"mira-cli config --help",
-		"mira-cli config interface pfc enable -h",
+		"mira-cli show --help",
 	}
 	for _, c := range allowed {
 		if _, err := ParseReadOnly(c); err != nil {
@@ -74,6 +74,10 @@ func TestParseReadOnly(t *testing.T) {
 		"cat /root/results/a.json /etc/passwd",
 		"cat",
 		"mira-cli config interface pfc enable --help; rm x",
+		"mira-cli -h",
+		"mira-cli clear counters -h",
+		"mira-cli config save -h",
+		"mira-cli config interface pfc priority Ethernet0 3 on -h",
 		"mira-cli config --help x",
 		"mira-cli config --force --help",
 		"mira-cli config $(id) --help",

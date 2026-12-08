@@ -57,9 +57,9 @@ func allResultFiles(paths []string) bool {
 	return true
 }
 
-// helpArgs reports whether a is a CLI path of plain words ending in --help or -h.
+// helpArgs reports whether a is a CLI path of plain words ending in --help (mira-cli knows no -h: it would be a positional word).
 func helpArgs(a []string) bool {
-	if len(a) < 1 || !in(a[len(a)-1], "--help", "-h") {
+	if len(a) < 1 || a[len(a)-1] != "--help" {
 		return false
 	}
 	for _, w := range a[:len(a)-1] {

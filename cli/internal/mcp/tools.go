@@ -177,12 +177,12 @@ func (t *tutor) addTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{Name: "show", Annotations: ann(true, false, false),
 		Description: "Run one read-only command on a lab node: `mira-cli show ...`, `rdma statistic|link|dev|res show`, " +
 			"`mira-dcb ... show`, `ip [-s -d -j] link|addr|route|neigh show`, `ethtool -S <if>`, `tc -s qdisc|class|filter show`, " +
-			"`cat /root/results/*`, and the bare ib tools (ibstat, ibnetdiscover, sminfo, iblinkinfo, ibroute, ibv_devinfo). " +
-			"No pipes, redirects or shell syntax. Anything else must go through `apply`."},
+			"`mira-cli ... --help`, `cat` of one or more files in /root/results, and the bare ib tools (ibstat, ibnetdiscover, sminfo, iblinkinfo, ibroute, ibv_devinfo). " +
+			"No pipes, redirects or shell syntax. Nothing here changes the lab."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in showInput) (*mcp.CallToolResult, any, error) {
 			argv, err := ParseReadOnly(in.Cmd)
 			if err != nil {
-				return nil, nil, fmt.Errorf("%w (show runs read-only commands only; use apply to change the lab)", err)
+				return nil, nil, err
 			}
 			if err := t.checkNode(in.Node); err != nil {
 				return nil, nil, err

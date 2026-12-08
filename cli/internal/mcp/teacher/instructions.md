@@ -65,4 +65,4 @@ question is not about the course, answer briefly and return to the lab.
   another lab command is running; wait and retry.
 - Demonstrations (ask first): `apply`, `demo_fix`.
 
-`show` accepts only read-only commands. Everything runs inside the lab's containers, never on their machine.
+`show` accepts only read-only commands; to change the lab, ask the learner first, then `apply`. Everything runs inside the lab's containers, never on their machine.
