@@ -1,0 +1,178 @@
+{
+  "$schema": "https://platformcosmo.io/schema/v1.json",
+  "meta": {
+    "version": "1",
+    "title": "M9 InfiniBand management with ibsim",
+    "description": "The mira-ibsim image in three roles: fabric (the ibsim simulator on a fat-tree), sm (two OpenSM nodes, master and standby) and admin (infiniband-diags). The management software is real; the InfiniBand fabric underneath is simulated, with no links and no kernel modules."
+  },
+  "canvas": {
+    "theme": "light",
+    "grid": true
+  },
+  "nodes": [
+    {
+      "id": "sim",
+      "type": "server",
+      "label": "ibsim",
+      "badge": "UDP 7070-7080",
+      "group": "fab"
+    },
+    {
+      "id": "spines",
+      "type": "gateway",
+      "label": "spine1, spine2",
+      "badge": "LID 1-2",
+      "group": "fab"
+    },
+    {
+      "id": "leaves",
+      "type": "gateway",
+      "label": "leaf1 .. leaf4",
+      "badge": "LID 3-6",
+      "group": "fab"
+    },
+    {
+      "id": "hcas",
+      "type": "server",
+      "label": "host1 .. host8",
+      "badge": "8 HCAs",
+      "group": "fab"
+    },
+    {
+      "id": "sm1",
+      "type": "server",
+      "label": "sm1: OpenSM",
+      "badge": "prio 10, master",
+      "group": "mgmt"
+    },
+    {
+      "id": "sm2",
+      "type": "server",
+      "label": "sm2: OpenSM",
+      "badge": "prio 5, standby",
+      "group": "mgmt"
+    },
+    {
+      "id": "admin",
+      "type": "client",
+      "label": "admin",
+      "badge": "infiniband-diags",
+      "group": "mgmt"
+    }
+  ],
+  "groups": [
+    {
+      "id": "fab",
+      "label": "fabric container (simulated)",
+      "style": "cluster"
+    },
+    {
+      "id": "mgmt",
+      "label": "management (real tools)",
+      "style": "cluster"
+    }
+  ],
+  "edges": [
+    {
+      "id": "sim-spines",
+      "from": "sim",
+      "to": "spines"
+    },
+    {
+      "id": "spines-leaves",
+      "from": "spines",
+      "to": "leaves",
+      "label": "4xEDR"
+    },
+    {
+      "id": "leaves-hcas",
+      "from": "leaves",
+      "to": "hcas"
+    },
+    {
+      "id": "sm1-sim",
+      "from": "sm1",
+      "to": "sim",
+      "label": "umad2sim as host1"
+    },
+    {
+      "id": "sm2-sim",
+      "from": "sm2",
+      "to": "sim",
+      "label": "umad2sim as host3",
+      "style": "dashed"
+    },
+    {
+      "id": "admin-sim",
+      "from": "admin",
+      "to": "sim",
+      "label": "MADs as host8"
+    },
+    {
+      "id": "sm1-sm2",
+      "from": "sm1",
+      "to": "sm2",
+      "label": "SM handover",
+      "style": "dashed"
+    }
+  ],
+  "steps": [
+    {
+      "caption": "1. The fabric container runs ibsim on a generated fat-tree: 2 spines, 4 leaves, 8 HCAs. Each other container attaches to one host through libumad2sim and talks to ibsim over UDP.",
+      "flows": [
+        {
+          "edge": "sim-spines"
+        },
+        {
+          "edge": "spines-leaves"
+        },
+        {
+          "edge": "leaves-hcas"
+        }
+      ],
+      "duration": 6
+    },
+    {
+      "caption": "2. sm1 (priority 10) is the master and sweeps and routes the fabric; sm2 (priority 5) starts 10 s later as the standby. Stop sm1 and sm2 takes over.",
+      "flows": [
+        {
+          "edge": "sm1-sim",
+          "kind": "heavy"
+        },
+        {
+          "edge": "sm2-sim"
+        },
+        {
+          "edge": "sm1-sm2"
+        }
+      ],
+      "duration": 6,
+      "set": {
+        "sm1": "highlighted"
+      }
+    },
+    {
+      "caption": "3. admin runs the real tools (ibnetdiscover, sminfo, ibroute, ibtracert, perfquery) against the same simulated fabric. mira-ibsim-ctl can unlink a port and the master reroutes.",
+      "flows": [
+        {
+          "edge": "admin-sim"
+        },
+        {
+          "edge": "sim-spines"
+        },
+        {
+          "edge": "spines-leaves",
+          "kind": "failed"
+        },
+        {
+          "edge": "leaves-hcas"
+        }
+      ],
+      "duration": 6,
+      "set": {
+        "admin": "highlighted"
+      }
+    }
+  ],
+  "legend": "auto"
+}

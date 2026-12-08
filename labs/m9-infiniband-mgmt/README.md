@@ -22,6 +22,8 @@ Four containers of one image (`mira-ibsim`), no links and no kernel modules:
 | `sm2` | OpenSM, SM priority 5 (starts 10 s after `sm1`, so `sm1` is the master from the start) | `host3` (LID 9) |
 | `admin` | the `infiniband-diags` tools (`ibnetdiscover`, `sminfo`, `ibroute`, `ibtracert`, `smpquery`, `saquery`, `perfquery`, ...) | `host8` (LID 14) |
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/m9-ibsim.dark.svg"><img alt="Isometric diagram of the M9 lab: the fabric container runs ibsim on a fat-tree of 2 spines, 4 leaves and 8 HCAs; sm1 (master) and sm2 (standby) run OpenSM and admin runs infiniband-diags, all attached to ibsim over UDP through libumad2sim." src="../../docs/diagrams/m9-ibsim.svg"></picture>
+
 ```sh
 docker exec -it clab-mira-m9-infiniband-mgmt-admin bash   # also sm1, sm2, fabric
 ```
