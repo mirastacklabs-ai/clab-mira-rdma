@@ -17,6 +17,10 @@ address is the leaf side). Every switch has its own AS: `spine1` 65001, `spine2`
 FRR runs inside every switch (`vtysh`); the data plane (`mira-swd`) follows the routes that FRR puts in the kernel table.
 Priority 3 is lossless (PFC on every port and on each server's `eth1`, as at the end of M3).
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/m6-fabric.dark.svg"><img alt="Isometric diagram of the M6 fabric: four dual-NIC servers (eth1 to leaf1, eth2 to leaf2), two leaves and two spines linked by numbered /31 eBGP links, leaf2 with two parallel links to each spine, showing ECMP hash polarisation and the per-switch seed fix." src="../../docs/diagrams/m6-fabric.svg"></picture>
+
+The servers run the real Linux RDMA stack (soft-RoCE); the switches are simulated data planes with real FRR.
+
 Switch ports: `leaf1`: `eth1`..`eth4` = `Ethernet0`, `4`, `8`, `12` (h1..h4), `eth5` = `Ethernet16` (spine1), `eth6` =
 `Ethernet20` (spine2). `leaf2`: `eth1`..`eth4` = `Ethernet0`..`12` (h1..h4), `eth5`, `eth6` = `Ethernet16`, `20` (two
 links to spine1), `eth7`, `eth8` = `Ethernet24`, `28` (two links to spine2). `spine1`/`spine2`: `Ethernet0` leaf1,

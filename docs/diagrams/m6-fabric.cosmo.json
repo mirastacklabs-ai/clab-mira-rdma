@@ -1,0 +1,297 @@
+{
+  "$schema": "https://platformcosmo.io/schema/v1.json",
+  "meta": {
+    "version": "1",
+    "title": "M6 AI fabric: leaf-spine, rails and ECMP",
+    "description": "Two spines, two leaves (leaf2 has two parallel links to each spine) and four dual-NIC servers, one rail per leaf. FRR runs eBGP over numbered /31 links. Servers use the real Linux RDMA stack (soft-RoCE); the switches are simulated userspace data planes at a scaled rate. Shows ECMP hash polarisation and its fix."
+  },
+  "canvas": {
+    "theme": "light",
+    "grid": true
+  },
+  "nodes": [
+    {
+      "id": "spine1",
+      "type": "gateway",
+      "label": "spine1",
+      "badge": "AS 65001",
+      "group": "spines"
+    },
+    {
+      "id": "spine2",
+      "type": "gateway",
+      "label": "spine2",
+      "badge": "AS 65002",
+      "group": "spines"
+    },
+    {
+      "id": "leaf1",
+      "type": "gateway",
+      "label": "leaf1 (rail 0)",
+      "badge": "AS 65011",
+      "group": "leaves"
+    },
+    {
+      "id": "leaf2",
+      "type": "gateway",
+      "label": "leaf2 (rail 1)",
+      "badge": "AS 65012",
+      "group": "leaves"
+    },
+    {
+      "id": "h1",
+      "type": "server",
+      "label": "h1",
+      "badge": "2 NICs",
+      "group": "hosts"
+    },
+    {
+      "id": "h2",
+      "type": "server",
+      "label": "h2",
+      "badge": "2 NICs",
+      "group": "hosts"
+    },
+    {
+      "id": "h3",
+      "type": "server",
+      "label": "h3",
+      "badge": "2 NICs",
+      "group": "hosts"
+    },
+    {
+      "id": "h4",
+      "type": "server",
+      "label": "h4",
+      "badge": "2 NICs",
+      "group": "hosts"
+    }
+  ],
+  "groups": [
+    {
+      "id": "spines",
+      "label": "Spines (mira-switch + FRR)",
+      "style": "cluster"
+    },
+    {
+      "id": "leaves",
+      "label": "Leaves (mira-switch + FRR)",
+      "style": "cluster"
+    },
+    {
+      "id": "hosts",
+      "label": "Servers (real RDMA stack, rxe)",
+      "style": "cluster"
+    }
+  ],
+  "edges": [
+    {
+      "id": "l1-s1",
+      "from": "leaf1",
+      "to": "spine1",
+      "label": "/31"
+    },
+    {
+      "id": "l1-s2",
+      "from": "leaf1",
+      "to": "spine2",
+      "label": "/31"
+    },
+    {
+      "id": "l2-s1a",
+      "from": "leaf2",
+      "to": "spine1",
+      "label": "2 x /31"
+    },
+    {
+      "id": "l2-s1b",
+      "from": "leaf2",
+      "to": "spine1"
+    },
+    {
+      "id": "l2-s2a",
+      "from": "leaf2",
+      "to": "spine2",
+      "label": "2 x /31"
+    },
+    {
+      "id": "l2-s2b",
+      "from": "leaf2",
+      "to": "spine2"
+    },
+    {
+      "id": "h1-l1",
+      "from": "h1",
+      "to": "leaf1",
+      "label": "eth1"
+    },
+    {
+      "id": "h1-l2",
+      "from": "h1",
+      "to": "leaf2",
+      "label": "eth2"
+    },
+    {
+      "id": "h2-l1",
+      "from": "h2",
+      "to": "leaf1"
+    },
+    {
+      "id": "h2-l2",
+      "from": "h2",
+      "to": "leaf2"
+    },
+    {
+      "id": "h3-l1",
+      "from": "h3",
+      "to": "leaf1"
+    },
+    {
+      "id": "h3-l2",
+      "from": "h3",
+      "to": "leaf2"
+    },
+    {
+      "id": "h4-l1",
+      "from": "h4",
+      "to": "leaf1"
+    },
+    {
+      "id": "h4-l2",
+      "from": "h4",
+      "to": "leaf2"
+    }
+  ],
+  "steps": [
+    {
+      "caption": "1. Rail-optimised: eth1 of every server goes to leaf1 (rail 0), eth2 to leaf2 (rail 1). A rail-aligned flow stays on one leaf and never touches a spine.",
+      "flows": [
+        {
+          "edge": "h1-l1"
+        },
+        {
+          "edge": "h2-l1"
+        },
+        {
+          "edge": "h3-l2"
+        },
+        {
+          "edge": "h4-l2"
+        }
+      ],
+      "duration": 6
+    },
+    {
+      "caption": "2. Cross-rail traffic climbs the fabric: eBGP over numbered /31 links gives leaf1 two equal-cost uplinks, and each spine has two parallel links down to leaf2 (two ECMP stages in series).",
+      "flows": [
+        {
+          "edge": "h1-l1"
+        },
+        {
+          "edge": "l1-s1"
+        },
+        {
+          "edge": "l1-s2"
+        },
+        {
+          "edge": "l2-s1a"
+        },
+        {
+          "edge": "l2-s1b"
+        },
+        {
+          "edge": "l2-s2a"
+        },
+        {
+          "edge": "l2-s2b"
+        },
+        {
+          "edge": "h2-l2"
+        }
+      ],
+      "duration": 6,
+      "set": {
+        "leaf1": "highlighted"
+      }
+    },
+    {
+      "caption": "3. Polarisation: with the same hash and seed on every switch, flows that picked one uplink at leaf1 pick the same parallel link at the spine. Half the links to leaf2 sit idle.",
+      "flows": [
+        {
+          "edge": "h1-l1"
+        },
+        {
+          "edge": "l1-s1",
+          "kind": "heavy"
+        },
+        {
+          "edge": "l1-s2",
+          "kind": "heavy"
+        },
+        {
+          "edge": "l2-s1a",
+          "kind": "heavy"
+        },
+        {
+          "edge": "l2-s2a",
+          "kind": "heavy"
+        },
+        {
+          "edge": "l2-s1b",
+          "kind": "failed"
+        },
+        {
+          "edge": "l2-s2b",
+          "kind": "failed"
+        },
+        {
+          "edge": "h2-l2"
+        }
+      ],
+      "duration": 6,
+      "set": {
+        "leaf2": "degraded"
+      }
+    },
+    {
+      "caption": "4. The fix: hash the UDP source port too (hash_fields) and give each switch its own hash_seed. Now all four links to leaf2 carry traffic.",
+      "flows": [
+        {
+          "edge": "h1-l1"
+        },
+        {
+          "edge": "l1-s1",
+          "kind": "heavy"
+        },
+        {
+          "edge": "l1-s2",
+          "kind": "heavy"
+        },
+        {
+          "edge": "l2-s1a",
+          "kind": "heavy"
+        },
+        {
+          "edge": "l2-s1b",
+          "kind": "heavy"
+        },
+        {
+          "edge": "l2-s2a",
+          "kind": "heavy"
+        },
+        {
+          "edge": "l2-s2b",
+          "kind": "heavy"
+        },
+        {
+          "edge": "h2-l2"
+        }
+      ],
+      "duration": 6,
+      "set": {
+        "leaf2": "healthy"
+      }
+    }
+  ],
+  "legend": "auto"
+}
