@@ -16,7 +16,7 @@ The tutor is also a headline feature for adoption (D90): the README and docs pre
 
 ## 2. Goals, non-goals, anti-goals
 
-**Goals**
+### Goals
 
 - `mira mcp`: an MCP server in the `mira` binary that makes any MCP-capable harness teach like a human (D86).
 - A local course tracker: progress across all labs that survives `stop`, `reset` and upgrades; pause and resume,
@@ -26,14 +26,14 @@ The tutor is also a headline feature for adoption (D90): the README and docs pre
 - The teacher may demonstrate on request; demonstrated work is recorded as assisted (D88).
 - README and docs feature the tutor (D90).
 
-**Non-goals**
+### Non-goals
 
 - No bundled model, API key, hosted service, account, sync or telemetry about the learner.
 - No per-harness plugins or extensions: plain MCP only.
 - No multi-learner profiles (one learner per `$MIRA_HOME`); no instructor server. `mira course export` is the hand-off.
 - No new labs, no changes to what a lab checks (P8 adds task tags and teacher notes, not new curriculum).
 
-**Anti-goals (failure even if it "works")**
+### Anti-goals (failure even if it "works")
 
 - The teacher does the lab for the learner: answers given before the learner has tried, fixes applied unasked.
 - Progress records that lie: a demonstrated pass shown as the learner's own, or a resumed lab whose earlier tasks
@@ -121,7 +121,7 @@ that task's `assisted`/`replayed` marks so the learner can earn them), `mira cou
 `GET /api/course` returns the map; `POST /api/course/resume` starts a resume (same guards as existing write routes:
 127.0.0.1, DNS-rebinding and cross-site protection). Sketch:
 
-```
+```text
  Course  ·  6 of 11 labs done  ·  hints 14  ·  assisted 2           [ Lab ]  [ Course ]
 
  M0 RDMA basics ✓ ─ M1 Lossy RoCE ✓ ─ M2 Traffic classes ✓ ─ M3 PFC lossless ◐ 2/4 ─┬─ M4 PFC failures ○
