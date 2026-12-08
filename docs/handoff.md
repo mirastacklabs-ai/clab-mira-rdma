@@ -136,7 +136,10 @@ Kickoff prompt: "Continue clab-mira-rdma P8 (MCP tutor) design: read CLAUDE.md a
 4. **Building blocks that exist:** `mira lab status --json`; check results in lab state; graded hints (`mira lab hint`) and
    solutions per check; `mira lab panel` (local page); telemetry in VictoriaMetrics (PromQL); the engine already execs in lab
    containers (checks). Go CLI in `cli/` (cobra), labs embedded in the binary.
-5. **Process:** brainstorming → approaches → design doc (`docs/specs/p8-*.md`, builder check) → user approval → plan → build.
+5. **Decided (user, 2026-12-08):** D86 `mira mcp` built into the Go binary (stdio, in-process engine); D87 local course
+   tracker + visual curriculum map in the panel, `mira course [export]`, resume mid-lab by fast-forward (replay
+   task-tagged solution steps). D88 demos keep config, checks marked assisted, `redo` clears. D89 per-lab `teacher.md`; D90 README/docs headline (tested harnesses only). D91 quality pass: agent role-play, then one real user session. Spec draft `docs/specs/p8-tutor.md` (builder check done); next: user approval, then the plan.
+6. **Process:** brainstorming → approaches → design doc (`docs/specs/p8-*.md`, builder check) → user approval → plan → build.
    Branch `p8-*` off `main`.
 
 ## Next, in order
