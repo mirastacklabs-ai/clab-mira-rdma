@@ -1,0 +1,279 @@
+{
+  "$schema": "https://platformcosmo.io/schema/v1.json",
+  "meta": {
+    "version": "1",
+    "title": "mira-switch data plane",
+    "description": "The mira-switch container: an XDP program hands transit IPv4 to mira-swd over AF_XDP. swd does the FIB lookup, ECMP, DSCP classification, MMU admission, ETS queueing, WRED and ECN marking, and PFC. Switch silicon is simulated in userspace at a scaled rate (1 Gb/s sim stands for 400G)."
+  },
+  "canvas": {
+    "theme": "light",
+    "grid": true
+  },
+  "nodes": [
+    {
+      "id": "ports",
+      "type": "gateway",
+      "label": "Ports eth1..ethN",
+      "badge": "veth",
+      "group": "sw"
+    },
+    {
+      "id": "xdp",
+      "type": "function",
+      "label": "XDP program",
+      "badge": "swd-ebpf",
+      "group": "sw"
+    },
+    {
+      "id": "kernel",
+      "type": "server",
+      "label": "Linux kernel stack",
+      "badge": "ARP, ICMP, TTL",
+      "group": "sw"
+    },
+    {
+      "id": "frr",
+      "type": "server",
+      "label": "FRR (optional)",
+      "badge": "MIRA_FRR=1",
+      "group": "sw"
+    },
+    {
+      "id": "fib",
+      "type": "server",
+      "label": "swd-fib",
+      "badge": "LPM + ECMP",
+      "group": "swd"
+    },
+    {
+      "id": "qos",
+      "type": "server",
+      "label": "swd-qos classify",
+      "badge": "DSCP to TC",
+      "group": "swd"
+    },
+    {
+      "id": "mmu",
+      "type": "cache",
+      "label": "MMU pools",
+      "badge": "headroom",
+      "group": "swd"
+    },
+    {
+      "id": "queues",
+      "type": "queue",
+      "label": "ETS queues",
+      "badge": "DWRR / STRICT",
+      "group": "swd"
+    },
+    {
+      "id": "wred",
+      "type": "firewall",
+      "label": "WRED / ECN mark",
+      "badge": "CE",
+      "group": "swd"
+    },
+    {
+      "id": "pfc",
+      "type": "guardrail",
+      "label": "PFC XOFF/XON",
+      "badge": "watchdog",
+      "group": "swd"
+    },
+    {
+      "id": "ctl",
+      "type": "gateway",
+      "label": "swd.sock",
+      "badge": "JSON lines",
+      "group": "swd"
+    },
+    {
+      "id": "cfg",
+      "type": "nosql",
+      "label": "CONFIG_DB",
+      "badge": "config_db.json",
+      "group": "swd"
+    },
+    {
+      "id": "cli",
+      "type": "client",
+      "label": "mira-cli"
+    },
+    {
+      "id": "prom",
+      "type": "metrics",
+      "label": "/metrics :9101"
+    }
+  ],
+  "groups": [
+    {
+      "id": "sw",
+      "label": "mira-switch container",
+      "style": "platform"
+    },
+    {
+      "id": "swd",
+      "label": "mira-swd",
+      "style": "cluster",
+      "parent": "sw"
+    }
+  ],
+  "edges": [
+    {
+      "id": "ports-xdp",
+      "from": "ports",
+      "to": "xdp"
+    },
+    {
+      "id": "xdp-fib",
+      "from": "xdp",
+      "to": "fib",
+      "label": "AF_XDP"
+    },
+    {
+      "id": "xdp-kernel",
+      "from": "xdp",
+      "to": "kernel",
+      "label": "pass",
+      "style": "dashed"
+    },
+    {
+      "id": "frr-fib",
+      "from": "frr",
+      "to": "fib",
+      "label": "netlink",
+      "style": "dashed"
+    },
+    {
+      "id": "fib-qos",
+      "from": "fib",
+      "to": "qos"
+    },
+    {
+      "id": "qos-mmu",
+      "from": "qos",
+      "to": "mmu"
+    },
+    {
+      "id": "mmu-queues",
+      "from": "mmu",
+      "to": "queues"
+    },
+    {
+      "id": "queues-wred",
+      "from": "queues",
+      "to": "wred"
+    },
+    {
+      "id": "wred-ports",
+      "from": "wred",
+      "to": "ports",
+      "label": "tx"
+    },
+    {
+      "id": "mmu-pfc",
+      "from": "mmu",
+      "to": "pfc",
+      "label": "XOFF"
+    },
+    {
+      "id": "cli-ctl",
+      "from": "cli",
+      "to": "ctl"
+    },
+    {
+      "id": "ctl-cfg",
+      "from": "ctl",
+      "to": "cfg",
+      "bidirectional": true
+    },
+    {
+      "id": "cfg-qos",
+      "from": "cfg",
+      "to": "qos",
+      "label": "live",
+      "style": "dashed"
+    },
+    {
+      "id": "ctl-prom",
+      "from": "ctl",
+      "to": "prom"
+    }
+  ],
+  "steps": [
+    {
+      "caption": "1. Forward: XDP redirects transit IPv4 to the port's AF_XDP socket; swd looks up the route, hashes ECMP flows (hash_fields, seed), classifies by DSCP, admits to the MMU and queues.",
+      "flows": [
+        {
+          "edge": "ports-xdp"
+        },
+        {
+          "edge": "xdp-fib"
+        },
+        {
+          "edge": "fib-qos"
+        },
+        {
+          "edge": "qos-mmu"
+        },
+        {
+          "edge": "mmu-queues"
+        },
+        {
+          "edge": "queues-wred"
+        },
+        {
+          "edge": "wred-ports"
+        }
+      ],
+      "duration": 6
+    },
+    {
+      "caption": "2. Congestion: WRED marks ECN CE above the queue threshold; a lossless priority group past XOFF makes the switch send PFC pause, and the watchdog breaks a stuck storm.",
+      "flows": [
+        {
+          "edge": "queues-wred",
+          "kind": "heavy"
+        },
+        {
+          "edge": "wred-ports",
+          "kind": "heavy"
+        },
+        {
+          "edge": "mmu-pfc",
+          "kind": "heavy"
+        }
+      ],
+      "duration": 6,
+      "set": {
+        "wred": "highlighted",
+        "pfc": "highlighted"
+      }
+    },
+    {
+      "caption": "3. Control: FRR routes reach the kernel FIB and swd follows by netlink; mira-cli edits CONFIG_DB over the socket and swd applies it live; counters are served on /metrics.",
+      "flows": [
+        {
+          "edge": "frr-fib"
+        },
+        {
+          "edge": "cli-ctl"
+        },
+        {
+          "edge": "ctl-cfg"
+        },
+        {
+          "edge": "cfg-qos"
+        },
+        {
+          "edge": "ctl-prom"
+        }
+      ],
+      "duration": 6,
+      "set": {
+        "cfg": "highlighted"
+      }
+    }
+  ],
+  "legend": "auto"
+}

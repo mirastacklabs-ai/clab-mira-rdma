@@ -12,6 +12,11 @@ Every `show` command takes `--json`. Tables show simulated values; columns named
 to the real-world equivalent at the platform scale (1 Gb/s sim = 400G real). Environment: `MIRA_SWD_SOCKET`
 (default `/run/mira/swd.sock`) and `MIRA_CONFIG` (default `/etc/mira/config_db.json`).
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../diagrams/switch-dataplane.dark.svg"><img alt="Isometric diagram of the mira-switch container: ports feed an XDP program that redirects transit IPv4 over AF_XDP to mira-swd (FIB with ECMP, DSCP classification, MMU, ETS queues, WRED and ECN marking, PFC), with mira-cli reaching CONFIG_DB over swd.sock, FRR routes over netlink, and metrics on port 9101." src="../diagrams/switch-dataplane.svg"></picture>
+
+The switch is simulated silicon: forwarding runs in userspace (`mira-swd`) at a scaled rate. `mira-cli` is the only
+control path into it.
+
 ## `show`
 
 | Command | Prints |
