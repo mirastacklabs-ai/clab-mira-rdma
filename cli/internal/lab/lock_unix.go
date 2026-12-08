@@ -25,6 +25,12 @@ func (e *Engine) lock(ctx context.Context) (func(), error) {
 		return nil, err
 	}
 	told := false
+	var deadline <-chan time.Time
+	if e.LockWait > 0 {
+		t := time.NewTimer(e.LockWait)
+		defer t.Stop()
+		deadline = t.C
+	}
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
@@ -34,7 +40,7 @@ func (e *Engine) lock(ctx context.Context) (func(), error) {
 			_ = f.Close()
 			return nil, err
 		}
-		if !told {
+		if !told && e.LockWait == 0 {
 			fmt.Fprintln(os.Stderr, "waiting for another mira lab command...")
 			told = true
 		}
@@ -42,6 +48,9 @@ func (e *Engine) lock(ctx context.Context) (func(), error) {
 		case <-ctx.Done():
 			_ = f.Close()
 			return nil, ctx.Err()
+		case <-deadline:
+			_ = f.Close()
+			return nil, ErrBusy
 		case <-time.After(200 * time.Millisecond):
 		}
 	}

@@ -33,6 +33,9 @@ const (
 	leakCheckLimit   = time.Minute
 )
 
+// ErrBusy is returned when another operation holds the engine lock for longer than Engine.LockWait.
+var ErrBusy = errors.New("another lab operation is in progress")
+
 // Engine runs lab commands. Everything it touches outside the filesystem is injected.
 type Engine struct {
 	Labs    []*labspec.Lab
@@ -51,6 +54,8 @@ type Engine struct {
 
 	// Progress is the course progress file (nil = disabled). Verify never uses it.
 	Progress *course.File
+	// LockWait bounds how long an operation waits for the engine lock (0 = wait forever); then it fails with ErrBusy.
+	LockWait time.Duration
 	Err      io.Writer // warnings; nil = os.Stderr
 	warned   bool      // a progress warning was already printed
 
