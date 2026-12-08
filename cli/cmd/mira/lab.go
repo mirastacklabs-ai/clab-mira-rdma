@@ -11,20 +11,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/spf13/cobra"
 
-	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/course"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/lab"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/labspec"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/panel"
-	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/runner"
-	"github.com/mirastacklabs-ai/clab-mira-rdma/labs"
 )
 
 // newLab builds the `mira lab` command tree.
@@ -36,26 +30,7 @@ func newLab(out io.Writer, tty bool) *cobra.Command {
 	root.PersistentFlags().BoolVar(&noColor, "no-color", false, "disable colored output")
 
 	// engine is built per command run so flags and the environment are read late.
-	engine := func() (*lab.Engine, error) {
-		all, err := labspec.Load(labs.FS)
-		if err != nil {
-			return nil, fmt.Errorf("embedded labs are invalid: %w", err)
-		}
-		home, err := lab.ResolveHome(os.Getenv, runtime.GOOS)
-		if err != nil {
-			return nil, err
-		}
-		ctx := runner.ResolveContext(dockerContext, os.Getenv, runtime.GOOS)
-		d := &runner.Docker{Context: ctx, ClabImage: runner.ClabImage(os.Getenv), HostImage: runner.HostImage(version, os.Getenv),
-			SwitchImage: runner.SwitchImage(version, os.Getenv), IbsimImage: runner.IbsimImage(version, os.Getenv), PortSpeed: runner.PortSpeed(ctx, os.Getenv),
-			TimeScale: runner.TimeScale(ctx, os.Getenv), StallMs: runner.StallMs(ctx, os.Getenv)}
-		return &lab.Engine{
-			Labs: all, Exec: d, Clab: d, Store: lab.Store{Path: filepath.Join(home, "state.json")}, Progress: &course.File{Path: filepath.Join(home, "progress.json")}, Home: home, Context: ctx,
-			Telemetry: lab.TelemetryConfig{Getenv: os.Getenv, Dashboards: dashboards()},
-			Out:       out, Color: tty && !noColor,
-			Now: time.Now, Sleep: time.Sleep, Rand: randSuffix, Confirm: confirm,
-		}, nil
-	}
+	engine := func() (*lab.Engine, error) { return newEngine(out, dockerContext, tty && !noColor) }
 	// run wraps a command body: engine setup plus a context cancelled by SIGINT/SIGTERM.
 	run := func(f func(ctx context.Context, e *lab.Engine) error) func(*cobra.Command, []string) error {
 		return func(*cobra.Command, []string) error {

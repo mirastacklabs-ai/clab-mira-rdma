@@ -314,3 +314,31 @@ func (e *Engine) currentTask(l *labspec.Lab, a *Active) string {
 	}
 	return ""
 }
+
+// ForgetProgress deletes the recorded progress of one lab, or of every lab when labID is empty, under the engine
+// lock. It never touches the running lab or state.json.
+func (e *Engine) ForgetProgress(ctx context.Context, labID string) error {
+	if e.Progress == nil {
+		return errors.New("course progress is disabled; nothing to forget")
+	}
+	if labID != "" {
+		if _, err := labspec.Find(e.Labs, labID); err != nil {
+			return err
+		}
+	}
+	unlock, err := e.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	p, err := e.Progress.Load()
+	if err != nil {
+		return err
+	}
+	if labID == "" {
+		p.Labs = map[string]*course.LabProgress{}
+	} else {
+		delete(p.Labs, labID)
+	}
+	return e.Progress.Save(p)
+}

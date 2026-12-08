@@ -10,6 +10,95 @@
 
 Tools for the clab-mira-rdma RDMA labs
 
+### `mira course`
+
+Show your progress through the RDMA course
+
+```text
+mira course [flags]
+```
+
+Flags:
+
+| Flag | Meaning |
+|---|---|
+| `--context` | docker context (default: $MIRA_DOCKER_CONTEXT, colima-mira on macOS) |
+| `--json` | emit JSON |
+| `--no-color` | disable colored output |
+
+#### `mira course export`
+
+Export a progress summary (markdown or JSON)
+
+```text
+mira course export [flags]
+```
+
+Flags:
+
+| Flag | Meaning |
+|---|---|
+| `--format` | md or json (default `md`) |
+| `--output` | write to this file instead of stdout |
+
+Inherited flags:
+
+| Flag | Meaning |
+|---|---|
+| `--context` | docker context (default: $MIRA_DOCKER_CONTEXT, colima-mira on macOS) |
+| `--no-color` | disable colored output |
+
+#### `mira course forget`
+
+Delete recorded progress for a lab (or for all labs)
+
+```text
+mira course forget [lab] [flags]
+```
+
+Flags:
+
+| Flag | Meaning |
+|---|---|
+| `--yes` | do not ask for confirmation |
+
+Inherited flags:
+
+| Flag | Meaning |
+|---|---|
+| `--context` | docker context (default: $MIRA_DOCKER_CONTEXT, colima-mira on macOS) |
+| `--no-color` | disable colored output |
+
+#### `mira course redo`
+
+Reset the active lab and redo a task from a clean state
+
+```text
+mira course redo <task>
+```
+
+Inherited flags:
+
+| Flag | Meaning |
+|---|---|
+| `--context` | docker context (default: $MIRA_DOCKER_CONTEXT, colima-mira on macOS) |
+| `--no-color` | disable colored output |
+
+#### `mira course resume`
+
+Start a lab and replay earlier tasks so you land on the current one
+
+```text
+mira course resume [lab]
+```
+
+Inherited flags:
+
+| Flag | Meaning |
+|---|---|
+| `--context` | docker context (default: $MIRA_DOCKER_CONTEXT, colima-mira on macOS) |
+| `--no-color` | disable colored output |
+
 ### `mira doctor`
 
 Check whether this machine can run the labs
