@@ -76,13 +76,10 @@ func newLab(out io.Writer, tty bool) *cobra.Command {
 	var port int
 	var noOpen bool
 	panelCmd := &cobra.Command{Use: "panel", Short: "Serve the local lab panel (tasks, checks, hints, live topology)", Args: cobra.NoArgs,
-		Long: "Serve the local lab panel on 127.0.0.1. It is meant for a single-user machine: any local user can reach the port.",
+		Long: "Serve the local lab panel on 127.0.0.1 (the Course view works without an active lab). It is meant for a single-user machine: any local user can reach the port.",
 		RunE: run(func(ctx context.Context, e *lab.Engine) error {
 			if port < 1024 || port > 65535 {
 				return fmt.Errorf("--port %d: use a port between 1024 and 65535", port)
-			}
-			if _, err := e.StatusDoc(); err != nil {
-				return err
 			}
 			return panel.Serve(ctx, panel.EngineBackend{E: e}, port, func(url string) {
 				_, _ = fmt.Fprintf(out, "Lab panel on %s (127.0.0.1 only; Ctrl-C to stop)\n", url)

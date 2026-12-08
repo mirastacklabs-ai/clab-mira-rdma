@@ -5,14 +5,30 @@
 <meta charset="utf-8">
 <title>mira lab panel</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="/panel.css">
 </head>
 <body>
-<header><h1 id="title">mira lab panel</h1><div id="meta"></div></header>
+<header>
+  <h1 id="title">mira</h1>
+  <div id="meta"></div>
+  <nav id="switch" aria-label="View">
+    <button id="tab-lab" type="button">Lab</button>
+    <button id="tab-course" type="button">Course</button>
+  </nav>
+</header>
 <div id="error" role="alert" hidden></div>
-<main>
+<main id="labview">
   <section id="tasks" aria-label="Tasks"></section>
   <section id="topology" aria-label="Topology"></section>
+</main>
+<main id="courseview" hidden>
+  <section id="map-wrap" aria-label="Course map">
+    <div id="course-summary"></div>
+    <div id="map"><svg id="edges" aria-hidden="true"></svg><div id="nodes"></div></div>
+    <div id="legend"><span>&#10003; done</span><span>&#9680; in progress</span><span>&#9675; not started</span><span>&#9670; assisted checks</span><span class="dashed">dashed line: recommended first</span></div>
+  </section>
+  <aside id="detail" aria-live="polite"></aside>
 </main>
 <script src="/panel.js"></script>
 </body>

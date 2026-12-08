@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/course"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/lab"
 )
 
@@ -33,6 +34,11 @@ type Backend interface {
 	Check(ctx context.Context, task string) ([]lab.Result, error)
 	// HintText reveals the next hint of a check (same counter as `mira lab hint --check`).
 	HintText(ctx context.Context, checkID string) (string, error)
+	// Course returns the curriculum map with the learner's progress (works without an active lab).
+	Course() (*course.Map, error)
+	// Resume starts a lab and replays its earlier tasks (same code path as `mira course resume`); it returns the
+	// task the learner lands on. It is long-running.
+	Resume(ctx context.Context, labID string) (string, error)
 }
 
 // EngineBackend adapts a lab.Engine.
@@ -50,6 +56,24 @@ func (b EngineBackend) Check(ctx context.Context, task string) ([]lab.Result, er
 // HintText implements Backend.
 func (b EngineBackend) HintText(ctx context.Context, id string) (string, error) {
 	return b.E.HintText(ctx, id)
+}
+
+// Course implements Backend.
+func (b EngineBackend) Course() (*course.Map, error) {
+	p := course.NewProgress()
+	if b.E.Progress != nil {
+		var err error
+		if p, err = b.E.Progress.Load(); err != nil {
+			return nil, err
+		}
+	}
+	m := course.BuildMap(b.E.Labs, p)
+	return &m, nil
+}
+
+// Resume implements Backend.
+func (b EngineBackend) Resume(ctx context.Context, labID string) (string, error) {
+	return b.E.Resume(ctx, labID)
 }
 
 type server struct {
@@ -82,6 +106,8 @@ func NewHandler(b Backend, port int) http.Handler {
 	mux.HandleFunc("/api/status", s.status)
 	mux.HandleFunc("/api/check", s.check)
 	mux.HandleFunc("/api/hint", s.hint)
+	mux.HandleFunc("/api/course", s.course)
+	mux.HandleFunc("/api/course/resume", s.resume)
 	mux.HandleFunc("/", s.static)
 	return s.guard(mux)
 }
@@ -173,10 +199,64 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := s.b.StatusDoc()
 	if err != nil {
-		internalErr(w, http.StatusConflict, "reading the lab status", "no_lab", err)
+		log.Printf("panel: reading the lab status: %v", err)
+		jsonErr(w, http.StatusNotFound, "no active lab") // the panel opens on the Course view in that case
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *server) course(w http.ResponseWriter, r *http.Request) {
+	if !method(w, r, http.MethodGet) {
+		return
+	}
+	m, err := s.b.Course()
+	if err != nil {
+		internalErr(w, http.StatusInternalServerError, "reading the course progress", "course_failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+// resume starts a lab and replays its earlier tasks. It runs for a while: the response comes when it is done.
+func (s *server) resume(w http.ResponseWriter, r *http.Request) {
+	if !method(w, r, http.MethodPost) {
+		return
+	}
+	var req struct {
+		Lab string `json:"lab"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonErr(w, http.StatusBadRequest, "bad request body")
+		return
+	}
+	m, err := s.b.Course()
+	if err != nil {
+		internalErr(w, http.StatusInternalServerError, "reading the course progress", "course_failed", err)
+		return
+	}
+	id := req.Lab
+	known := false
+	for _, l := range m.Labs {
+		known = known || l.ID == id
+	}
+	if !known {
+		jsonErr(w, http.StatusBadRequest, "unknown or missing lab")
+		return
+	}
+	if !s.busy.TryLock() {
+		jsonErr(w, http.StatusConflict, "a run is already in progress")
+		return
+	}
+	defer s.busy.Unlock()
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Minute))
+	task, err := s.b.Resume(r.Context(), id)
+	if err != nil {
+		log.Printf("panel: resuming %s: %v", id, err)
+		jsonErr(w, http.StatusConflict, err.Error()) // engine messages are written for the learner
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"lab": id, "task": task})
 }
 
 // param returns the single query value of name if it is one of the allowed ids.

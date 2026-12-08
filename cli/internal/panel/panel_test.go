@@ -10,10 +10,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/course"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/lab"
 )
 
@@ -25,11 +27,29 @@ type fake struct {
 	block      chan struct{} // when set, Check waits on it
 	entered    chan struct{}
 	noLab      bool
+	resumed    []string
+	resumeErr  error
+	courseErr  error
+}
+
+func (f *fake) Course() (*course.Map, error) {
+	if f.courseErr != nil {
+		return nil, f.courseErr
+	}
+	return &course.Map{Total: 2, Done: 1, Hints: 3, Assisted: 1, Labs: []course.MapLab{
+		{ID: "m0", Module: "M0", Title: "Zero", Status: course.Done, Tasks: 2, TasksDone: 2},
+		{ID: "m9", Module: "M9", Title: "Nine", Status: course.InProgress, Tasks: 3, TasksDone: 1, Requires: []string{"m0"}},
+	}}, nil
+}
+
+func (f *fake) Resume(_ context.Context, labID string) (string, error) {
+	f.resumed = append(f.resumed, labID)
+	return "t2", f.resumeErr
 }
 
 func (f *fake) StatusDoc() (*lab.StatusDoc, error) {
 	if f.noLab {
-		return nil, errors.New("no active lab")
+		return nil, errors.New("no active lab in /secret/path")
 	}
 	g := "http://127.0.0.1:13000"
 	if f.grafana != "" {
@@ -231,9 +251,6 @@ func TestStatusShapeAndHeaders(t *testing.T) {
 
 func TestNoActiveLab(t *testing.T) {
 	ts, addr := start(t, &fake{noLab: true})
-	if code, _, _ := do(t, "GET", ts.URL+"/api/status", nil); code != 409 {
-		t.Errorf("status: %d", code)
-	}
 	if code, _, _ := do(t, "POST", ts.URL+"/api/check?task=t1", postHdr(addr)); code != 409 {
 		t.Errorf("check: %d", code)
 	}
@@ -259,7 +276,7 @@ func TestErrorsDoNotLeakPaths(t *testing.T) {
 		}
 	}
 	ts, _ = start(t, &fake{noLab: true})
-	if _, body, _ := do(t, "GET", ts.URL+"/api/status", nil); strings.Contains(body, "no active lab") {
+	if _, body, _ := do(t, "GET", ts.URL+"/api/status", nil); strings.Contains(body, "/secret") {
 		t.Errorf("status leaks the raw error: %s", body)
 	}
 }
@@ -309,5 +326,89 @@ func TestServeShutdownCancelsAndWaits(t *testing.T) {
 		}
 	default:
 		t.Error("Serve returned before the in-flight handler finished")
+	}
+}
+
+func TestCourseAPI(t *testing.T) {
+	f := &fake{}
+	ts, _ := start(t, f)
+	code, body, _ := do(t, "GET", ts.URL+"/api/course", nil)
+	if code != 200 {
+		t.Fatalf("course: %d %s", code, body)
+	}
+	want, _ := f.Course()
+	wantJSON, _ := json.Marshal(want)
+	var got, exp any
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err)
+	}
+	_ = json.Unmarshal(wantJSON, &exp)
+	if !reflect.DeepEqual(got, exp) {
+		t.Errorf("course JSON %s want %s", body, wantJSON)
+	}
+	f.courseErr = errors.New("boom /secret")
+	code, body, _ = do(t, "GET", ts.URL+"/api/course", nil)
+	if code != 500 || strings.Contains(body, "/secret") {
+		t.Errorf("course error: %d %s", code, body)
+	}
+}
+
+func TestResumeRequiresSameOrigin(t *testing.T) {
+	f := &fake{}
+	ts, addr := start(t, f)
+	u := ts.URL + "/api/course/resume"
+	post := func(hdr map[string]string, body string) (int, string) {
+		req, _ := http.NewRequest("POST", u, strings.NewReader(body))
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if c, _ := post(map[string]string{"Content-Type": "application/json"}, `{"lab":"m9"}`); c != 403 {
+		t.Errorf("missing origin: %d", c)
+	}
+	if c, _ := post(map[string]string{"Origin": "http://evil.example", "Content-Type": "application/json"}, `{"lab":"m9"}`); c != 403 {
+		t.Errorf("foreign origin: %d", c)
+	}
+	if c, _ := post(postHdr(addr), `{"lab":"nope"}`); c != 400 {
+		t.Errorf("unknown lab: %d", c)
+	}
+	if c, _ := post(postHdr(addr), `not json`); c != 400 {
+		t.Errorf("bad json: %d", c)
+	}
+	if len(f.resumed) != 0 {
+		t.Fatalf("rejected requests resumed: %v", f.resumed)
+	}
+	c, b := post(postHdr(addr), `{"lab":"m9"}`)
+	if c != 200 || !strings.Contains(b, `"task":"t2"`) || len(f.resumed) != 1 || f.resumed[0] != "m9" {
+		t.Errorf("ok: %d %s %v", c, b, f.resumed)
+	}
+	f.resumeErr = errors.New("lab m0 is already active; run `mira lab stop` first")
+	c, b = post(postHdr(addr), `{"lab":"m9"}`)
+	if c != 409 || !strings.Contains(b, "already active") {
+		t.Errorf("resume error: %d %s", c, b)
+	}
+	if c, _, _ := do(t, "GET", u, nil); c != 405 {
+		t.Errorf("GET resume: %d", c)
+	}
+}
+
+func TestPanelServesWithoutActiveLab(t *testing.T) {
+	ts, _ := start(t, &fake{noLab: true})
+	if c, _, h := do(t, "GET", ts.URL+"/", nil); c != 200 || !strings.Contains(h.Get("Content-Security-Policy"), "frame-src 'none'") {
+		t.Errorf("/: %d %v", c, h)
+	}
+	c, body, _ := do(t, "GET", ts.URL+"/api/status", nil)
+	if c != 404 || strings.TrimSpace(body) != `{"error":"no active lab"}` {
+		t.Errorf("status: %d %s", c, body)
+	}
+	if c, _, _ := do(t, "GET", ts.URL+"/api/course", nil); c != 200 {
+		t.Errorf("course: %d", c)
 	}
 }
