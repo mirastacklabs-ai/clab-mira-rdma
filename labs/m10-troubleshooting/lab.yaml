@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: m10-troubleshooting
 module: M10
+requires: [m4-pfc-failure-modes, m5-ecn-dcqcn, m6-ai-fabric-design]
 title: Capstone troubleshooting
 summary: Four tickets on one broken leaf-spine fabric, each a symptom report with two or three hidden faults across QoS, congestion control, routing and links. Observe, isolate, fix, verify with counters.
 topology: m10-troubleshooting.clab.yml
@@ -265,28 +266,34 @@ checks:
       - "Reference run: ticket 2's window on leaf2 (fabric-snap t2_w0 and t2_w1 there, with the incast into h3 running). Ticket 4's window the same way: fabric-snap t4_w0 / t4_w1 with the incast into h4."
 solution:
   - node: leaf2
+    task: t1
     cmd: |-
       mira-cli config qos dscp-tc 26 3
       mira-cli config interface pfc priority Ethernet8 3 on
       mira-cli config save
 
   - node: leaf1
+    task: t1
     cmd: |-
       mira-cli clear counters
   - node: leaf2
+    task: t1
     cmd: |-
       mira-cli clear counters
   - node: h3
+    task: t1
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow serve 1 60 18515 </dev/null >/tmp/s1.log 2>&1 &)
       (m10-flow serve 1 60 18516 </dev/null >/tmp/s2.log 2>&1 &)
       sleep 1
   - node: h1
+    task: t1
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.3.1 1 60 18515 </dev/null >/tmp/c.log 2>&1 &)
   - node: leaf1
+    task: t1
     timeout: 120s
     cmd: |-
       p=Ethernet0
@@ -295,10 +302,12 @@ solution:
       while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
       [ $n -lt 90 ]
   - node: h2
+    task: t1
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.3.1 1 60 18516 </dev/null >/tmp/c.log 2>&1 &)
   - node: leaf1
+    task: t1
     timeout: 120s
     cmd: |-
       p=Ethernet4
@@ -307,57 +316,72 @@ solution:
       while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
       [ $n -lt 90 ]
   - node: leaf1
+    task: t1
     cmd: |-
       fabric-snap t1_w0
   - node: leaf2
+    task: t1
     cmd: |-
       fabric-snap t1_w0
   - node: leaf1
+    task: t1
     timeout: 60s
     cmd: |-
       sleep 15
       fabric-snap t1_w1
   - node: leaf2
+    task: t1
     cmd: |-
       fabric-snap t1_w1
       mira-cli show queue counters --json > /root/results/t1_q.json
   - node: h1
+    task: t1
     cmd: |-
       pkill -x ib_write_bw; true
   - node: h2
+    task: t1
     cmd: |-
       pkill -x ib_write_bw; true
   - node: h3
+    task: t1
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: leaf2
+    task: t2
     cmd: |-
       mira-cli config queue 'Ethernet0|3' --wred-profile ROCE_LOSSLESS
       mira-cli config save
   - node: h3
+    task: t2
     cmd: |-
       mira-dcqcn np enable 3
   - node: h2
+    task: t2
     cmd: |-
       mira-dcqcn rp enable 3
   - node: leaf1
+    task: t2
     cmd: |-
       mira-cli clear counters
   - node: leaf2
+    task: t2
     cmd: |-
       mira-cli clear counters
   - node: h3
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow serve 1 60 18515 </dev/null >/tmp/s1.log 2>&1 &)
       (m10-flow serve 1 60 18516 </dev/null >/tmp/s2.log 2>&1 &)
       sleep 1
   - node: h1
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.3.1 1 60 18515 </dev/null >/tmp/c.log 2>&1 &)
   - node: leaf1
+    task: t2
     timeout: 120s
     cmd: |-
       p=Ethernet0
@@ -366,10 +390,12 @@ solution:
       while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
       [ $n -lt 90 ]
   - node: h2
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.3.1 1 60 18516 </dev/null >/tmp/c.log 2>&1 &)
   - node: leaf1
+    task: t2
     timeout: 120s
     cmd: |-
       p=Ethernet4
@@ -378,34 +404,42 @@ solution:
       while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
       [ $n -lt 90 ]
   - node: leaf1
+    task: t2
     cmd: |-
       fabric-snap t2_w0
   - node: leaf2
+    task: t2
     cmd: |-
       fabric-snap t2_w0
   - node: leaf1
+    task: t2
     timeout: 60s
     cmd: |-
       sleep 15
       fabric-snap t2_w1
   - node: leaf2
+    task: t2
     cmd: |-
       fabric-snap t2_w1
       mira-cli show queue counters --json > /root/results/t2_q.json
   - node: h1
+    task: t2
     cmd: |-
       mira-dcqcn -j show counters > /root/results/t2_cnt.json
       pkill -x ib_write_bw; true
   - node: h2
+    task: t2
     cmd: |-
       mira-dcqcn -j show counters > /root/results/t2_cnt.json
       pkill -x ib_write_bw; true
   - node: h3
+    task: t2
     cmd: |-
       mira-dcqcn -j show counters > /root/results/t2_cnp.json
       pkill -x ib_write_bw; true
 
   - node: leaf1
+    task: t3
     timeout: 150s
     cmd: |-
       vtysh -c 'configure terminal' -c 'router bgp 65011' -c 'neighbor 10.255.2.1 remote-as 65002'
@@ -419,15 +453,18 @@ solution:
       mira-cli config save
       mira-cli clear counters
   - node: h3
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow serve 32 60 18515 </dev/null >/tmp/s1.log 2>&1 &)
       sleep 1
   - node: h1
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.3.1 32 60 18515 </dev/null >/tmp/c.log 2>&1 &)
   - node: leaf1
+    task: t3
     timeout: 120s
     cmd: |-
       p=Ethernet0
@@ -436,19 +473,23 @@ solution:
       while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
       [ $n -lt 90 ]
   - node: leaf1
+    task: t3
     timeout: 60s
     cmd: |-
       fabric-snap t3_w0
       sleep 10
       fabric-snap t3_w1
   - node: h1
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
   - node: h3
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: leaf2
+    task: t4
     timeout: 60s
     cmd: |-
       mira-cli config save
@@ -458,16 +499,19 @@ solution:
       mira-cli config save
       mira-cli clear counters
   - node: h4
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow serve 1 60 18517 </dev/null >/tmp/s1.log 2>&1 &)
       (m10-flow serve 1 60 18518 </dev/null >/tmp/s2.log 2>&1 &)
       sleep 1
   - node: h1
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.4.1 1 60 18517 </dev/null >/tmp/c.log 2>&1 &)
   - node: leaf1
+    task: t4
     timeout: 120s
     cmd: |-
       p=Ethernet0
@@ -476,10 +520,12 @@ solution:
       while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
       [ $n -lt 90 ]
   - node: h2
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       (m10-flow send 10.0.4.1 1 60 18518 </dev/null >/tmp/c.log 2>&1 &)
   - node: leaf1
+    task: t4
     timeout: 120s
     cmd: |-
       p=Ethernet4
@@ -488,6 +534,7 @@ solution:
       while [ $n -lt 90 ]; do sleep 1; n=$((n+1)); b=$(rx); [ $((b - a)) -gt 100000 ] && break; a=$b; done
       [ $n -lt 90 ]
   - node: leaf2
+    task: t4
     timeout: 60s
     cmd: |-
       fabric-snap t4_w0
@@ -495,11 +542,14 @@ solution:
       fabric-snap t4_w1
       mira-cli show queue counters --json > /root/results/t4_q.json
   - node: h1
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
   - node: h2
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
   - node: h4
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true

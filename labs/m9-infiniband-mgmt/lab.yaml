@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: m9-infiniband-mgmt
 module: M9
+requires: [m0-rdma-basics]
 title: InfiniBand management
 summary: Discover a simulated InfiniBand fat-tree, elect and hand over the subnet manager, switch the routing engine, split the fabric into partitions, and watch OpenSM route around a failed link.
 topology: m9-infiniband-mgmt.clab.yml
@@ -235,14 +236,17 @@ checks:
       - "mira-ibsim-ctl clients lists who is attached to the simulator (it accepts 10 clients at once)."
 solution:
   - node: admin
+    task: t1
     cmd: |-
       ibnetdiscover > /root/results/t1_ibnetdiscover.txt
       grep 'host5 HCA-1' /root/results/t1_ibnetdiscover.txt | grep -o 'lid [0-9]*' | head -1 | cut -d' ' -f2 > /root/results/t1_host5_lid
   - node: sm2
+    task: t2
     cmd: |-
       sed -i 's/^sm_priority .*/sm_priority 15/' /etc/opensm/opensm.conf
       mira-sm reload
   - node: admin
+    task: t2
     timeout: 150s
     cmd: |-
       n=0
@@ -250,14 +254,17 @@ solution:
         n=$((n + 1)); [ $n -gt 40 ] && { echo "handover did not happen"; exit 1; }; sleep 3
       done
   - node: sm1
+    task: t3
     cmd: |-
       sed -i 's/^#routing_engine.*/routing_engine ftree/' /etc/opensm/opensm.conf
       mira-sm restart
   - node: sm2
+    task: t3
     cmd: |-
       sed -i 's/^#routing_engine.*/routing_engine ftree/' /etc/opensm/opensm.conf
       mira-sm restart
   - node: admin
+    task: t3
     timeout: 150s
     cmd: |-
       n=0
@@ -265,18 +272,21 @@ solution:
         n=$((n + 1)); [ $n -gt 45 ] && { echo "ftree routing did not come up"; exit 1; }; sleep 3
       done
   - node: sm1
+    task: t4
     cmd: |-
       printf '%s\n' 'Default=0x7fff, ipoib : ALL=full;' \
         'TenantA=0x8001 : 0x0002c90300000011=full, 0x0002c90300000031=full;' \
         'TenantB=0x8002 : 0x0002c90300000021=full, 0x0002c90300000041=full;' > /etc/opensm/partitions.conf
       mira-sm reload
   - node: sm2
+    task: t4
     cmd: |-
       printf '%s\n' 'Default=0x7fff, ipoib : ALL=full;' \
         'TenantA=0x8001 : 0x0002c90300000011=full, 0x0002c90300000031=full;' \
         'TenantB=0x8002 : 0x0002c90300000021=full, 0x0002c90300000041=full;' > /etc/opensm/partitions.conf
       mira-sm reload
   - node: admin
+    task: t4
     timeout: 150s
     cmd: |-
       n=0
@@ -284,9 +294,11 @@ solution:
         n=$((n + 1)); [ $n -gt 45 ] && { echo "partitions did not come up"; exit 1; }; sleep 3
       done
   - node: fabric
+    task: t5
     cmd: |-
       mira-ibsim-ctl unlink spine1 1
   - node: admin
+    task: t5
     timeout: 150s
     cmd: |-
       n=0
@@ -296,9 +308,11 @@ solution:
       ibroute 3 > /root/results/t5_down.txt
       ibtracert 7 13 > /root/results/t5_trace.txt
   - node: fabric
+    task: t5
     cmd: |-
       mira-ibsim-ctl relink spine1 1
   - node: admin
+    task: t5
     timeout: 150s
     cmd: |-
       n=0

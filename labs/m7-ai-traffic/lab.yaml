@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: m7-ai-traffic
 module: M7
+requires: [m6-ai-fabric-design]
 title: AI traffic patterns
 summary: Run the collective patterns of AI training on a lossless fabric, ring allreduce, all-to-all, incast and elephant plus mice, and see what an oversubscribed link, PFC and DCQCN do to job completion time and to the tail latency of small messages.
 topology: m7-ai-traffic.clab.yml
@@ -221,36 +222,44 @@ checks:
       - "Save mira-cli show scheduler --json (it lists the ECN profile of every queue) to /root/results/t4_off_sched.json and t4_on_sched.json together with each elephant run."
 solution:
   - node: h1
+    task: t1
     cmd: |-
       . /root/job.env
       rm -f /root/results/*.json /root/results/*.log
 
   - node: leaf1
+    task: t1
     cmd: |-
       mira-cli clear counters; mira-cli clear watermarks
 
   - node: h2
+    task: t1
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern allreduce --rank 1 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t1.rank1.log 2>&1 </dev/null &)
 
   - node: h3
+    task: t1
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern allreduce --rank 2 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t1.rank2.log 2>&1 </dev/null &)
 
   - node: h4
+    task: t1
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern allreduce --rank 3 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t1.rank3.log 2>&1 </dev/null &)
 
   - node: h1
+    task: t1
     timeout: 250s
     cmd: |-
       . /root/job.env; timeout 240 mira-traffic run --pattern allreduce --rank 0 --hosts $HOSTS --size $SZ --iters $ITERS --out /root/results/t1.json
 
   - node: leaf1
+    task: t1
     cmd: |-
       mira-cli show pfc counters --json > /root/results/t1_pfc.json; mira-cli show queue counters --json > /root/results/t1_q.json
 
   - node: h1
+    task: t1
     cmd: |-
       . /root/job.env
       f=/root/results/t1.json
@@ -258,31 +267,38 @@ solution:
       cat /root/results/t1_busbw.txt
 
   - node: leaf1
+    task: t2
     cmd: |-
       mira-cli clear counters; mira-cli clear watermarks
 
   - node: h2
+    task: t2
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern alltoall --rank 1 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t2_base.rank1.log 2>&1 </dev/null &)
 
   - node: h3
+    task: t2
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern alltoall --rank 2 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t2_base.rank2.log 2>&1 </dev/null &)
 
   - node: h4
+    task: t2
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern alltoall --rank 3 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t2_base.rank3.log 2>&1 </dev/null &)
 
   - node: h1
+    task: t2
     timeout: 250s
     cmd: |-
       . /root/job.env; timeout 240 mira-traffic run --pattern alltoall --rank 0 --hosts $HOSTS --size $SZ --iters $ITERS --out /root/results/t2_base.json
 
   - node: leaf1
+    task: t2
     cmd: |-
       mira-cli show pfc counters --json > /root/results/t2_base_pfc.json; mira-cli show queue counters --json > /root/results/t2_base_q.json
 
   - node: leaf1
+    task: t2
     timeout: 60s
     cmd: |-
       mira-cli config save >/dev/null
@@ -293,35 +309,43 @@ solution:
       sleep 3
 
   - node: leaf1
+    task: t2
     cmd: |-
       mira-cli show interfaces status --json > /root/results/t2_over_if.json
 
   - node: leaf1
+    task: t2
     cmd: |-
       mira-cli clear counters; mira-cli clear watermarks
 
   - node: h2
+    task: t2
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern alltoall --rank 1 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t2_over.rank1.log 2>&1 </dev/null &)
 
   - node: h3
+    task: t2
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern alltoall --rank 2 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t2_over.rank2.log 2>&1 </dev/null &)
 
   - node: h4
+    task: t2
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern alltoall --rank 3 --hosts $HOSTS --size $SZ --iters $ITERS >/root/results/t2_over.rank3.log 2>&1 </dev/null &)
 
   - node: h1
+    task: t2
     timeout: 250s
     cmd: |-
       . /root/job.env; timeout 240 mira-traffic run --pattern alltoall --rank 0 --hosts $HOSTS --size $SZ --iters $ITERS --out /root/results/t2_over.json
 
   - node: leaf1
+    task: t2
     cmd: |-
       mira-cli show pfc counters --json > /root/results/t2_over_pfc.json; mira-cli show queue counters --json > /root/results/t2_over_q.json
 
   - node: leaf1
+    task: t2
     timeout: 60s
     cmd: |-
       mira-cli config save >/dev/null
@@ -332,171 +356,212 @@ solution:
       sleep 3
 
   - node: leaf1
+    task: t3
     cmd: |-
       mira-cli clear counters; mira-cli clear watermarks
 
   - node: h2
+    task: t3
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern incast --rank 1 --hosts $HOSTS --size $ISZ --iters $ITERS >/root/results/t3_off.rank1.log 2>&1 </dev/null &)
 
   - node: h3
+    task: t3
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern incast --rank 2 --hosts $HOSTS --size $ISZ --iters $ITERS >/root/results/t3_off.rank2.log 2>&1 </dev/null &)
 
   - node: h4
+    task: t3
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern incast --rank 3 --hosts $HOSTS --size $ISZ --iters $ITERS >/root/results/t3_off.rank3.log 2>&1 </dev/null &)
 
   - node: h1
+    task: t3
     timeout: 250s
     cmd: |-
       . /root/job.env; timeout 240 mira-traffic run --pattern incast --rank 0 --hosts $HOSTS --size $ISZ --iters $ITERS --out /root/results/t3_off.json
 
   - node: leaf1
+    task: t3
     cmd: |-
       mira-cli show pfc counters --json > /root/results/t3_off_pfc.json; mira-cli show queue counters --json > /root/results/t3_off_q.json
 
   - node: leaf1
+    task: t3
     cmd: |-
       mira-cli config queue 'Ethernet0|3' --wred-profile ROCE_LOSSLESS
 
   - node: h1
+    task: t3
     cmd: |-
       mira-dcqcn np enable 3
 
   - node: h2
+    task: t3
     cmd: |-
       mira-dcqcn rp enable 3
 
   - node: h3
+    task: t3
     cmd: |-
       mira-dcqcn rp enable 3
 
   - node: h4
+    task: t3
     cmd: |-
       mira-dcqcn rp enable 3
 
   - node: leaf1
+    task: t3
     cmd: |-
       sleep 2
 
   - node: leaf1
+    task: t3
     cmd: |-
       mira-cli clear counters; mira-cli clear watermarks
 
   - node: h2
+    task: t3
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern incast --rank 1 --hosts $HOSTS --size $ISZ --iters $ITERS >/root/results/t3_on.rank1.log 2>&1 </dev/null &)
 
   - node: h3
+    task: t3
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern incast --rank 2 --hosts $HOSTS --size $ISZ --iters $ITERS >/root/results/t3_on.rank2.log 2>&1 </dev/null &)
 
   - node: h4
+    task: t3
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern incast --rank 3 --hosts $HOSTS --size $ISZ --iters $ITERS >/root/results/t3_on.rank3.log 2>&1 </dev/null &)
 
   - node: h1
+    task: t3
     timeout: 250s
     cmd: |-
       . /root/job.env; timeout 240 mira-traffic run --pattern incast --rank 0 --hosts $HOSTS --size $ISZ --iters $ITERS --out /root/results/t3_on.json
 
   - node: leaf1
+    task: t3
     cmd: |-
       mira-cli show pfc counters --json > /root/results/t3_on_pfc.json; mira-cli show queue counters --json > /root/results/t3_on_q.json
 
   - node: h1
+    task: t3
     cmd: |-
       mira-dcqcn -j show counters > /root/results/t3_cnp.json
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli config queue 'Ethernet0|3' --wred-profile none
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli clear counters; mira-cli clear watermarks
 
   - node: h2
+    task: t4
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 1 --hosts $HOSTS --size 0 --mice-ms 2000 --iters 3 >/root/results/t4_idle.rank1.log 2>&1 </dev/null &)
 
   - node: h3
+    task: t4
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 2 --hosts $HOSTS --size 0 --mice-ms 2000 --iters 3 >/root/results/t4_idle.rank2.log 2>&1 </dev/null &)
 
   - node: h4
+    task: t4
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 3 --hosts $HOSTS --size 0 --mice-ms 2000 --iters 3 >/root/results/t4_idle.rank3.log 2>&1 </dev/null &)
 
   - node: h1
+    task: t4
     timeout: 250s
     cmd: |-
       . /root/job.env; timeout 240 mira-traffic run --pattern mice --rank 0 --hosts $HOSTS --size 0 --mice-ms 2000 --iters 3 --out /root/results/t4_idle.json
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli show pfc counters --json > /root/results/t4_idle_pfc.json; mira-cli show queue counters --json > /root/results/t4_idle_q.json
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli show scheduler --json > /root/results/t4_off_sched.json
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli clear counters; mira-cli clear watermarks
 
   - node: h2
+    task: t4
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 1 --hosts $HOSTS --size $SZ --iters 3 >/root/results/t4_off.rank1.log 2>&1 </dev/null &)
 
   - node: h3
+    task: t4
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 2 --hosts $HOSTS --size $SZ --iters 3 >/root/results/t4_off.rank2.log 2>&1 </dev/null &)
 
   - node: h4
+    task: t4
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 3 --hosts $HOSTS --size $SZ --iters 3 >/root/results/t4_off.rank3.log 2>&1 </dev/null &)
 
   - node: h1
+    task: t4
     timeout: 250s
     cmd: |-
       . /root/job.env; timeout 240 mira-traffic run --pattern mice --rank 0 --hosts $HOSTS --size $SZ --iters 3 --out /root/results/t4_off.json
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli show pfc counters --json > /root/results/t4_off_pfc.json; mira-cli show queue counters --json > /root/results/t4_off_q.json
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli config queue 'Ethernet0|3' --wred-profile ROCE_LOSSLESS
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli show scheduler --json > /root/results/t4_on_sched.json
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli clear counters; mira-cli clear watermarks
 
   - node: h2
+    task: t4
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 1 --hosts $HOSTS --size $SZ --iters 3 >/root/results/t4_on.rank1.log 2>&1 </dev/null &)
 
   - node: h3
+    task: t4
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 2 --hosts $HOSTS --size $SZ --iters 3 >/root/results/t4_on.rank2.log 2>&1 </dev/null &)
 
   - node: h4
+    task: t4
     cmd: |-
       . /root/job.env; (timeout 240 mira-traffic run --pattern mice --rank 3 --hosts $HOSTS --size $SZ --iters 3 >/root/results/t4_on.rank3.log 2>&1 </dev/null &)
 
   - node: h1
+    task: t4
     timeout: 250s
     cmd: |-
       . /root/job.env; timeout 240 mira-traffic run --pattern mice --rank 0 --hosts $HOSTS --size $SZ --iters 3 --out /root/results/t4_on.json
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli show pfc counters --json > /root/results/t4_on_pfc.json; mira-cli show queue counters --json > /root/results/t4_on_q.json
 

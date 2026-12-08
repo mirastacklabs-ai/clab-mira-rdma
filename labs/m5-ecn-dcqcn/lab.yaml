@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: m5-ecn-dcqcn
 module: M5
+requires: [m3-pfc-lossless]
 title: ECN and DCQCN
 summary: Close the congestion-control loop on a lossless fabric. ECN marks at the switch, CNPs from the receiver, rate cuts at the senders, a fair share, and ECN thresholds that fire before PFC.
 topology: m5-ecn-dcqcn.clab.yml
@@ -379,26 +380,31 @@ checks:
       - "A bad ECN profile does not drop packets with PFC on; it only moves the work to PFC."
 solution:
   - node: leaf1
+    task: t1
     cmd: |-
       mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_LOSSLESS
       mira-cli show wred > /root/results/t1_wred.txt
 
   - node: leaf1
+    task: t1
     cmd: |-
       mira-cli clear counters
 
   - node: h3
+    task: t1
     cmd: |-
       pkill -x ib_write_bw; true
       for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 1 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
       sleep 1
 
   - node: h1
+    task: t1
     cmd: |-
       rm -f /root/results/t1_h1.txt
       (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t1_h1.txt 2>&1 </dev/null &)
 
   - node: leaf1
+    task: t1
     timeout: 120s
     cmd: |-
       p=Ethernet0
@@ -408,11 +414,13 @@ solution:
       [ $n -lt 90 ]
 
   - node: h2
+    task: t1
     cmd: |-
       rm -f /root/results/t1_h2.txt
       (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t1_h2.txt 2>&1 </dev/null &)
 
   - node: leaf1
+    task: t1
     timeout: 120s
     cmd: |-
       p=Ethernet4
@@ -422,6 +430,7 @@ solution:
       [ $n -lt 90 ]
 
   - node: leaf1
+    task: t1
     timeout: 90s
     cmd: |-
       snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
@@ -437,49 +446,60 @@ solution:
       mira-cli show queue watermark --json > /root/results/t1_wm.json
 
   - node: h3
+    task: t1
     cmd: |-
       mira-dcqcn -j show counters > /root/results/t1_cnp.json 2>/dev/null || echo '{"cnp_sent": 0, "agent": "off"}' > /root/results/t1_cnp.json
 
   - node: h1
+    task: t1
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h2
+    task: t1
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h3
+    task: t1
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h3
+    task: t2
     cmd: |-
       mira-dcqcn np enable 3
 
   - node: h1
+    task: t2
     cmd: |-
       mira-dcqcn rp enable 3
 
   - node: h2
+    task: t2
     cmd: |-
       mira-dcqcn rp enable 3
 
   - node: leaf1
+    task: t2
     cmd: |-
       mira-cli clear counters
 
   - node: h3
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 1 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
       sleep 1
 
   - node: h1
+    task: t2
     cmd: |-
       rm -f /root/results/t2_h1.txt
       (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t2_h1.txt 2>&1 </dev/null &)
 
   - node: leaf1
+    task: t2
     timeout: 120s
     cmd: |-
       p=Ethernet0
@@ -489,11 +509,13 @@ solution:
       [ $n -lt 90 ]
 
   - node: h2
+    task: t2
     cmd: |-
       rm -f /root/results/t2_h2.txt
       (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t2_h2.txt 2>&1 </dev/null &)
 
   - node: leaf1
+    task: t2
     timeout: 120s
     cmd: |-
       p=Ethernet4
@@ -503,6 +525,7 @@ solution:
       [ $n -lt 90 ]
 
   - node: leaf1
+    task: t2
     timeout: 90s
     cmd: |-
       snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
@@ -518,51 +541,62 @@ solution:
       mira-cli show queue watermark --json > /root/results/t2_wm.json
 
   - node: h3
+    task: t2
     cmd: |-
       mira-dcqcn -j show counters > /root/results/t2_cnp.json
 
   - node: h1
+    task: t2
     cmd: |-
       mira-dcqcn -j show counters > /root/results/t2_cnt.json
       mira-dcqcn -j show flows > /root/results/t2_flows.json
 
   - node: h2
+    task: t2
     cmd: |-
       mira-dcqcn -j show counters > /root/results/t2_cnt.json
       mira-dcqcn -j show flows > /root/results/t2_flows.json
 
   - node: h1
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h2
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h3
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h4
+    task: t3
     cmd: |-
       mira-dcqcn rp enable 3
 
   - node: leaf1
+    task: t3
     cmd: |-
       mira-cli clear counters
 
   - node: h3
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 1 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
       sleep 1
 
   - node: h1
+    task: t3
     cmd: |-
       rm -f /root/results/t3_h1.txt
       (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t3_h1.txt 2>&1 </dev/null &)
 
   - node: leaf1
+    task: t3
     timeout: 120s
     cmd: |-
       p=Ethernet0
@@ -572,11 +606,13 @@ solution:
       [ $n -lt 90 ]
 
   - node: h2
+    task: t3
     cmd: |-
       rm -f /root/results/t3_h2.txt
       (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t3_h2.txt 2>&1 </dev/null &)
 
   - node: leaf1
+    task: t3
     timeout: 120s
     cmd: |-
       p=Ethernet4
@@ -586,11 +622,13 @@ solution:
       [ $n -lt 90 ]
 
   - node: h4
+    task: t3
     cmd: |-
       rm -f /root/results/t3_h4.txt
       (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.4.1 -p 18517 10.0.3.1 > /root/results/t3_h4.txt 2>&1 </dev/null &)
 
   - node: leaf1
+    task: t3
     timeout: 120s
     cmd: |-
       p=Ethernet12
@@ -600,6 +638,7 @@ solution:
       [ $n -lt 90 ]
 
   - node: leaf1
+    task: t3
     timeout: 90s
     cmd: |-
       snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
@@ -615,57 +654,69 @@ solution:
       mira-cli show queue watermark --json > /root/results/t3_wm.json
 
   - node: h1
+    task: t3
     cmd: |-
       mira-dcqcn -j show counters > /root/results/t3_cnt.json
       mira-dcqcn -j show flows > /root/results/t3_flows.json
 
   - node: h2
+    task: t3
     cmd: |-
       mira-dcqcn -j show counters > /root/results/t3_cnt.json
       mira-dcqcn -j show flows > /root/results/t3_flows.json
 
   - node: h4
+    task: t3
     cmd: |-
       mira-dcqcn -j show counters > /root/results/t3_cnt.json
       mira-dcqcn -j show flows > /root/results/t3_flows.json
 
   - node: h1
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h2
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h4
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h3
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli config wred ROCE_BAD --min 100000 --max 300000 --prob 1 --ecn on --wred off
       mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_BAD
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli clear counters
 
   - node: h3
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 1 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
       sleep 1
 
   - node: h1
+    task: t4
     cmd: |-
       rm -f /root/results/t4a_h1.txt
       (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t4a_h1.txt 2>&1 </dev/null &)
 
   - node: leaf1
+    task: t4
     timeout: 120s
     cmd: |-
       p=Ethernet0
@@ -675,11 +726,13 @@ solution:
       [ $n -lt 90 ]
 
   - node: h2
+    task: t4
     cmd: |-
       rm -f /root/results/t4a_h2.txt
       (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t4a_h2.txt 2>&1 </dev/null &)
 
   - node: leaf1
+    task: t4
     timeout: 120s
     cmd: |-
       p=Ethernet4
@@ -689,6 +742,7 @@ solution:
       [ $n -lt 90 ]
 
   - node: leaf1
+    task: t4
     timeout: 90s
     cmd: |-
       snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
@@ -704,37 +758,45 @@ solution:
       mira-cli show queue watermark --json > /root/results/t4a_wm.json
 
   - node: h1
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h2
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h3
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli config queue 'Ethernet8|3' --wred-profile ROCE_LOSSLESS
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli clear counters
 
   - node: h3
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       for p in 18515 18516 18517; do (ib_write_bw -R -F -D 90 -q 1 -u 16 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p $p </dev/null >/tmp/s$p.log 2>&1 &); done
       sleep 1
 
   - node: h1
+    task: t4
     cmd: |-
       rm -f /root/results/t4b_h1.txt
       (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t4b_h1.txt 2>&1 </dev/null &)
 
   - node: leaf1
+    task: t4
     timeout: 120s
     cmd: |-
       p=Ethernet0
@@ -744,11 +806,13 @@ solution:
       [ $n -lt 90 ]
 
   - node: h2
+    task: t4
     cmd: |-
       rm -f /root/results/t4b_h2.txt
       (timeout 100 ib_write_bw -R -F -D 90 -q 1 -u 16 -T 104 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t4b_h2.txt 2>&1 </dev/null &)
 
   - node: leaf1
+    task: t4
     timeout: 120s
     cmd: |-
       p=Ethernet4
@@ -758,6 +822,7 @@ solution:
       [ $n -lt 90 ]
 
   - node: leaf1
+    task: t4
     timeout: 90s
     cmd: |-
       snap() { mira-cli show interfaces counters --json | jq --arg t "$(cut -d' ' -f1 /proc/uptime)" '{t: ($t | tonumber), ports: [.ports[] | {port, rx_bytes, tx_bytes}]}'; }
@@ -773,18 +838,22 @@ solution:
       mira-cli show queue watermark --json > /root/results/t4b_wm.json
 
   - node: h1
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h2
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: h3
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
 
   - node: leaf1
+    task: t4
     cmd: |-
       : > /root/results/headroom_overflow.txt
       for t in t1 t2 t3 t4a t4b; do

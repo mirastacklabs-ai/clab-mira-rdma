@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: m8-iwarp-vs-roce
 module: M8
+requires: [m1-lossy-roce]
 title: iWARP versus RoCEv2 under loss
 summary: Run the same RDMA test over RoCEv2 (rxe) and iWARP (siw) on one switch, sweep random loss, see why PFC fixes congestion loss but not bit errors, and compare latency.
 topology: m8-iwarp-vs-roce.clab.yml
@@ -227,63 +228,63 @@ checks:
     hints:
       - "Compare the t_typical column of the two result files. The comparison is relative, and both devices are software, so it says little about real NICs: see the README."
 solution:
-  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/roce_0.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/roce_0.txt && break; sleep 2; done; test -s /root/results/roce_0.txt", timeout: 150s}
-  - {node: c1, cmd: "nstat -n >/dev/null; true"}
-  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/iwarp_0.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/iwarp_0.txt && break; sleep 2; done; test -s /root/results/iwarp_0.txt", timeout: 150s}
-  - {node: c1, cmd: "nstat -z TcpRetransSegs > /root/results/tcp_0.txt"}
-  - {node: c1, cmd: "tc qdisc replace dev eth1 root netem loss 0.1%; tc qdisc replace dev eth2 root netem loss 0.1%"}
-  - {node: c2, cmd: "tc qdisc replace dev eth1 root netem loss 0.1%; tc qdisc replace dev eth2 root netem loss 0.1%"}
-  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/roce_01.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/roce_01.txt && break; sleep 2; done; test -s /root/results/roce_01.txt", timeout: 150s}
-  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/iwarp_01.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/iwarp_01.txt && break; sleep 2; done; test -s /root/results/iwarp_01.txt", timeout: 150s}
-  - {node: c1, cmd: "tc qdisc replace dev eth1 root netem loss 1%; tc qdisc replace dev eth2 root netem loss 1%"}
-  - {node: c2, cmd: "tc qdisc replace dev eth1 root netem loss 1%; tc qdisc replace dev eth2 root netem loss 1%"}
-  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_before.txt"}
-  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/roce_1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/roce_1.txt && break; sleep 2; done; test -s /root/results/roce_1.txt", timeout: 150s}
-  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_1.txt"}
-  - {node: c1, cmd: "nstat -n >/dev/null; true"}
-  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/iwarp_1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/iwarp_1.txt && break; sleep 2; done; test -s /root/results/iwarp_1.txt", timeout: 150s}
-  - {node: c1, cmd: "nstat -z TcpRetransSegs > /root/results/tcp_1.txt"}
-  - {node: c1, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true"}
-  - {node: c2, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true"}
-  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/s1.log 2>&1 &); (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/s2.log 2>&1 &); sleep 1"}
-  - {node: leaf1, cmd: "mira-cli clear counters"}
-  - {node: c1, cmd: "(for i in 1 2 3; do timeout 90 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/inc_lossy_c1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/inc_lossy_c1.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)"}
-  - {node: c3, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.5.1 -p 18516 10.0.3.1 > /root/results/inc_lossy_c3.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/inc_lossy_c3.txt && break; sleep 2; done; test -s /root/results/inc_lossy_c3.txt", timeout: 200s}
-  - {node: c1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/inc_lossy_c1.txt 2>/dev/null || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 60 ]", timeout: 90s}
-  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/inc_lossy_queues.json; mira-cli show pfc counters --json > /root/results/inc_lossy_pfc.json"}
-  - {node: leaf1, cmd: "for p in Ethernet0 Ethernet8 Ethernet16; do mira-cli config interface pfc priority $p 3 on; done"}
-  - {node: c1, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3"}
-  - {node: c2, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3"}
-  - {node: c3, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3"}
-  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/s1.log 2>&1 &); (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/s2.log 2>&1 &); sleep 1"}
-  - {node: leaf1, cmd: "mira-cli clear counters"}
-  - {node: c1, cmd: "(for i in 1 2 3; do timeout 90 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/inc_pfc_c1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/inc_pfc_c1.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)"}
-  - {node: c3, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.5.1 -p 18516 10.0.3.1 > /root/results/inc_pfc_c3.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/inc_pfc_c3.txt && break; sleep 2; done; test -s /root/results/inc_pfc_c3.txt", timeout: 200s}
-  - {node: c1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/inc_pfc_c1.txt 2>/dev/null || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 60 ]", timeout: 90s}
-  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/inc_pfc_queues.json; mira-cli show pfc counters --json > /root/results/inc_pfc_pfc.json"}
-  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: leaf1, cmd: "mira-cli clear counters"}
-  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_pre_clean.txt"}
-  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/pfc_clean.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/pfc_clean.txt && break; sleep 2; done; test -s /root/results/pfc_clean.txt", timeout: 150s}
-  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_post_clean.txt"}
-  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/pfc_clean_queues.json"}
-  - {node: c1, cmd: "tc qdisc replace dev eth1 root netem loss 3%"}
-  - {node: c2, cmd: "tc qdisc replace dev eth1 root netem loss 3%"}
-  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: leaf1, cmd: "mira-cli clear counters"}
-  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_pre_loss.txt"}
-  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/pfc_loss.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/pfc_loss.txt && break; sleep 2; done; test -s /root/results/pfc_loss.txt", timeout: 150s}
-  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_post_loss.txt"}
-  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/pfc_loss_queues.json"}
-  - {node: c1, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true"}
-  - {node: c2, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true"}
-  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (timeout 90 ib_write_lat -R -F -n 3000 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: c1, cmd: "timeout 90 ib_write_lat -R -F -n 3000 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/lat_roce.txt 2>&1; test -s /root/results/lat_roce.txt", timeout: 120s}
-  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (timeout 90 ib_write_lat -R -F -n 3000 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: c1, cmd: "timeout 90 ib_write_lat -R -F -n 3000 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/lat_iwarp.txt 2>&1; test -s /root/results/lat_iwarp.txt", timeout: 120s}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t1}
+  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/roce_0.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/roce_0.txt && break; sleep 2; done; test -s /root/results/roce_0.txt", timeout: 150s, task: t1}
+  - {node: c1, cmd: "nstat -n >/dev/null; true", task: t1}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t1}
+  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/iwarp_0.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/iwarp_0.txt && break; sleep 2; done; test -s /root/results/iwarp_0.txt", timeout: 150s, task: t1}
+  - {node: c1, cmd: "nstat -z TcpRetransSegs > /root/results/tcp_0.txt", task: t2}
+  - {node: c1, cmd: "tc qdisc replace dev eth1 root netem loss 0.1%; tc qdisc replace dev eth2 root netem loss 0.1%", task: t2}
+  - {node: c2, cmd: "tc qdisc replace dev eth1 root netem loss 0.1%; tc qdisc replace dev eth2 root netem loss 0.1%", task: t2}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t2}
+  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/roce_01.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/roce_01.txt && break; sleep 2; done; test -s /root/results/roce_01.txt", timeout: 150s, task: t2}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t2}
+  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/iwarp_01.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/iwarp_01.txt && break; sleep 2; done; test -s /root/results/iwarp_01.txt", timeout: 150s, task: t2}
+  - {node: c1, cmd: "tc qdisc replace dev eth1 root netem loss 1%; tc qdisc replace dev eth2 root netem loss 1%", task: t2}
+  - {node: c2, cmd: "tc qdisc replace dev eth1 root netem loss 1%; tc qdisc replace dev eth2 root netem loss 1%", task: t2}
+  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_before.txt", task: t2}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t2}
+  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/roce_1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/roce_1.txt && break; sleep 2; done; test -s /root/results/roce_1.txt", timeout: 150s, task: t2}
+  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_1.txt", task: t2}
+  - {node: c1, cmd: "nstat -n >/dev/null; true", task: t2}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t2}
+  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/iwarp_1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/iwarp_1.txt && break; sleep 2; done; test -s /root/results/iwarp_1.txt", timeout: 150s, task: t2}
+  - {node: c1, cmd: "nstat -z TcpRetransSegs > /root/results/tcp_1.txt", task: t2}
+  - {node: c1, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true", task: t2}
+  - {node: c2, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true", task: t2}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/s1.log 2>&1 &); (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/s2.log 2>&1 &); sleep 1", task: t3}
+  - {node: leaf1, cmd: "mira-cli clear counters", task: t3}
+  - {node: c1, cmd: "(for i in 1 2 3; do timeout 90 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/inc_lossy_c1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/inc_lossy_c1.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)", task: t3}
+  - {node: c3, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.5.1 -p 18516 10.0.3.1 > /root/results/inc_lossy_c3.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/inc_lossy_c3.txt && break; sleep 2; done; test -s /root/results/inc_lossy_c3.txt", timeout: 200s, task: t3}
+  - {node: c1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/inc_lossy_c1.txt 2>/dev/null || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 60 ]", timeout: 90s, task: t3}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/inc_lossy_queues.json; mira-cli show pfc counters --json > /root/results/inc_lossy_pfc.json", task: t3}
+  - {node: leaf1, cmd: "for p in Ethernet0 Ethernet8 Ethernet16; do mira-cli config interface pfc priority $p 3 on; done", task: t3}
+  - {node: c1, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3", task: t3}
+  - {node: c2, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3", task: t3}
+  - {node: c3, cmd: "mira-dcb pfc set dev eth1 prio-pfc 3:on && mira-dcb app add dev eth1 dscp-prio 26:3", task: t3}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/s1.log 2>&1 &); (ib_write_bw -R -F -D 8 -q 4 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/s2.log 2>&1 &); sleep 1", task: t3}
+  - {node: leaf1, cmd: "mira-cli clear counters", task: t3}
+  - {node: c1, cmd: "(for i in 1 2 3; do timeout 90 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/inc_pfc_c1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/inc_pfc_c1.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)", task: t3}
+  - {node: c3, cmd: "for i in 1 2 3 4 5; do timeout 90 ib_write_bw -R -F -D 8 -q 4 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.5.1 -p 18516 10.0.3.1 > /root/results/inc_pfc_c3.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/inc_pfc_c3.txt && break; sleep 2; done; test -s /root/results/inc_pfc_c3.txt", timeout: 200s, task: t3}
+  - {node: c1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/inc_pfc_c1.txt 2>/dev/null || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 60 ]", timeout: 90s, task: t3}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/inc_pfc_queues.json; mira-cli show pfc counters --json > /root/results/inc_pfc_pfc.json", task: t3}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t3}
+  - {node: leaf1, cmd: "mira-cli clear counters", task: t3}
+  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_pre_clean.txt", task: t3}
+  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/pfc_clean.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/pfc_clean.txt && break; sleep 2; done; test -s /root/results/pfc_clean.txt", timeout: 150s, task: t3}
+  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_post_clean.txt", task: t3}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/pfc_clean_queues.json", task: t3}
+  - {node: c1, cmd: "tc qdisc replace dev eth1 root netem loss 3%", task: t3}
+  - {node: c2, cmd: "tc qdisc replace dev eth1 root netem loss 3%", task: t3}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (ib_write_bw -R -F -D 8 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t3}
+  - {node: leaf1, cmd: "mira-cli clear counters", task: t3}
+  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_pre_loss.txt", task: t3}
+  - {node: c1, cmd: "for i in 1 2 3; do timeout 40 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/pfc_loss.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/pfc_loss.txt && break; sleep 2; done; test -s /root/results/pfc_loss.txt", timeout: 150s, task: t3}
+  - {node: c2, cmd: "rdma statistic show link $(mira-dev eth1)/1 > /root/results/stat_post_loss.txt", task: t3}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/pfc_loss_queues.json", task: t3}
+  - {node: c1, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true", task: t3}
+  - {node: c2, cmd: "tc qdisc del dev eth1 root 2>/dev/null || true; tc qdisc del dev eth2 root 2>/dev/null || true", task: t3}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (timeout 90 ib_write_lat -R -F -n 3000 -d $(mira-dev eth1) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t4}
+  - {node: c1, cmd: "timeout 90 ib_write_lat -R -F -n 3000 -d $(mira-dev eth1) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/lat_roce.txt 2>&1; test -s /root/results/lat_roce.txt", timeout: 120s, task: t4}
+  - {node: c2, cmd: "pkill -x ib_write_bw; pkill -x ib_write_lat; true; (timeout 90 ib_write_lat -R -F -n 3000 -d $(mira-dev eth2) --bind_source_ip=10.0.4.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t4}
+  - {node: c1, cmd: "timeout 90 ib_write_lat -R -F -n 3000 -d $(mira-dev eth2) --bind_source_ip=10.0.2.1 10.0.4.1 > /root/results/lat_iwarp.txt 2>&1; test -s /root/results/lat_iwarp.txt", timeout: 120s, task: t4}

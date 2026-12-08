@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: m6-ai-fabric-design
 module: M6
+requires: [m5-ecn-dcqcn]
 title: AI fabric design
 summary: Bring up an eBGP leaf-spine underlay with ECMP, compare rail-aligned and cross-rail traffic, fix low-entropy hashing, break ECMP polarisation with per-switch seeds, and size oversubscription.
 topology: m6-ai-fabric-design.clab.yml
@@ -330,6 +331,7 @@ checks:
       - "No XOFF means the senders were not limited by the uplinks: check that the uplink speed really changed (mira-cli show interfaces status). The speed change itself is checked by the two tasks above; XOFF counts per frame, not per byte, so they do not grow with the oversubscription."
 solution:
   - node: leaf2
+    task: t1
     timeout: 150s
     cmd: |-
       vtysh -c 'configure terminal' -c 'router bgp 65012' -c 'neighbor 10.255.3.1 remote-as 65001'
@@ -337,34 +339,40 @@ solution:
       [ $n -lt 100 ]
 
   - node: spine1
+    task: t1
     timeout: 150s
     cmd: |-
       n=0; until [ "$(vtysh -c 'show bgp summary json' | jq '[.ipv4Unicast.peers[] | select(.state == "Established")] | length')" = 3 ] || [ $n -ge 100 ]; do n=$((n+1)); sleep 1; done
       [ $n -lt 100 ]
 
   - node: leaf1
+    task: t1
     timeout: 90s
     cmd: |-
       n=0; until [ "$(mira-cli show ip route --json | jq '[.[] | select(.prefix == "10.1.2.0/24")][0].next_hops | length')" = 2 ] || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done
       [ $n -lt 60 ]
 
   - node: leaf2
+    task: t1
     timeout: 90s
     cmd: |-
       n=0; until [ "$(mira-cli show ip route --json | jq '[.[] | select(.prefix == "10.0.2.0/24")][0].next_hops | length')" = 4 ] || [ $n -ge 60 ]; do n=$((n+1)); sleep 1; done
       [ $n -lt 60 ]
 
   - node: h2
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth1 32 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h1
+    task: t2
     cmd: |-
       (fabric-flow send eth1 10.0.2.1 32 60 </dev/null >/tmp/c.log 2>&1 &)
 
   - node: leaf1
+    task: t2
     timeout: 120s
     cmd: |-
       rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet0")][0].rx_bytes'; }
@@ -374,6 +382,7 @@ solution:
       sleep 4
 
   - node: leaf1
+    task: t2
     timeout: 60s
     cmd: |-
       fabric-snap t2a_w0
@@ -381,37 +390,44 @@ solution:
       fabric-snap t2a_w1
 
   - node: h1
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h2
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h3
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h4
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
 
   - node: h2
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 32 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h1
+    task: t2
     cmd: |-
       (fabric-flow send eth1 10.1.2.1 32 60 </dev/null >/tmp/c.log 2>&1 &)
 
   - node: leaf1
+    task: t2
     timeout: 120s
     cmd: |-
       rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet0")][0].rx_bytes'; }
@@ -421,6 +437,7 @@ solution:
       sleep 4
 
   - node: leaf1
+    task: t2
     timeout: 60s
     cmd: |-
       fabric-snap t2b_w0
@@ -428,37 +445,44 @@ solution:
       fabric-snap t2b_w1
 
   - node: h1
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h2
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h3
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h4
+    task: t2
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
 
   - node: h2
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 32 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h1
+    task: t3
     cmd: |-
       (fabric-flow send eth1 10.1.2.1 32 60 </dev/null >/tmp/c.log 2>&1 &)
 
   - node: leaf1
+    task: t3
     timeout: 120s
     cmd: |-
       rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet0")][0].rx_bytes'; }
@@ -468,6 +492,7 @@ solution:
       sleep 4
 
   - node: leaf1
+    task: t3
     timeout: 60s
     cmd: |-
       fabric-snap t3a_w0
@@ -475,42 +500,50 @@ solution:
       fabric-snap t3a_w1
 
   - node: h1
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h2
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h3
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h4
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
 
   - node: leaf1
+    task: t3
     cmd: |-
       mira-cli config save >/dev/null
       jq '.ECMP.global.hash_fields = "src_ip,dst_ip,proto,src_port,dst_port"' /etc/mira/config_db.json > /tmp/c.json && mira-cli config reload /tmp/c.json
 
   - node: h2
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 32 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h1
+    task: t3
     cmd: |-
       (fabric-flow send eth1 10.1.2.1 32 60 </dev/null >/tmp/c.log 2>&1 &)
 
   - node: leaf1
+    task: t3
     timeout: 120s
     cmd: |-
       rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet0")][0].rx_bytes'; }
@@ -520,6 +553,7 @@ solution:
       sleep 4
 
   - node: leaf1
+    task: t3
     timeout: 60s
     cmd: |-
       fabric-snap t3b_w0
@@ -527,37 +561,44 @@ solution:
       fabric-snap t3b_w1
 
   - node: h1
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h2
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h3
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h4
+    task: t3
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
 
   - node: h2
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 32 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h1
+    task: t4
     cmd: |-
       (fabric-flow send eth1 10.1.2.1 32 60 </dev/null >/tmp/c.log 2>&1 &)
 
   - node: leaf1
+    task: t4
     timeout: 120s
     cmd: |-
       rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet0")][0].rx_bytes'; }
@@ -567,6 +608,7 @@ solution:
       sleep 4
 
   - node: leaf2
+    task: t4
     timeout: 60s
     cmd: |-
       fabric-snap t4a_w0
@@ -574,57 +616,68 @@ solution:
       fabric-snap t4a_w1
 
   - node: h1
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h2
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h3
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h4
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
 
   - node: leaf1
+    task: t4
     cmd: |-
       mira-cli config save >/dev/null
       jq '.ECMP.global.hash_seed = "11"' /etc/mira/config_db.json > /tmp/c.json && mira-cli config reload /tmp/c.json
 
   - node: spine1
+    task: t4
     cmd: |-
       mira-cli config save >/dev/null
       jq '.ECMP.global.hash_seed = "22"' /etc/mira/config_db.json > /tmp/c.json && mira-cli config reload /tmp/c.json
 
   - node: spine2
+    task: t4
     cmd: |-
       mira-cli config save >/dev/null
       jq '.ECMP.global.hash_seed = "33"' /etc/mira/config_db.json > /tmp/c.json && mira-cli config reload /tmp/c.json
 
   - node: leaf2
+    task: t4
     cmd: |-
       mira-cli config save >/dev/null
       jq '.ECMP.global.hash_seed = "44"' /etc/mira/config_db.json > /tmp/c.json && mira-cli config reload /tmp/c.json
 
   - node: h2
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 32 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h1
+    task: t4
     cmd: |-
       (fabric-flow send eth1 10.1.2.1 32 60 </dev/null >/tmp/c.log 2>&1 &)
 
   - node: leaf1
+    task: t4
     timeout: 120s
     cmd: |-
       rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet0")][0].rx_bytes'; }
@@ -634,6 +687,7 @@ solution:
       sleep 4
 
   - node: leaf2
+    task: t4
     timeout: 60s
     cmd: |-
       fabric-snap t4b_w0
@@ -641,71 +695,84 @@ solution:
       fabric-snap t4b_w1
 
   - node: h1
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h2
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h3
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h4
+    task: t4
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
 
   - node: h1
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h2
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h3
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h4
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h1
+    task: t5
     cmd: |-
       (fabric-flow send eth1 10.1.2.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
       sleep 1
 
   - node: h2
+    task: t5
     cmd: |-
       (fabric-flow send eth1 10.1.1.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
       sleep 1
 
   - node: h3
+    task: t5
     cmd: |-
       (fabric-flow send eth1 10.1.4.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
       sleep 1
 
   - node: h4
+    task: t5
     cmd: |-
       (fabric-flow send eth1 10.1.3.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
       sleep 1
 
   - node: leaf1
+    task: t5
     timeout: 120s
     cmd: |-
       rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet12")][0].rx_bytes'; }
@@ -715,6 +782,7 @@ solution:
       sleep 6
 
   - node: leaf1
+    task: t5
     timeout: 60s
     cmd: |-
       fabric-snap t5a_w0
@@ -722,27 +790,32 @@ solution:
       fabric-snap t5a_w1
 
   - node: h1
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h2
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h3
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h4
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
 
   - node: leaf1
+    task: t5
     cmd: |-
       f=/root/results
       g=$(jq -n --slurpfile a $f/t5a_w0.json --slurpfile b $f/t5a_w1.json '((($b[0].ports|map(select(.port == "Ethernet16" or .port == "Ethernet20")|.tx_bytes)|add) - ($a[0].ports|map(select(.port == "Ethernet16" or .port == "Ethernet20")|.tx_bytes)|add)) * 8 / ($b[0].t - $a[0].t)) / 1000000')
@@ -751,50 +824,59 @@ solution:
       jq --arg u "$u" '.PORT.Ethernet16.speed = $u | .PORT.Ethernet20.speed = $u' /etc/mira/config_db.json > /tmp/c.json && mira-cli config reload /tmp/c.json
 
   - node: h1
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h2
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h3
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h4
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       (fabric-flow serve eth2 8 60 </dev/null >/tmp/s.log 2>&1 &)
       sleep 1
 
   - node: h1
+    task: t5
     cmd: |-
       (fabric-flow send eth1 10.1.2.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
       sleep 1
 
   - node: h2
+    task: t5
     cmd: |-
       (fabric-flow send eth1 10.1.1.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
       sleep 1
 
   - node: h3
+    task: t5
     cmd: |-
       (fabric-flow send eth1 10.1.4.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
       sleep 1
 
   - node: h4
+    task: t5
     cmd: |-
       (fabric-flow send eth1 10.1.3.1 8 60 </dev/null >/tmp/c.log 2>&1 &)
       sleep 1
 
   - node: leaf1
+    task: t5
     timeout: 120s
     cmd: |-
       rx() { mira-cli show interfaces counters --json | jq -r '[.ports[] | select(.port == "Ethernet12")][0].rx_bytes'; }
@@ -804,6 +886,7 @@ solution:
       sleep 6
 
   - node: leaf1
+    task: t5
     timeout: 60s
     cmd: |-
       fabric-snap t5b_w0
@@ -811,21 +894,25 @@ solution:
       fabric-snap t5b_w1
 
   - node: h1
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h2
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h3
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
 
   - node: h4
+    task: t5
     cmd: |-
       pkill -x ib_write_bw; true
       sleep 1
