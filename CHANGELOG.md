@@ -9,7 +9,23 @@ development phase (P1 to P5). The phase specs under `docs/specs/` have the detai
 
 ### Added
 
+- `mira mcp`: a local MCP tutor server (stdio) that teaches the labs Socratically with the learner's own AI harness.
+  Read-only `show` on lab nodes, `query_metrics`, per-lab teacher notes, check and hint tools, and demonstrations
+  (`apply`, `demo_fix`) that mark the task assisted (P8).
+- `mira course`: course progress kept in `$MIRA_HOME/progress.json` (who passed each check, hints, time), with
+  `resume` (replays earlier tasks), `redo`, `export` (markdown or JSON) and `forget`. Passes during a demonstration or
+  a replay are never recorded as the learner's own (P8).
+- Panel: a Course view with the curriculum map and per-task status, and a Resume button; MiraStack brand and light
+  theme (P8).
+- Labs: task-tagged solution steps and `requires:` on every lab, per-task `mira lab verify`, and teacher notes for
+  M0 to M10 (P8).
+- `mira lab solution` records every hint as revealed, and `--apply` marks every task assisted.
 - Docs: "Learn with your own AI tutor" page and a README section for `mira mcp` and `mira course` (P8).
+
+### Changed
+
+- `mira course resume` and the panel's Resume start the lab with telemetry, like `mira lab start`; use
+  `--no-telemetry` to skip it.
 
 ## v1.0.0 (2026-12-08)
 

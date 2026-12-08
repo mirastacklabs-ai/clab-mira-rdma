@@ -46,8 +46,11 @@ Where the entry is added differs per harness; follow that harness's own MCP docu
 
 ## What it cannot do
 
-- It cannot run anything on your host or VM. Node commands run only inside the active lab's containers, and node
-  names are checked against the lab topology.
+- `mira mcp` itself runs nothing on your host. `show` is read-only: its commands are filtered against an allowlist
+  and node names are checked against the lab topology. `apply` and `demo_fix` are different: they run commands as
+  root inside the lab's containers, which are privileged and sit on the lab VM. From there a command can reach the
+  VM and, through Colima's mount, your home directory. They run only after you agree, so never choose "always
+  allow" for `apply` or `demo_fix` in your harness; approve each one.
 - It cannot read the answers from you or mark a task done without a check passing.
 - It is a language model: it can be wrong. Treat the lab's checks and counters as the ground truth, and the lab's
   "what is real and what is modelled" section as the limit of what the simulation shows. There is no RDMA NIC, so
