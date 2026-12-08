@@ -16,8 +16,8 @@ it). Add one entry to your harness's MCP configuration:
 {"mcpServers": {"mira": {"command": "mira", "args": ["mcp"]}}}
 ```
 
-On macOS the labs run in the Colima VM, so pass the usual global flag if your docker context is not the default
-for the lab: `"args": ["mcp", "--context", "colima-mira"]`.
+On macOS the docker context resolves automatically (`colima-mira`). To use another VM, set `MIRA_DOCKER_CONTEXT` or pass
+`--context` (for example `colima-mira-amd64`) in `args`.
 
 Then ask the assistant to start the course (the server offers a `start` prompt for this).
 
