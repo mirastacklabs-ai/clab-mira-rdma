@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: m2-traffic-classes
 module: M2
+requires: [m1-lossy-roce]
 title: Traffic classes, ETS and ECN marking
 summary: Mark RoCE with DSCP 26, share a congested switch port 70/30 between two queues, then watch ECN marks appear.
 topology: m2-traffic-classes.clab.yml
@@ -76,22 +77,22 @@ checks:
       - "Create a WRED/ECN profile, attach it to queue 3 of Ethernet8, then send RoCE from h1 and h2 to h3 at once. Only ECN-capable (ECT) packets get marked."
       - "leaf1: mira-cli config wred ROCE --min 20000 --max 100000 --prob 20 --ecn on --wred off, then mira-cli config queue 'Ethernet8|3' --wred-profile ROCE. Clients use -T 106 (DSCP 26 plus ECT(0)) and two servers on h3 (-p 18515, -p 18516). Save the counters to /root/results/t4_queues.json."
 solution:
-  - {node: leaf1, cmd: "mira-cli show qos map dscp-tc >/dev/null && mira-cli show scheduler >/dev/null"}
-  - {node: leaf1, cmd: "mira-cli clear counters"}
-  - {node: h3, cmd: "pkill -x ib_write_bw; pkill -x iperf3; true; (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h1, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t2_roce.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t2_roce.txt && break; sleep 2; done; test -s /root/results/t2_roce.txt", timeout: 150s}
-  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/t2_queues.json"}
-  - {node: leaf1, cmd: "mira-cli config scheduler 'Ethernet8|3' --type DWRR --weight 70; mira-cli config scheduler 'Ethernet8|0' --type DWRR --weight 30"}
-  - {node: leaf1, cmd: "mira-cli clear counters"}
-  - {node: h3, cmd: "pkill -x ib_write_bw; pkill -x iperf3; true; (ib_write_bw -R -F -D 10 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); (iperf3 -s -1 </dev/null >/tmp/i3.log 2>&1 &); sleep 1"}
-  - {node: h1, cmd: "(for i in 1 2 3; do timeout 60 ib_write_bw -R -F -D 10 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t3_roce.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t3_roce.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)"}
-  - {node: h2, cmd: "for i in 1 2 3 4 5; do iperf3 -c 10.0.3.1 -t 10 -f m > /root/results/t3_tcp.txt 2>&1; grep -q sender /root/results/t3_tcp.txt && break; sleep 2; done; grep -q sender /root/results/t3_tcp.txt", timeout: 120s}
-  - {node: h1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/t3_roce.txt 2>/dev/null || [ $n -ge 40 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 40 ]", timeout: 60s}
-  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/t3_queues.json"}
-  - {node: leaf1, cmd: "mira-cli config wred ROCE --min 20000 --max 100000 --prob 20 --ecn on --wred off; mira-cli config queue 'Ethernet8|3' --wred-profile ROCE"}
-  - {node: leaf1, cmd: "mira-cli clear counters"}
-  - {node: h3, cmd: "pkill -x ib_write_bw; pkill -x iperf3; true; (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/srv1.log 2>&1 &); (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/srv2.log 2>&1 &); sleep 1"}
-  - {node: h1, cmd: "(for i in 1 2 3; do timeout 60 ib_write_bw -R -F -D 8 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t4_h1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t4_h1.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)"}
-  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -D 8 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t4_h2.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t4_h2.txt && break; sleep 2; done; test -s /root/results/t4_h2.txt", timeout: 150s}
-  - {node: h1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/t4_h1.txt 2>/dev/null || [ $n -ge 40 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 40 ]", timeout: 60s}
-  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/t4_queues.json"}
+  - {node: leaf1, cmd: "mira-cli show qos map dscp-tc >/dev/null && mira-cli show scheduler >/dev/null", task: t1}
+  - {node: leaf1, cmd: "mira-cli clear counters", task: t2}
+  - {node: h3, cmd: "pkill -x ib_write_bw; pkill -x iperf3; true; (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t2}
+  - {node: h1, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -D 8 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t2_roce.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t2_roce.txt && break; sleep 2; done; test -s /root/results/t2_roce.txt", timeout: 150s, task: t2}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/t2_queues.json", task: t2}
+  - {node: leaf1, cmd: "mira-cli config scheduler 'Ethernet8|3' --type DWRR --weight 70; mira-cli config scheduler 'Ethernet8|0' --type DWRR --weight 30", task: t3}
+  - {node: leaf1, cmd: "mira-cli clear counters", task: t3}
+  - {node: h3, cmd: "pkill -x ib_write_bw; pkill -x iperf3; true; (ib_write_bw -R -F -D 10 -d $(mira-dev) --bind_source_ip=10.0.3.1 </dev/null >/tmp/srv.log 2>&1 &); (iperf3 -s -1 </dev/null >/tmp/i3.log 2>&1 &); sleep 1", task: t3}
+  - {node: h1, cmd: "(for i in 1 2 3; do timeout 60 ib_write_bw -R -F -D 10 -T 104 -d $(mira-dev) --bind_source_ip=10.0.1.1 10.0.3.1 > /root/results/t3_roce.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t3_roce.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)", task: t3}
+  - {node: h2, cmd: "for i in 1 2 3 4 5; do iperf3 -c 10.0.3.1 -t 10 -f m > /root/results/t3_tcp.txt 2>&1; grep -q sender /root/results/t3_tcp.txt && break; sleep 2; done; grep -q sender /root/results/t3_tcp.txt", timeout: 120s, task: t3}
+  - {node: h1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/t3_roce.txt 2>/dev/null || [ $n -ge 40 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 40 ]", timeout: 60s, task: t3}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/t3_queues.json", task: t3}
+  - {node: leaf1, cmd: "mira-cli config wred ROCE --min 20000 --max 100000 --prob 20 --ecn on --wred off; mira-cli config queue 'Ethernet8|3' --wred-profile ROCE", task: t4}
+  - {node: leaf1, cmd: "mira-cli clear counters", task: t4}
+  - {node: h3, cmd: "pkill -x ib_write_bw; pkill -x iperf3; true; (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18515 </dev/null >/tmp/srv1.log 2>&1 &); (ib_write_bw -R -F -D 8 -d $(mira-dev) --bind_source_ip=10.0.3.1 -p 18516 </dev/null >/tmp/srv2.log 2>&1 &); sleep 1", task: t4}
+  - {node: h1, cmd: "(for i in 1 2 3; do timeout 60 ib_write_bw -R -F -D 8 -T 106 -d $(mira-dev) --bind_source_ip=10.0.1.1 -p 18515 10.0.3.1 > /root/results/t4_h1.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t4_h1.txt && break; sleep 2; done </dev/null >/dev/null 2>&1 &)", task: t4}
+  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -D 8 -T 106 -d $(mira-dev) --bind_source_ip=10.0.2.1 -p 18516 10.0.3.1 > /root/results/t4_h2.txt 2>&1; grep -qE 'BW average|ompletion with error|etry' /root/results/t4_h2.txt && break; sleep 2; done; test -s /root/results/t4_h2.txt", timeout: 150s, task: t4}
+  - {node: h1, cmd: "n=0; until grep -qE 'BW average|ompletion with error|etry' /root/results/t4_h1.txt 2>/dev/null || [ $n -ge 40 ]; do n=$((n+1)); sleep 1; done; [ $n -lt 40 ]", timeout: 60s, task: t4}
+  - {node: leaf1, cmd: "mira-cli show queue counters Ethernet8 --json > /root/results/t4_queues.json", task: t4}

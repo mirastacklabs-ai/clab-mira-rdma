@@ -102,11 +102,11 @@ checks:
       - "The counters only move once traffic has crossed the device. Finish the bandwidth test first, with h1 as the server."
       - "Run on h1: rdma statistic show link $(mira-dev)/1"
 solution:
-  - {node: h1, cmd: "ip addr replace 10.0.0.1/24 dev eth1"}
-  - {node: h2, cmd: "ip addr replace 10.0.0.2/24 dev eth1"}
-  - {node: h1, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (ib_write_bw -R -F -d $(mira-dev) --bind_source_ip=10.0.0.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -d $(mira-dev) --bind_source_ip=10.0.0.2 10.0.0.1 > /root/results/write_bw.txt 2>&1; grep -qE 'BW average' /root/results/write_bw.txt && break; sleep 2; done; grep -qE 'BW average' /root/results/write_bw.txt", timeout: 150s}
-  - {node: h1, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (ib_send_lat -R -F -d $(mira-dev) --bind_source_ip=10.0.0.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_send_lat -R -F -d $(mira-dev) --bind_source_ip=10.0.0.2 10.0.0.1 > /root/results/send_lat.txt 2>&1; grep -qE 't_avg' /root/results/send_lat.txt && break; sleep 2; done; grep -qE 't_avg' /root/results/send_lat.txt", timeout: 150s}
-  - {node: h1, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (rping -s -a 10.0.0.1 -v </dev/null >/tmp/srv.log 2>&1 &); sleep 1"}
-  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 rping -c -a 10.0.0.1 -C 10 -v > /root/results/rping.txt 2>&1; grep -qE 'ping data' /root/results/rping.txt && break; sleep 2; done; grep -qE 'ping data' /root/results/rping.txt", timeout: 150s}
+  - {node: h1, cmd: "ip addr replace 10.0.0.1/24 dev eth1", task: t2}
+  - {node: h2, cmd: "ip addr replace 10.0.0.2/24 dev eth1", task: t2}
+  - {node: h1, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (ib_write_bw -R -F -d $(mira-dev) --bind_source_ip=10.0.0.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t3}
+  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_write_bw -R -F -d $(mira-dev) --bind_source_ip=10.0.0.2 10.0.0.1 > /root/results/write_bw.txt 2>&1; grep -qE 'BW average' /root/results/write_bw.txt && break; sleep 2; done; grep -qE 'BW average' /root/results/write_bw.txt", timeout: 150s, task: t3}
+  - {node: h1, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (ib_send_lat -R -F -d $(mira-dev) --bind_source_ip=10.0.0.1 </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t4}
+  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 ib_send_lat -R -F -d $(mira-dev) --bind_source_ip=10.0.0.2 10.0.0.1 > /root/results/send_lat.txt 2>&1; grep -qE 't_avg' /root/results/send_lat.txt && break; sleep 2; done; grep -qE 't_avg' /root/results/send_lat.txt", timeout: 150s, task: t4}
+  - {node: h1, cmd: "pkill -x ib_write_bw; pkill -x ib_send_lat; pkill -x rping; pkill -x iperf3; true; (rping -s -a 10.0.0.1 -v </dev/null >/tmp/srv.log 2>&1 &); sleep 1", task: t5}
+  - {node: h2, cmd: "for i in 1 2 3 4 5; do timeout 60 rping -c -a 10.0.0.1 -C 10 -v > /root/results/rping.txt 2>&1; grep -qE 'ping data' /root/results/rping.txt && break; sleep 2; done; grep -qE 'ping data' /root/results/rping.txt", timeout: 150s, task: t5}
