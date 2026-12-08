@@ -13,7 +13,7 @@
 - **t1 Route between the subnets.** Each host is on its own /24 behind r1. Routing is symmetric work: a ping needs a forward *and* a return path. r1 is directly connected to all three subnets and forwards IPv4; it has no RDMA device.
 - **t2 Baseline.** RoCEv2 crosses r1 as UDP datagrams. The router never needs to know it is RDMA. In `-D` (duration) mode `BW average` is the number that counts. Absolute numbers depend on the CPU, so only ratios between runs mean anything.
 - **t3 Loss and go-back-N.** RC transport delivers in order by PSN. When a packet is lost, the responder sees a gap (`out_of_seq_request`), sends a NAK and drops everything after the gap. The requester learns of the loss through that NAK (`rcvd_seq_err`) or a retry timeout (`completer_retry_err`) and resends from the missing PSN; packets the responder already had come back as `duplicate_request`. Each loss idles the pipe for a round trip and wastes everything in flight, so 3% packet loss costs one to two orders of magnitude in bandwidth. The perftest run may even abort on exhausted retries.
-- **t4 TCP under the same loss.** TCP has SACK (it resends only the missing segments), detects loss in about one round trip, and halves its congestion window instead of restarting the stream. It loses some throughput and keeps going. Classic RoCE NICs were built for a network that (nearly) never drops packets.
+- **t4 TCP under the same loss.** TCP has SACK (it resends only the missing segments), detects loss in about one round trip, and shrinks its congestion window (Linux's default CUBIC backs off to about 0.7x) instead of restarting the stream. It loses some throughput and keeps going. Classic RoCE NICs were built for a network that (nearly) never drops packets.
 - **t5 Tail drops from congestion (stretch).** Random loss is artificial. Real loss comes from a full egress queue when several senders converge on one port (incast, the pattern of AI collectives). A small rate-limited queue on r1 stands in for a switch port buffer. Two RoCE senders overflow it, both go back N repeatedly, and both crawl.
 
 ## Checks
@@ -124,7 +124,7 @@
 - **Modelled:** link speed and packet processing are CPU-bound software. Absolute rates, and how hard a given loss rate hits, differ between arm64 and the emulated amd64 VM. That is why checks use ratios.
 - A Linux `tbf` queue stands in for a switch port buffer. Real ASICs have shared buffers, many queues per port and different drop behaviour. netem loss is uniformly random, while real congestion loss comes in bursts.
 - **"RoCE collapses" means RoCE as rxe implements it.** Some modern RDMA NICs add selective repeat or other loss recovery, so do not claim every RoCE NIC behaves exactly like this. The classic RoCE design, and the reason for lossless fabrics, is what this lab shows.
-- TCP's round trip here is tiny, so its loss recovery looks better than it would on a longer data-center path. The contrast holds, but the exact ratio does not transfer.
+- **RTT and bandwidth-delay product differ from a real fabric.** Software hops in a VM give round trips of tens to hundreds of microseconds (P4 calibration measured about 35 us on arm64 and 257 us on amd64 through one switch hop, against about 8 us on a real fabric), on links hundreds of times slower. Loss recovery for both TCP and go-back-N depends on RTT and the data in flight, so only the shape of the RoCE-versus-TCP contrast transfers, not its magnitude.
 - **Not modelled:** PFC, ECN and DCQCN. Nothing here prevents the loss.
 
 ## If stuck

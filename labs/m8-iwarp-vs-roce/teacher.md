@@ -1,4 +1,4 @@
-# Teacher notes: M8 iWARP versus RoCEv2
+# Teacher notes: M8 iWARP versus RoCEv2 under loss
 
 ## Learning goals
 
@@ -190,9 +190,9 @@
 ## Sim pitfalls
 
 - **Both devices are software.** siw is kernel iWARP on the regular TCP stack, with no offload engine, sharing the CPU with the application. rxe is software RoCEv2. Absolute rates and latencies, and even which latency is lower, are CPU-bound and differ between machines.
-- **Round trips are microseconds**, much shorter than in a data centre, which flatters TCP's loss recovery.
+- **RTT and bandwidth-delay product differ from a real fabric.** Software hosts and a userspace switch in a VM give round trips of tens to hundreds of microseconds (P4 calibration: about 35 us on arm64, 257 us on amd64 through one mira-switch hop, against about 8 us on a real fabric), on links hundreds of times slower. Loss recovery for both go-back-N and TCP depends on RTT and the data in flight, so only the shape of the RoCE-versus-iWARP contrast transfers, not its magnitude.
 - **rxe is classic go-back-N.** Modern RoCE NICs with selective retransmission fall off far less under random loss. The lesson holds (RoCE wants a nearly lossless network, and PFC cannot protect it from wire errors), but the size of the collapse is rxe's.
-- **netem loss is random,** standing in for bit errors. Real error loss can be bursty or link-specific. netem runs on host egress, because the switch's AF_XDP data plane bypasses qdiscs.
+- **netem loss is random,** standing in for bit errors. Real error loss can be bursty or link-specific. netem runs on host egress, not on the switch's ports, which bypass qdiscs (the switch data plane is AF_XDP; see docs/findings/p6-qa-r2.md, Q24).
 - **The switch is modelled** (mira-switch from M3), including its PFC and queues.
 - **Not modelled:** an iWARP NIC with TCP offload, congestion-aware RoCE variants, real bit-error behaviour.
 

@@ -103,7 +103,7 @@
 
 - There is no RDMA NIC. rxe implements RoCEv2 in the kernel over a virtual Ethernet link, so bandwidth and latency depend on the laptop's CPU and on arm64 vs the emulated amd64 VM. Never compare them with real hardware, or across VMs.
 - The RDMA stack is real (rdma-core, verbs, rdma-cm, perftest, rxe), and so are GIDs, QPs and counters. perftest is built from upstream 26.04.17, which retries a rejected `-R` connect; the distro build may crash there.
-- rxe counters are software counters (17 of them). Real NICs expose more, with vendor-specific names.
+- rxe counters are software counters (17 of them, listed from `rxe_hw_counters.h` in docs/findings/p4-rxe-cnp.md). Real NICs expose more, with vendor-specific names.
 - There are no switches, PFC or ECN here. The link is plain and loses nothing, which is why the error counters stay at zero.
 - RDMA devices are shared across containers (`rdma link` shows both), while netdevs are not. That is a container artefact. On a real host you would see only your own devices.
 
