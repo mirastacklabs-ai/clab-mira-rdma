@@ -27,6 +27,20 @@ type MapLab struct {
 	RecommendedFirst []string `json:"recommended_first,omitempty"`
 	// Updated is true when the lab changed since the learner worked on it. Nothing is reset.
 	Updated bool `json:"updated,omitempty"`
+	// TaskList is the per-task status (Tasks is only the count).
+	TaskList []MapTask `json:"task_list"`
+}
+
+// MapTask is one task of a lab with the learner's status on it.
+type MapTask struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Done     bool   `json:"done"`
+	Checks   int    `json:"checks"`
+	Passed   int    `json:"passed"`
+	Hints    int    `json:"hints"`
+	Assisted int    `json:"assisted"`
+	Replayed int    `json:"replayed"`
 }
 
 // Map is the whole curriculum with the learner's status.
@@ -71,7 +85,10 @@ func BuildMap(labs []*labspec.Lab, p *Progress) Map {
 	m := Map{Labs: []MapLab{}, Total: len(sorted)}
 	for _, l := range sorted {
 		ml := MapLab{ID: l.ID, Module: l.Module, Title: l.Title, Summary: l.Summary, Status: NotStarted,
-			Tasks: len(l.Tasks), Requires: l.Requires}
+			Tasks: len(l.Tasks), Requires: l.Requires, TaskList: []MapTask{}}
+		for _, t := range l.Tasks {
+			ml.TaskList = append(ml.TaskList, MapTask{ID: t.ID, Title: t.Title})
+		}
 		var lp *LabProgress
 		if p != nil {
 			lp = p.Labs[l.ID]
@@ -97,14 +114,30 @@ func BuildMap(labs []*labspec.Lab, p *Progress) Map {
 					}
 				}
 			}
-			for _, t := range l.Tasks {
-				ok := true
+			for i, t := range l.Tasks {
+				mt := &ml.TaskList[i]
 				for _, ck := range l.Checks {
-					if ck.Task == t.ID && !lp.passed(ck.ID) {
-						ok = false
+					if ck.Task != t.ID {
+						continue
+					}
+					mt.Checks++
+					c := lp.Checks[ck.ID]
+					if c == nil {
+						continue
+					}
+					mt.Hints += c.Hints
+					if c.Passed != nil {
+						mt.Passed++
+						switch c.By {
+						case ByAssisted:
+							mt.Assisted++
+						case ByReplayed:
+							mt.Replayed++
+						}
 					}
 				}
-				if ok {
+				mt.Done = mt.Passed == mt.Checks
+				if mt.Done {
 					ml.TasksDone++
 				}
 			}

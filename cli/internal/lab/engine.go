@@ -408,6 +408,16 @@ func (e *Engine) waitReady(ctx context.Context, l *labspec.Lab, name string) err
 	return nil
 }
 
+// ErrNoActiveLab is returned when the docker context has no active lab.
+var ErrNoActiveLab = errors.New("no active lab in this docker context; run `mira lab start <lab>`")
+
+// LearnerError is an error whose message is written for the learner (safe to show in the panel).
+type LearnerError struct{ Msg string }
+
+func (e *LearnerError) Error() string { return e.Msg }
+
+func learnerf(format string, a ...any) error { return &LearnerError{Msg: fmt.Sprintf(format, a...)} }
+
 // active returns the stored state and the active lab of the current context.
 func (e *Engine) active() (State, *Active, *labspec.Lab, error) {
 	st, err := e.Store.Load()
@@ -416,7 +426,7 @@ func (e *Engine) active() (State, *Active, *labspec.Lab, error) {
 	}
 	a := st.Active[key(e.Context)]
 	if a == nil {
-		return st, nil, nil, errors.New("no active lab in this docker context; run `mira lab start <lab>`")
+		return st, nil, nil, ErrNoActiveLab
 	}
 	if err := ValidName(a.Name); err != nil {
 		return st, nil, nil, fmt.Errorf("state file %s is damaged: %w", e.Store.Path, err)

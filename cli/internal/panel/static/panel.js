@@ -99,6 +99,7 @@ async function refresh() {
       renderNoLab();
       showError("");
     } else {
+      hasLab = true; // state unknown: do not offer Start
       showError(e.message);
     }
   }
@@ -258,10 +259,16 @@ function renderDetail() {
   pr.value = l.tasks_done;
   box.append(pr);
   const ol = el("ol");
-  for (let i = 0; i < l.tasks; i++) {
-    const state = i < l.tasks_done ? "done" : (l.status === "in_progress" && i === l.tasks_done ? "in_progress" : "not_started");
+  for (const t of l.task_list || []) {
+    const state = t.done ? "done" : (l.status === "in_progress" && t.id === l.current_task ? "in_progress" : "not_started");
     const li = el("li", state === "in_progress" ? "cur" : "");
-    li.append(el("span", "glyph " + state, GLYPH[state]), el("span", "", "Task " + (i + 1) + (state === "in_progress" && l.current_task ? " (" + l.current_task + ")" : "")));
+    const txt = el("span", "", t.title || t.id);
+    const meta = [t.passed + "/" + t.checks + " checks"];
+    if (t.hints) meta.push(plural(t.hints, "hint", "hints"));
+    if (t.assisted) meta.push(t.assisted + " assisted");
+    if (t.replayed) meta.push(t.replayed + " replayed");
+    txt.append(el("div", "sub", meta.join(" \u00B7 ")));
+    li.append(el("span", "glyph " + state, GLYPH[state]), txt);
     ol.append(li);
   }
   box.append(ol);

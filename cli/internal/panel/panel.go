@@ -199,8 +199,11 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := s.b.StatusDoc()
 	if err != nil {
-		log.Printf("panel: reading the lab status: %v", err)
-		jsonErr(w, http.StatusNotFound, "no active lab") // the panel opens on the Course view in that case
+		if errors.Is(err, lab.ErrNoActiveLab) {
+			jsonErr(w, http.StatusNotFound, "no active lab") // expected: the panel opens on the Course view
+			return
+		}
+		internalErr(w, http.StatusInternalServerError, "reading the lab status", "status_failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
@@ -252,8 +255,13 @@ func (s *server) resume(w http.ResponseWriter, r *http.Request) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Minute))
 	task, err := s.b.Resume(r.Context(), id)
 	if err != nil {
-		log.Printf("panel: resuming %s: %v", id, err)
-		jsonErr(w, http.StatusConflict, err.Error()) // engine messages are written for the learner
+		var le *lab.LearnerError
+		if errors.As(err, &le) { // these messages are written for the learner
+			log.Printf("panel: resuming %s: %v", id, err)
+			jsonErr(w, http.StatusConflict, le.Msg)
+			return
+		}
+		internalErr(w, http.StatusInternalServerError, "resuming the lab", "resume_failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"lab": id, "task": task})

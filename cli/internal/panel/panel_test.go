@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -27,6 +28,7 @@ type fake struct {
 	block      chan struct{} // when set, Check waits on it
 	entered    chan struct{}
 	noLab      bool
+	stateErr   error
 	resumed    []string
 	resumeErr  error
 	courseErr  error
@@ -49,7 +51,10 @@ func (f *fake) Resume(_ context.Context, labID string) (string, error) {
 
 func (f *fake) StatusDoc() (*lab.StatusDoc, error) {
 	if f.noLab {
-		return nil, errors.New("no active lab in /secret/path")
+		if f.stateErr != nil {
+			return nil, f.stateErr
+		}
+		return nil, fmt.Errorf("%w (/secret/path)", lab.ErrNoActiveLab)
 	}
 	g := "http://127.0.0.1:13000"
 	if f.grafana != "" {
@@ -389,10 +394,15 @@ func TestResumeRequiresSameOrigin(t *testing.T) {
 	if c != 200 || !strings.Contains(b, `"task":"t2"`) || len(f.resumed) != 1 || f.resumed[0] != "m9" {
 		t.Errorf("ok: %d %s %v", c, b, f.resumed)
 	}
-	f.resumeErr = errors.New("lab m0 is already active; run `mira lab stop` first")
+	f.resumeErr = &lab.LearnerError{Msg: "lab m0 is already active; run `mira lab stop` first"}
 	c, b = post(postHdr(addr), `{"lab":"m9"}`)
 	if c != 409 || !strings.Contains(b, "already active") {
 		t.Errorf("resume error: %d %s", c, b)
+	}
+	f.resumeErr = errors.New("open /Users/x/.mira/state.json: permission denied")
+	c, b = post(postHdr(addr), `{"lab":"m9"}`)
+	if c != 500 || strings.Contains(b, "/Users/x") {
+		t.Errorf("path-bearing resume error: %d %s", c, b)
 	}
 	if c, _, _ := do(t, "GET", u, nil); c != 405 {
 		t.Errorf("GET resume: %d", c)
@@ -410,5 +420,13 @@ func TestPanelServesWithoutActiveLab(t *testing.T) {
 	}
 	if c, _, _ := do(t, "GET", ts.URL+"/api/course", nil); c != 200 {
 		t.Errorf("course: %d", c)
+	}
+}
+
+func TestStatusCorruptStateIs500(t *testing.T) {
+	ts, _ := start(t, &fake{noLab: true, stateErr: errors.New("state file /Users/x/state.json is damaged")})
+	c, body, _ := do(t, "GET", ts.URL+"/api/status", nil)
+	if c != 500 || strings.Contains(body, "/Users/x") {
+		t.Errorf("corrupt state: %d %s", c, body)
 	}
 }

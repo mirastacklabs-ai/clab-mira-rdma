@@ -42,3 +42,21 @@ func TestBuildMapCounts(t *testing.T) {
 		t.Fatalf("got %+v", ml)
 	}
 }
+
+func TestBuildMapTaskList(t *testing.T) {
+	p, l := NewProgress(), m3()
+	p.RecordCheck(l, "c1", true, ByAssisted, t0)
+	p.RecordCheck(l, "c2", true, ByReplayed, t0)
+	p.RecordHint(l, "c3", 2, t0)
+	got := BuildMap([]*labspec.Lab{l}, p).Labs[0].TaskList
+	want := []MapTask{
+		{ID: "t1", Title: "t1", Done: true, Checks: 2, Passed: 2, Assisted: 1, Replayed: 1},
+		{ID: "t2", Title: "t2", Checks: 1, Hints: 2},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v want %+v", got, want)
+	}
+	if fresh := BuildMap([]*labspec.Lab{m3()}, nil).Labs[0].TaskList; len(fresh) != 2 || fresh[0].Done {
+		t.Fatalf("no progress: %+v", fresh)
+	}
+}

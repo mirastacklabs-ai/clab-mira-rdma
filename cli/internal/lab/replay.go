@@ -13,7 +13,7 @@ import (
 )
 
 func noTaskSteps(l *labspec.Lab) error {
-	return fmt.Errorf("lab %s has no task-tagged solution steps", l.ID)
+	return learnerf("lab %s has no task-tagged solution steps", l.ID)
 }
 
 // landingTask is the task a resume lands on: the recorded current task if the lab still has it, else the first
@@ -45,7 +45,7 @@ func landingTask(l *labspec.Lab, lp *course.LabProgress) string {
 // tasks before the current one, so the learner lands on it. It returns that task.
 func (e *Engine) Resume(ctx context.Context, labID string) (string, error) {
 	if e.Progress == nil {
-		return "", errors.New("course progress is disabled; nothing to resume")
+		return "", learnerf("course progress is disabled; nothing to resume")
 	}
 	unlock, err := e.lock(ctx)
 	if err != nil {
@@ -55,7 +55,7 @@ func (e *Engine) Resume(ctx context.Context, labID string) (string, error) {
 	var p *course.Progress
 	if err == nil {
 		if a := st.Active[key(e.Context)]; a != nil {
-			err = fmt.Errorf("lab %s is already active in this docker context; run `mira lab stop` first", a.Lab)
+			err = learnerf("lab %s is already active in this docker context; run `mira lab stop` first", a.Lab)
 		}
 	}
 	if err == nil {
@@ -76,7 +76,7 @@ func (e *Engine) Resume(ctx context.Context, labID string) (string, error) {
 			}
 		}
 		if labID == "" {
-			return "", errors.New("no lab in progress; start one with mira lab start <lab>")
+			return "", learnerf("no lab in progress; start one with mira lab start <lab>")
 		}
 	}
 	l, err := labspec.Find(e.Labs, labID)
@@ -154,7 +154,7 @@ func (e *Engine) replay(ctx context.Context, l *labspec.Lab, tasks []string) err
 		}
 		for _, r := range got {
 			if !r.Pass {
-				rerr = fmt.Errorf("resume stopped: check %s failed after replaying %s: %s", r.ID, t, r.Reason)
+				rerr = learnerf("resume stopped: check %s failed after replaying %s: %s", r.ID, t, r.Reason)
 				break
 			}
 		}
