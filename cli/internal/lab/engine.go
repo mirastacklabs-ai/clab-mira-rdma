@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/course"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/labspec"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/runner"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/telemetry"
@@ -47,6 +48,11 @@ type Engine struct {
 	// Telemetry configures the optional vm and grafana nodes. The zero value (disabled) is what verify uses: only
 	// Start reads Enabled, and verify never injects (D66).
 	Telemetry TelemetryConfig
+
+	// Progress is the course progress file (nil = disabled). Verify never uses it.
+	Progress *course.File
+	Err      io.Writer // warnings; nil = os.Stderr
+	warned   bool      // a progress warning was already printed
 
 	Now     func() time.Time
 	Sleep   func(time.Duration)
@@ -449,12 +455,14 @@ func (e *Engine) Start(ctx context.Context, labName, nameOverride string) error 
 	} else if len(cs) > 0 {
 		return fmt.Errorf("a containerlab lab named %q already exists; choose another --name or remove it", name)
 	}
+	e.noteRecommended(l)
 	// Record the lab before deploying so `mira lab stop` can always find (and clean up) a half-started lab.
 	act := &Active{Lab: l.ID, Name: name, Context: e.Context, Started: e.Now(), RunID: e.Rand(), Hints: map[string]int{}}
 	st.Active[key(e.Context)] = act
 	if err := e.Store.Save(st); err != nil {
 		return err
 	}
+	e.updateProgress(l, func(p *course.Progress) { p.Touch(l, e.Now()) })
 	e.printf("Deploying %s as %q (this can take a minute)...\n", l.ID, name)
 	dir, err := e.extract(l, name, act.RunID)
 	if err == nil && e.Telemetry.Enabled && l.TelemetryEnabled() {
@@ -533,7 +541,7 @@ func (e *Engine) Check(ctx context.Context, task string) (*labspec.Lab, []Result
 	rs := e.runChecks(ctx, l, name, keep)
 	// A cancelled run (Ctrl-C, panel shutdown) holds "context canceled" failures: never record those.
 	if ctx.Err() == nil {
-		if err := e.recordResults(ctx, name, started, rs); err != nil {
+		if err := e.recordResults(ctx, l, name, started, rs); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: could not record check results: %v\n", err)
 		}
 	}
@@ -606,6 +614,7 @@ func (e *Engine) Hint(ctx context.Context, checkID string) error {
 		a.Hints = map[string]int{}
 	}
 	a.Hints[target.ID] = n + 1
+	e.updateProgress(l, func(p *course.Progress) { p.RecordHint(l, target.ID, n+1, e.Now()) })
 	return e.Store.Save(st)
 }
 
@@ -627,7 +636,9 @@ func (e *Engine) Reset(ctx context.Context) error {
 	a.RunID = e.Rand()
 	a.Hints = map[string]int{}
 	a.Results = nil
+	a.Demo = nil
 	a.Started = e.Now()
+	e.updateProgress(l, func(p *course.Progress) { p.Touch(l, e.Now()) })
 	if err := e.Store.Save(st); err != nil {
 		return err
 	}
@@ -717,6 +728,10 @@ func (e *Engine) Stop(ctx context.Context, force bool) error {
 			_ = emptyDir(dir)
 		}
 	}
+	if t := unfinishedTask(l, a); t != "" {
+		e.printf("%s is unfinished; resume restarts it from the beginning.\n", t)
+	}
+	e.updateProgress(l, func(p *course.Progress) { p.Touch(l, e.Now()) })
 	delete(st.Active, key(e.Context))
 	if err := e.Store.Save(st); err != nil {
 		return err

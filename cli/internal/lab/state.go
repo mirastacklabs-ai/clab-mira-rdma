@@ -11,7 +11,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+
+	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/course"
+	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/labspec"
 )
 
 // Active is the running lab of one docker context.
@@ -25,6 +29,11 @@ type Active struct {
 
 	// Results holds the last result of every check that has run (P5, D71); absent in older state files.
 	Results map[string]CheckRecord `json:"results,omitempty"`
+
+	// Demo holds the tasks whose demonstration window is open (task id -> true): passes there are "assisted".
+	Demo map[string]bool `json:"demo,omitempty"`
+	// Replaying is set while a resume replays earlier work: passes are "replayed".
+	Replaying bool `json:"replaying,omitempty"`
 
 	Telemetry  bool   `json:"telemetry,omitempty"`   // started with the vm and grafana nodes (P5)
 	GrafanaURL string `json:"grafana_url,omitempty"` // where Grafana answers on the machine running mira
@@ -127,7 +136,7 @@ func (a *Active) setResults(rs []Result, now time.Time) {
 // recordResults stores rs under the lab named name: it re-reads the state under the lock so a concurrent writer
 // (the panel and the CLI, or a hint) is not overwritten, and skips silently if that lab is gone or was reset since
 // the run began (started identifies the instance).
-func (e *Engine) recordResults(ctx context.Context, name string, started time.Time, rs []Result) error {
+func (e *Engine) recordResults(ctx context.Context, l *labspec.Lab, name string, started time.Time, rs []Result) error {
 	unlock, err := e.lock(ctx)
 	if err != nil {
 		return err
@@ -142,5 +151,96 @@ func (e *Engine) recordResults(ctx context.Context, name string, started time.Ti
 		return nil // gone, or reset/restarted since the checks began: they ran against the old instance
 	}
 	a.setResults(rs, e.Now())
+	e.updateProgress(l, func(p *course.Progress) {
+		for _, r := range rs {
+			if r.Errored {
+				continue
+			}
+			ck := checkByID(l, r.ID)
+			if ck == nil {
+				continue
+			}
+			p.RecordCheck(l, r.ID, r.Pass, e.markBy(a, ck.Task), e.Now())
+		}
+	})
 	return e.Store.Save(st)
+}
+
+// markBy says who earns a pass of a check of the task: a replay or an open demonstration window means the learner
+// did not do it alone.
+func (e *Engine) markBy(a *Active, task string) course.By {
+	switch {
+	case a.Replaying:
+		return course.ByReplayed
+	case a.Demo[task]:
+		return course.ByAssisted
+	}
+	return course.ByLearner
+}
+
+func (e *Engine) warnf(format string, args ...any) {
+	w := e.Err
+	if w == nil {
+		w = os.Stderr
+	}
+	_, _ = fmt.Fprintf(w, format, args...)
+}
+
+// updateProgress loads the progress file, applies f, refreshes and saves it. The caller holds the engine lock.
+// A load or save problem is warned about once per Engine and never fails the lab command.
+func (e *Engine) updateProgress(l *labspec.Lab, f func(p *course.Progress)) {
+	if e.Progress == nil {
+		return
+	}
+	p, err := e.Progress.Load()
+	if err == nil {
+		f(p)
+		p.Refresh(l)
+		if !p.ReadOnly { // a newer mira's file is never overwritten
+			err = e.Progress.Save(p)
+		}
+	}
+	if err != nil && !e.warned {
+		e.warned = true
+		e.warnf("warning: progress not recorded: %v\n", err)
+	}
+}
+
+// noteRecommended prints which earlier labs the learner is advised to do first (advisory: the lab still starts).
+func (e *Engine) noteRecommended(l *labspec.Lab) {
+	if e.Progress == nil || len(l.Requires) == 0 {
+		return
+	}
+	p, err := e.Progress.Load()
+	if err != nil {
+		return // updateProgress reports it
+	}
+	for _, ml := range course.BuildMap(e.Labs, p).Labs {
+		if ml.ID == l.ID && len(ml.RecommendedFirst) > 0 {
+			e.printf("Recommended first: %s (not required)\n", strings.Join(ml.RecommendedFirst, ", "))
+		}
+	}
+}
+
+// unfinishedTask returns the lab's current task when some but not all of its checks passed in the last results.
+func unfinishedTask(l *labspec.Lab, a *Active) string {
+	for _, t := range l.Tasks {
+		pass, total := 0, 0
+		for _, c := range l.Checks {
+			if c.Task != t.ID {
+				continue
+			}
+			total++
+			if a.Results[c.ID].Pass {
+				pass++
+			}
+		}
+		if pass < total {
+			if pass > 0 {
+				return t.ID
+			}
+			return ""
+		}
+	}
+	return ""
 }

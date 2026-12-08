@@ -104,7 +104,8 @@ func (e *Engine) HintText(ctx context.Context, checkID string) (string, error) {
 	var b cappedBuf
 	c := *e
 	c.Out = &b
-	err := c.Hint(ctx, checkID)
+	err := c.Hint(ctx, checkID) // records the hint in progress like `mira lab hint`
+	e.warned = c.warned
 	return b.String(), err
 }
 

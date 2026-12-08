@@ -19,6 +19,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/course"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/lab"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/labspec"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/panel"
@@ -49,7 +50,7 @@ func newLab(out io.Writer, tty bool) *cobra.Command {
 			SwitchImage: runner.SwitchImage(version, os.Getenv), IbsimImage: runner.IbsimImage(version, os.Getenv), PortSpeed: runner.PortSpeed(ctx, os.Getenv),
 			TimeScale: runner.TimeScale(ctx, os.Getenv), StallMs: runner.StallMs(ctx, os.Getenv)}
 		return &lab.Engine{
-			Labs: all, Exec: d, Clab: d, Store: lab.Store{Path: filepath.Join(home, "state.json")}, Home: home, Context: ctx,
+			Labs: all, Exec: d, Clab: d, Store: lab.Store{Path: filepath.Join(home, "state.json")}, Progress: &course.File{Path: filepath.Join(home, "progress.json")}, Home: home, Context: ctx,
 			Telemetry: lab.TelemetryConfig{Getenv: os.Getenv, Dashboards: dashboards()},
 			Out:       out, Color: tty && !noColor,
 			Now: time.Now, Sleep: time.Sleep, Rand: randSuffix, Confirm: confirm,
