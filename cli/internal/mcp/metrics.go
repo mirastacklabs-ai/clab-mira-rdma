@@ -24,6 +24,12 @@ const (
 
 var now = time.Now
 
+// metricsClient never follows redirects: the proxy answers directly, and a redirect could point off the loopback.
+var metricsClient = &http.Client{
+	Timeout:       metricsTimeout,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 // queryMetrics runs a PromQL query through the lab's Grafana datasource proxy.
 func (t *tutor) queryMetrics(ctx context.Context, in metricsInput) (string, error) {
 	if strings.TrimSpace(in.Query) == "" {
@@ -56,7 +62,7 @@ func (t *tutor) queryMetrics(ctx context.Context, in metricsInput) (string, erro
 	if err != nil {
 		return "", err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := metricsClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("telemetry query failed: %w", err)
 	}

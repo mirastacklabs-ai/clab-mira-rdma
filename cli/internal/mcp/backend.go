@@ -287,7 +287,17 @@ func (b *EngineBackend) LabInfo(id, part string) (string, error) {
 		}
 		return string(data), nil
 	case "tasks":
-		return tasksText(l), nil
+		var d *lab.StatusDoc
+		if b.NewEngine != nil {
+			if doc, err := b.StatusDoc(); err == nil && doc.Lab == l.ID {
+				d = doc
+			}
+		}
+		var p *course.Progress
+		if d == nil && b.Progress != nil {
+			p, _ = b.Progress.Load()
+		}
+		return tasksText(l, d, p), nil
 	case "teacher":
 		data, err := fs.ReadFile(l.FS, labspec.TeacherFile)
 		if err != nil {
@@ -306,19 +316,64 @@ func (b *EngineBackend) LabInfo(id, part string) (string, error) {
 	return "", fmt.Errorf("unknown part %q (use readme, tasks, teacher or real-vs-modelled)", part)
 }
 
-// tasksText lists a lab's tasks and checks (the manifest; live results come from lab_status).
-func tasksText(l *labspec.Lab) string {
+// tasksText lists a lab's tasks and checks with their status: the last results and hints of the active lab d, else
+// the remembered course progress p, else "not running".
+func tasksText(l *labspec.Lab, d *lab.StatusDoc, p *course.Progress) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "# %s: %s\n", l.ID, l.Title)
+	live := map[string]lab.CheckDoc{}
+	var lp *course.LabProgress
+	switch {
+	case d != nil:
+		fmt.Fprintf(&sb, "\nStatus: running as %s; current task: %s.\n", d.Name, orNone(d.CurrentTask))
+		for _, t := range d.Tasks {
+			for _, c := range t.Checks {
+				live[c.ID] = c
+			}
+		}
+	case p != nil && p.Labs[l.ID] != nil:
+		lp = p.Labs[l.ID]
+		fmt.Fprintf(&sb, "\nStatus: not running; remembered progress (%s), current task: %s.\n", lp.Status, orNone(lp.CurrentTask))
+	default:
+		sb.WriteString("\nStatus: not running.\n")
+	}
 	for _, t := range l.Tasks {
 		fmt.Fprintf(&sb, "\n## %s: %s\n", t.ID, t.Title)
 		for _, c := range l.Checks {
-			if c.Task == t.ID {
-				fmt.Fprintf(&sb, "- %s: %s (%d hints)\n", c.ID, c.Desc, len(c.Hints))
+			if c.Task != t.ID {
+				continue
+			}
+			fmt.Fprintf(&sb, "- %s: %s", c.ID, c.Desc)
+			switch cd, ok := live[c.ID]; {
+			case d != nil && ok:
+				fmt.Fprintf(&sb, " [%s", cd.Result)
+				if cd.Reason != "" && cd.Result != lab.ResultPass {
+					fmt.Fprintf(&sb, ": %s", cd.Reason)
+				}
+				fmt.Fprintf(&sb, "] (hints %d/%d)\n", cd.Hints, cd.HintsTotal)
+			case lp != nil && lp.Checks[c.ID] != nil:
+				cp := lp.Checks[c.ID]
+				state := "not passed"
+				if cp.Passed != nil {
+					state = "passed"
+					if cp.By != "" {
+						state += " by " + string(cp.By)
+					}
+				}
+				fmt.Fprintf(&sb, " [%s] (hints %d/%d)\n", state, cp.Hints, len(c.Hints))
+			default:
+				fmt.Fprintf(&sb, " [not run] (hints 0/%d)\n", len(c.Hints))
 			}
 		}
 	}
 	return sb.String()
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
 }
 
 var headingRe = regexp.MustCompile(`^(#{1,6})\s+(.*?)\s*#*\s*$`)

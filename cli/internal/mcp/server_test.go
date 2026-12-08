@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -191,16 +193,27 @@ func TestToolsNeverWriteStdout(t *testing.T) {
 }
 
 func TestProgressForwarded(t *testing.T) {
+	var mu sync.Mutex
 	var lines []string
+	got := make(chan struct{}, 8)
 	cs := connect(t, newFake(), &mcp.ClientOptions{ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
+		mu.Lock()
 		lines = append(lines, r.Params.Message)
+		mu.Unlock()
+		got <- struct{}{}
 	}})
 	params := &mcp.CallToolParams{Name: "start_lab", Arguments: map[string]any{"lab": "m3"}}
 	params.SetProgressToken("tok")
 	if _, err := cs.CallTool(context.Background(), params); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(100 * time.Millisecond)
+	select {
+	case <-got:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no progress notification within 5s")
+	}
+	mu.Lock()
+	defer mu.Unlock()
 	if len(lines) != 1 || lines[0] != "deploying m3" {
 		t.Fatalf("progress lines %v", lines)
 	}
@@ -376,5 +389,22 @@ func TestRealVsModelled(t *testing.T) {
 	}
 	if _, ok := RealVsModelled("# T\n## Other\n"); ok {
 		t.Fatal("found a section that is not there")
+	}
+}
+
+func TestQueryMetricsDoesNotFollowRedirects(t *testing.T) {
+	var hit atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hit.Store(true) }))
+	defer target.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/x", http.StatusFound)
+	}))
+	defer srv.Close()
+	f := newFake()
+	f.grafana = srv.URL
+	cs := connect(t, f, nil)
+	out, isErr := call(t, cs, "query_metrics", map[string]any{"query": "up"})
+	if !isErr || hit.Load() {
+		t.Fatalf("redirect followed or accepted: hit=%v out=%q err=%v", hit.Load(), out, isErr)
 	}
 }
