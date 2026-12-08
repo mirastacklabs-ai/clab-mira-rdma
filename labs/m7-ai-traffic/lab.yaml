@@ -345,7 +345,7 @@ solution:
       mira-cli show pfc counters --json > /root/results/t2_over_pfc.json; mira-cli show queue counters --json > /root/results/t2_over_q.json
 
   - node: leaf1
-    task: t2
+    task: t3
     timeout: 60s
     cmd: |-
       mira-cli config save >/dev/null
