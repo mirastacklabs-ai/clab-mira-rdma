@@ -312,6 +312,20 @@ Inherited flags:
 | `--context` | docker context (default: $MIRA_DOCKER_CONTEXT, colima-mira on macOS) |
 | `--no-color` | disable colored output |
 
+### `mira mcp`
+
+Serve the lab tutor over MCP (stdio) for an AI harness
+
+```text
+mira mcp [flags]
+```
+
+Flags:
+
+| Flag | Meaning |
+|---|---|
+| `--context` | docker context (default: $MIRA_DOCKER_CONTEXT, colima-mira on macOS) |
+
 ### `mira version`
 
 Print the mira version

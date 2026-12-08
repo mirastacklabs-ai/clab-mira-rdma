@@ -232,7 +232,7 @@ HOST_OS      := $(shell uname -s | tr '[:upper:]' '[:lower:]')
 HOST_ARCH    := $(shell uname -m | sed -e 's/^aarch64$$/arm64/' -e 's/^x86_64$$/amd64/')
 MIRA_BIN     := cli/bin/mira-$(HOST_OS)-$(HOST_ARCH)
 
-.PHONY: mira-host-bin labs-verify
+.PHONY: mira-host-bin mira-mcp-it-bin labs-verify mcp-it
 
 # D21: swd binaries for both arches are cross-compiled once in the arm64 dev image on the `colima` context (no Rust
 # under QEMU); each VM then builds mira-switch from them (BIN=prebuilt).
@@ -248,6 +248,10 @@ mira-host-bin: _need-cli ## Build only the mira binary for this host (cli/bin/mi
 	@echo "build mira-$(HOST_OS)-$(HOST_ARCH)"
 	$(GO_RUN) -e CGO_ENABLED=0 -e GOOS=$(HOST_OS) -e GOARCH=$(HOST_ARCH) $(GO_IMAGE) \
 	  go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$(VERSION)" -o bin/mira-$(HOST_OS)-$(HOST_ARCH) ./cmd/mira
+
+mira-mcp-it-bin: _need-cli ## Build the dev-only MCP gate client for this host (cli/bin/mira-mcp-it-<os>-<arch>); never released
+	$(GO_RUN) -e CGO_ENABLED=0 -e GOOS=$(HOST_OS) -e GOARCH=$(HOST_ARCH) $(GO_IMAGE) \
+	  go build -trimpath -buildvcs=false -o bin/mira-mcp-it-$(HOST_OS)-$(HOST_ARCH) ./cmd/mira-mcp-it
 
 labs-verify: mira-host-bin swd-dist-colima rp-dist-colima ibfab-dist-colima ## Build mira-host, mira-switch and mira-ibsim in one lab VM (MIRA_ARCH=aarch64|x86_64) and run `mira lab verify --all` there
 	@command -v colima >/dev/null || { echo "labs-verify: colima not found on PATH"; exit 1; }; \
@@ -287,7 +291,13 @@ traffic-it: swd-dist-colima rp-dist-colima ## P6 traffic gate: every mira-traffi
 	  && docker --context colima-$$p build $(SWITCH_BUILD) \
 	  && env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) DOCKER="docker --context colima-$$p" validation/p6-traffic/traffic-it.sh
 
-smoke-all: mira-host-bin swd-dist-colima rp-dist-colima ibfab-dist-colima ## Per existing lab VM, legs in parallel: build mira-host, mira-switch and mira-ibsim, P0 smoke, swd-it, rp-it, obs-it, traffic-it, `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1; logs in .smoke/)
+mcp-it: mira-host-bin mira-mcp-it-bin ## P8 tutor gate: `mira mcp` drives m0 through the tutor tools (start, check, hint, show, demo, redo, stop, resume) in one lab VM (MIRA_ARCH=aarch64|x86_64)
+	@case "$(MIRA_ARCH)" in aarch64) p=mira;; x86_64) p=mira-amd64;; *) echo "mcp-it: unknown MIRA_ARCH $(MIRA_ARCH)"; exit 2;; esac; \
+	env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) vm/colima/mira-vm.sh up \
+	  && docker --context colima-$$p build $(HOST_BUILD) \
+	  && env -u MIRA_PROFILE MIRA_ARCH=$(MIRA_ARCH) MIRA_BIN=$(CURDIR)/$(MIRA_BIN) MIRA_MCP_IT_BIN=$(CURDIR)/cli/bin/mira-mcp-it-$(HOST_OS)-$(HOST_ARCH) DOCKER="docker --context colima-$$p" validation/p8-tutor/mcp-it.sh
+
+smoke-all: mira-host-bin mira-mcp-it-bin swd-dist-colima rp-dist-colima ibfab-dist-colima ## Per existing lab VM, legs in parallel: build mira-host, mira-switch and mira-ibsim, P0 smoke, swd-it, rp-it, obs-it, traffic-it, mcp-it, `mira lab verify --all` (SMOKE_ARCHES, SMOKE_ALLOW_EMPTY=1; logs in .smoke/)
 	@command -v colima >/dev/null || { echo "smoke-all: colima not found on PATH"; exit 1; }; \
 	rc=0; ran=0; summary=""; legs=""; mkdir -p .smoke; \
 	leg() { a=$$1; p=$$2; r=.smoke/$$a.res; printf "" > $$r; \
@@ -305,6 +315,8 @@ smoke-all: mira-host-bin swd-dist-colima rp-dist-colima ibfab-dist-colima ## Per
 	    then echo "$$a obs-it: PASS" >> $$r; else echo "$$a obs-it: FAIL" >> $$r; fi; \
 	    if env -u MIRA_PROFILE MIRA_ARCH=$$a DOCKER="docker --context colima-$$p" validation/p6-traffic/traffic-it.sh; \
 	    then echo "$$a traffic-it: PASS" >> $$r; else echo "$$a traffic-it: FAIL" >> $$r; fi; \
+	    if env -u MIRA_PROFILE MIRA_ARCH=$$a MIRA_BIN=$(CURDIR)/$(MIRA_BIN) MIRA_MCP_IT_BIN=$(CURDIR)/cli/bin/mira-mcp-it-$(HOST_OS)-$(HOST_ARCH) DOCKER="docker --context colima-$$p" validation/p8-tutor/mcp-it.sh; \
+	    then echo "$$a mcp-it: PASS" >> $$r; else echo "$$a mcp-it: FAIL" >> $$r; fi; \
 	    if MIRA_HOST_IMAGE=$(MIRA_HOST_IMAGE) MIRA_SWITCH_IMAGE=$(MIRA_SWITCH_IMAGE) MIRA_IBSIM_IMAGE=$(MIRA_IBSIM_IMAGE) $(MIRA_BIN) lab verify --all --verbose --context colima-$$p; \
 	    then echo "$$a labs:  PASS" >> $$r; else echo "$$a labs:  FAIL" >> $$r; fi; \
 	  else echo "$$a smoke: FAIL" >> $$r; echo "$$a labs:  NOT RUN (smoke failed)" >> $$r; fi; }; \

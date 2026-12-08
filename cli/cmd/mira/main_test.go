@@ -3,8 +3,11 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"runtime"
 	"strings"
@@ -57,5 +60,44 @@ func TestVersion(t *testing.T) {
 	want := "dev\ncommit: none\ndate: unknown\ngo: " + runtime.Version() + "\n"
 	if err != nil || out != want {
 		t.Errorf("out=%q err=%v", out, err)
+	}
+}
+
+func TestMCPCommandServesInitialize(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("MIRA_HOME", home+"/mira")
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	root := newRoot(stubProbe{"linux"}, outW, false)
+	root.SetIn(inR)
+	root.SetArgs([]string{"mcp"})
+	done := make(chan error, 1)
+	go func() { err := root.Execute(); _ = inR.Close(); _ = outW.Close(); done <- err }()
+
+	init := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}` + "\n"
+	if _, err := io.WriteString(inW, init); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(outR).ReadBytes('\n')
+	if err != nil {
+		t.Fatalf("no response: %v", err)
+	}
+	var resp struct {
+		Result struct {
+			ServerInfo   struct{ Name string } `json:"serverInfo"`
+			Instructions string                `json:"instructions"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(line, &resp); err != nil {
+		t.Fatalf("bad frame %q: %v", line, err)
+	}
+	if resp.Result.ServerInfo.Name != "mira" || resp.Result.Instructions == "" {
+		t.Errorf("serverInfo.name = %q, instructions empty = %v", resp.Result.ServerInfo.Name, resp.Result.Instructions == "")
+	}
+	_ = inW.Close()
+	go func() { _, _ = io.Copy(io.Discard, outR) }()
+	if err := <-done; err != nil {
+		t.Errorf("mcp exited with %v", err)
 	}
 }
