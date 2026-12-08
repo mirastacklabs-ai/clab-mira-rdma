@@ -136,10 +136,15 @@ with rulings and deferred minors; briefs/reports/review diffs beside it. Trust t
      with unchanged files: treated as flakes, root cause not found). Commits are on `p8-tutor` (`88542eb`, `c863cd0`);
      worktree `p8-t5` removed. **Still needs its task review** (diff `dfea8d8..` the two commits, lab.yaml only; report
      `.superpowers/sdd/p8-tutor-plan/task-5-report.md`).
-   - **T13 step 1, agent role-play** (main checkout, Opus): tutor via `claude -p` + `mira mcp` on M0, M3, M10 (arm64);
-     tunes `cli/internal/mcp/teacher/instructions.md`, `prompts/*.md`, teacher notes; commits
-     `mcp: tune tutor persona from role-play (D91)`. Report `.superpowers/sdd/p8-tutor-plan/task-13-roleplay-report.md`,
-     transcripts in `roleplay/`. It reports product bugs but does not fix Go code: triage them.
+   - **T13 step 1 (role-play) done:** M0/M3/M10 role-played with resume; persona tuned in `22ee800` (instructions,
+     start/stuck/explain prompts, M10 teacher note, `.markdownlint-cli2.yaml` ignores, which also fixes the prompts
+     MD041 lint). Needs its review. Report `.superpowers/sdd/p8-tutor-plan/task-13-roleplay-report.md` (exact repros).
+     **Product bugs to fix before release** (Go, brief + Sonnet + review):
+     P1 `apply` puts the assisted mark on the first unfinished task, not the task being shown (M3: apply for t2 marked
+     t1); P2 `apply` doesn't count the task's hints as revealed (spec §7; only `DemoFix` does); P3 after `resume`,
+     `lab_info`/`lab_status` show hints 0/N while progress.json has the real counts; P3 `show` refuses `cat` of two
+     files; P3 `mira-cli … --help` not on the `show` allowlist (tutor fell back to assisted `apply`). Doc nit: lab
+     READMEs give `docker exec` without `--context colima-mira` on macOS.
    - Check: `ps -axo pid,etime,command | grep -E "claude -p|run.sh|mira mcp|caffeinate"`, `docker --context colima-mira ps`,
      `docker --context colima-mira-amd64 ps`, `git log --oneline -5`, the report files.
 3. **New request (user, 2026-12-08): rebrand the web UI** (`mira lab panel`, incl. the course view; `cli/internal/panel`,
@@ -147,16 +152,14 @@ with rulings and deferred minors; briefs/reports/review diffs beside it. Trust t
    site (its CSS: font families, colour tokens) first; keep everything local (no CDN fonts at runtime — vendor the font
    files if the licence allows, else a system fallback stack); keep contrast WCAG AA; retake the panel screenshots
    (docs + `.superpowers/sdd/p8-tutor-plan/task-11-course-view.png`). Brief, implement (Sonnet), review, screenshot.
-4. **Remaining, in order:** T5 finish → review T13 role-play diff → branding task → final whole-branch review (Opus;
+4. **Remaining, in order:** T5 review → T13 role-play review → fix the role-play product bugs → branding task → final whole-branch review (Opus;
    triage the deferred minors in the ledger, incl. T2 `Refresh` overwriting `LabDigest`, MCP start_lab always with
    telemetry) → `caffeinate -i make smoke-all` (both VMs, every leg incl. `mcp-it`) → **user's real session (D91)**
    in Claude Code, recorded; transcript into the README placeholder, recording into `docs/tutor.md`, Claude Code marked
    tested → PR, CI, merge (user OK), tag `v1.1.0`, verify release → update this file and plan §8 → clean workspace.
 5. **Goal:** public announcement on social networks as soon as possible. Estimate from 17:40: ~4–5 h of agent time
    plus the user's session; the branding task adds ~1 h.
-6. **Known lint failure:** `make lint-md` flags `cli/internal/mcp/teacher/prompts/*.md` (MD041, prompt files have no
-   heading): exclude that dir in the markdownlint config, then re-run `lint-md` before the gate.
-7. **Lessons:** the Mac slept and stalled the amd64 VM (M6); run long gates under `caffeinate -i`. Worktree isolation
+6. **Lessons:** the Mac slept and stalled the amd64 VM (M6); run long gates under `caffeinate -i`. Worktree isolation
    from the Agent tool bases on `main`, not `p8-tutor`: create worktrees manually from `p8-tutor`.
 
 Kickoff prompt for the new chat:
