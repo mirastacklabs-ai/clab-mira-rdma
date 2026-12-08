@@ -637,6 +637,7 @@ func (e *Engine) Reset(ctx context.Context) error {
 	a.Hints = map[string]int{}
 	a.Results = nil
 	a.Demo = nil
+	a.Replaying = false
 	a.Started = e.Now()
 	e.updateProgress(l, func(p *course.Progress) { p.Touch(l, e.Now()) })
 	if err := e.Store.Save(st); err != nil {

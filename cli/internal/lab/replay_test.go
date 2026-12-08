@@ -346,3 +346,24 @@ func TestApplyRejectsUnknownNode(t *testing.T) {
 		t.Fatalf("demo %v", st.Active["ctx"].Demo)
 	}
 }
+
+func TestResetClearsStaleReplaying(t *testing.T) {
+	h, f, _ := taggedHarness(t)
+	ctx := context.Background()
+	if err := h.e.Start(ctx, "t0-fixture", ""); err != nil {
+		t.Fatal(err)
+	}
+	setActive(t, h, func(a *Active) { a.Replaying = true }) // as left by a killed replay
+	if err := h.e.Reset(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.e.Solution(ctx, true, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.e.Check(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if by := loadProg(t, f).Labs["t0-fixture"].Checks["t1-ping"].By; by != course.ByLearner {
+		t.Fatalf("by %s, want learner", by)
+	}
+}
