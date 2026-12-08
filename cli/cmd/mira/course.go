@@ -26,6 +26,8 @@ type courseBackend interface {
 	Resume(ctx context.Context, labID string) (string, error)
 	RedoTask(ctx context.Context, task string) error
 	ForgetProgress(ctx context.Context, labID string) error
+	// ActiveLab is the id of the lab that is running now (after Resume: the one it started).
+	ActiveLab() (string, error)
 	Confirm(prompt string) bool
 }
 
@@ -37,6 +39,13 @@ func (b engineBackend) Progress() (*course.Progress, error) {
 		return course.NewProgress(), nil
 	}
 	return b.Engine.Progress.Load()
+}
+func (b engineBackend) ActiveLab() (string, error) {
+	d, err := b.StatusDoc()
+	if err != nil {
+		return "", err
+	}
+	return d.Lab, nil
 }
 func (b engineBackend) Confirm(p string) bool { return b.Engine.Confirm != nil && b.Engine.Confirm(p) }
 
@@ -103,7 +112,11 @@ func newCourseWith(out io.Writer, backend func() (courseBackend, error), flags f
 			if err != nil {
 				return err
 			}
-			return writeResumed(out, b.Labs(), id, task)
+			active, err := b.ActiveLab()
+			if err != nil {
+				return err
+			}
+			return writeResumed(out, b.Labs(), active, task)
 		})}
 
 	redo := &cobra.Command{Use: "redo <task>", Short: "Reset the active lab and redo a task from a clean state", Args: cobra.ExactArgs(1),
@@ -159,10 +172,14 @@ func newCourseWith(out io.Writer, backend func() (courseBackend, error), flags f
 	return root
 }
 
-// writeResumed prints where a resume landed. With no lab given the engine picked one, so look the task up by id.
+// writeResumed prints where a resume landed, on the lab that is now active.
 func writeResumed(out io.Writer, labs []*labspec.Lab, labID, task string) error {
+	if task == "" {
+		_, err := fmt.Fprintf(out, "Resumed %s: every task is already done\n", labID)
+		return err
+	}
 	for _, l := range labs {
-		if labID != "" && l.ID != labID {
+		if l.ID != labID {
 			continue
 		}
 		for _, t := range l.Tasks {
@@ -172,7 +189,7 @@ func writeResumed(out io.Writer, labs []*labspec.Lab, labID, task string) error 
 			}
 		}
 	}
-	_, err := fmt.Fprintf(out, "Resumed %s: every task is already done\n", labID)
+	_, err := fmt.Fprintf(out, "Resumed %s at %s\n", labID, task)
 	return err
 }
 

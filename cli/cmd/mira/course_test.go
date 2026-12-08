@@ -23,6 +23,8 @@ type fakeBackend struct {
 	confirm bool
 	asked   string
 	resumed string
+	started string
+	landing string
 	redone  string
 }
 
@@ -30,8 +32,13 @@ func (f *fakeBackend) Labs() []*labspec.Lab                { return f.labs }
 func (f *fakeBackend) Progress() (*course.Progress, error) { return f.file.Load() }
 func (f *fakeBackend) Resume(_ context.Context, id string) (string, error) {
 	f.resumed = id
-	return "t3", nil
+	f.started = id
+	if id == "" {
+		f.started = "m5-ecn-dcqcn" // the engine picks the lab itself
+	}
+	return f.landing, nil
 }
+func (f *fakeBackend) ActiveLab() (string, error)                 { return f.started, nil }
 func (f *fakeBackend) RedoTask(_ context.Context, t string) error { f.redone = t; return nil }
 func (f *fakeBackend) ForgetProgress(_ context.Context, id string) error {
 	p, _ := f.file.Load()
@@ -71,7 +78,7 @@ func courseFixture(t *testing.T) *fakeBackend {
 	if err := f.Save(p); err != nil {
 		t.Fatal(err)
 	}
-	return &fakeBackend{labs: labs, file: f}
+	return &fakeBackend{labs: labs, file: f, landing: "t3"}
 }
 
 func runCourse(t *testing.T, b *fakeBackend, args ...string) (string, error) {
@@ -157,8 +164,15 @@ func TestCourseResumePrintsLanding(t *testing.T) {
 	if err != nil || out != "Resumed m3-pfc-lossless at t3: Size the headroom\n" || b.resumed != "m3-pfc-lossless" {
 		t.Errorf("out=%q err=%v", out, err)
 	}
-	out, _ = runCourse(t, b, "resume") // lab chosen by the engine: found by task id
-	if !strings.HasPrefix(out, "Resumed m3-pfc-lossless at t3:") {
+	// no lab given: the engine picked m5, which shares task ids with m3
+	b.landing = "t1"
+	out, _ = runCourse(t, b, "resume")
+	if out != "Resumed m5-ecn-dcqcn at t1: Size the headroom\n" {
+		t.Errorf("out=%q", out)
+	}
+	b.landing = ""
+	out, _ = runCourse(t, b, "resume")
+	if out != "Resumed m5-ecn-dcqcn: every task is already done\n" {
 		t.Errorf("out=%q", out)
 	}
 }
