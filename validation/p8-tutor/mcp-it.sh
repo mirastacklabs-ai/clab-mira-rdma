@@ -34,15 +34,23 @@ export MIRA_HOME="$HOME/.cache/mira-mcp-it-$$"
 dk() { $DOCKER "$@"; }
 containers() { dk ps -a -q --filter "label=containerlab=$1"; }
 
+for f in "$MIRA" "$IT"; do [[ -x "$f" ]] || { echo "mcp-it: FAIL missing binary $f (run make mira-host-bin mira-mcp-it-bin)"; exit 2; }; done
+# resume deploys under the default name: refuse to run next to a real lab of that name
+if [[ -n "$(containers "$DEFAULT_NAME")" ]]; then
+  echo "mcp-it: FAIL a lab named $DEFAULT_NAME is already running in $CTX"; exit 2
+fi
 # shellcheck disable=SC2329 # invoked by the trap
 cleanup() { # every exit path: stop through mira, then by label, then drop the throwaway state
-  local rc=$? left=0 n ids
+  local rc=$? left=0 n ids rest
   if [[ -x "$MIRA" && -d "$MIRA_HOME" ]]; then "$MIRA" lab stop --force --context "$CTX" >/dev/null 2>&1 || true; fi
   for n in "$NAME" "$DEFAULT_NAME"; do
     ids=$(containers "$n")
     # shellcheck disable=SC2086 # ids is a list of container ids
     [[ -z "$ids" ]] || dk rm -f $ids >/dev/null 2>&1 || true
-    left=$((left + $(containers "$n" | wc -l)))
+    if ! rest=$(dk ps -a -q --filter "label=containerlab=$n" 2>&1); then
+      echo "mcp-it: FAIL cannot query docker for leftover containers: $rest"; rc=1; continue
+    fi
+    left=$((left + $(printf '%s' "$rest" | grep -c .)))
   done
   rm -rf "$MIRA_HOME"
   [[ "$left" == 0 ]] || { echo "mcp-it: FAIL $left containers left"; rc=1; }
@@ -50,11 +58,6 @@ cleanup() { # every exit path: stop through mira, then by label, then drop the t
 }
 trap cleanup EXIT
 
-for f in "$MIRA" "$IT"; do [[ -x "$f" ]] || { echo "mcp-it: FAIL missing binary $f (run make mira-host-bin mira-mcp-it-bin)"; exit 2; }; done
-# resume deploys under the default name: refuse to run next to a real lab of that name
-if [[ -n "$(containers "$DEFAULT_NAME")" ]]; then
-  echo "mcp-it: FAIL a lab named $DEFAULT_NAME is already running in $CTX"; exit 2
-fi
 mkdir -p "$MIRA_HOME"
 
 echo "mcp-it: $ARCH ($CTX), lab $LABID, name $NAME"

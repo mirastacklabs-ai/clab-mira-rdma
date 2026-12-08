@@ -118,8 +118,8 @@ func main() {
 	r := &runner{ctx: ctx, sess: sess, verb: *verbose}
 	step, ferr := r.run(*labID, *name)
 	// Always stop the lab; ignore "no lab" errors.
-	if _, err := r.call("stop_lab", map[string]any{}); err != nil && ferr == nil && !strings.Contains(err.Error(), "no active lab") {
-		fmt.Fprintln(os.Stderr, "mcp-it: final stop_lab:", err)
+	if _, err := r.call("stop_lab", map[string]any{}); err != nil && !strings.Contains(err.Error(), "no active lab") {
+		fmt.Fprintln(os.Stderr, "mcp-it: WARN final stop_lab:", err)
 	}
 	_ = sess.Close()
 	if ferr != nil {
