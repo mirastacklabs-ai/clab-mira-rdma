@@ -1,7 +1,7 @@
 # Handoff
 
-Last updated 2026-12-08. Start here when resuming. **v1.0.0 is released.** **Next is P8 (MCP tutor), in design:**
-start with "Starting P8 (new chat)" below. P7 (ns-3) is deferred until after P8 (D85).
+Last updated 2026-12-08. Start here when resuming. **v1.0.0 is released.** **Next is P8 (MCP tutor), being built:**
+start with "Resuming P8 (new chat)" below. P7 (ns-3) is deferred until after P8 (D85).
 
 ## Task list
 
@@ -20,7 +20,7 @@ Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days again
 | C | Close-out: diagrams refresh, then tag **`v1.0.0`** (D79) | Done, `v1.0.0` | 12-08 | `main` |
 | K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | ~0.5 day after release | — |
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
-| P8 | MCP tutor: the learner's own AI harness becomes a teacher (D85) | **Next: design in progress** (see "Starting P8") | — | — |
+| P8 | MCP tutor: the learner's own AI harness becomes a teacher (D85) | **Building on `p8-tutor`** (see "Resuming P8") | — | — |
 | P7 | ns-3 fidelity: offline mode first (plan §4.4) | Deferred: decide after P8 (D85) | 1–2 wks (offline) | — |
 
 P6 tasks (spec [specs/p6-curriculum.md](specs/p6-curriculum.md) §12), 2026-12-07:
@@ -118,29 +118,52 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
   - Gate: `smoke-all` runs both VMs in parallel (logs in `.smoke/`), M0–M4. Last run 2026-12-05 16:44 and again in
     the pre-push hook at `7e62db8`: all PASS on both arches (11 min). amd64 VM is 10 vCPU.
 
-## Starting P8 (new chat)
+## Resuming P8 (new chat)
 
-Kickoff prompt: "Continue clab-mira-rdma P8 (MCP tutor) design: read CLAUDE.md and docs/handoff.md ('Starting P8'), then continue the design discussion."
+Kickoff prompt: see the end of this section. Branch **`p8-tutor`** (local, **not pushed**), main checkout. Plan
+[specs/p8-tutor-plan.md](specs/p8-tutor-plan.md) (13 tasks), spec [specs/p8-tutor.md](specs/p8-tutor.md) (D85–D91).
+Execution: subagent-driven (superpowers SDD). **Ledger** (git-ignored): `.superpowers/sdd/p8-tutor-plan/progress.md`
+with rulings and deferred minors; briefs/reports/review diffs beside it. Trust the ledger and `git log` over memory.
 
-1. **Decided (user, 2026-12-08, D85):** the project supplies no AI. Learners bring any MCP-capable harness (Claude, Antigravity,
-   VS Code, opencode, …), and with `clab-mira-rdma` it should **feel like a real human teacher is teaching them in the lab**.
-2. **Proposals played back (not yet confirmed):** the teacher ships with the MCP server (server instructions/prompts), not the
-   harness; it is curriculum-aware (current lab, task, failing checks, the lab's concept, real-vs-modelled) and ties counters
-   to concepts; it is Socratic and follows the existing graded hint ladder instead of giving answers; plain MCP, no
-   per-harness plugins.
-3. **Decided: the teacher may demonstrate (option C, user 2026-12-08).** It reads state, checks, counters and configs, runs
-   diagnostics in the lab, and can change config and apply fixes when the learner asks ("show me"), then reset. The
-   design must keep this from turning into the teacher doing the lab: demonstrations happen on request, follow the hint
-   ladder, and the learner still has to pass the checks themselves. Next in the design: approaches (how the MCP server is
-   built and shipped, which tools/resources/prompts), then the spec.
-4. **Building blocks that exist:** `mira lab status --json`; check results in lab state; graded hints (`mira lab hint`) and
-   solutions per check; `mira lab panel` (local page); telemetry in VictoriaMetrics (PromQL); the engine already execs in lab
-   containers (checks). Go CLI in `cli/` (cobra), labs embedded in the binary.
-5. **Decided (user, 2026-12-08):** D86 `mira mcp` built into the Go binary (stdio, in-process engine); D87 local course
-   tracker + visual curriculum map in the panel, `mira course [export]`, resume mid-lab by fast-forward (replay
-   task-tagged solution steps). D88 demos keep config, checks marked assisted, `redo` clears. D89 per-lab `teacher.md`; D90 README/docs headline (tested harnesses only). D91 quality pass: agent role-play, then one real user session. Spec draft `docs/specs/p8-tutor.md` (builder check done); approved (user, 2026-12-08). Plan: `docs/specs/p8-tutor-plan.md` (13 tasks); next: user review + execution method.
-6. **Process:** brainstorming → approaches → design doc (`docs/specs/p8-*.md`, builder check) → user approval → plan → build.
-   Branch `p8-*` off `main`.
+1. **Done, reviewed and integrated on `p8-tutor`** (as of 2026-12-08 ~17:40): T1 labspec task tags/requires/teacher
+   headings; T2 course progress/map/export; T3 engine progress hooks; T4 resume/replay/redo/demo; T6 `mira course`;
+   T7 read-only guard; T8 MCP server (14 tools, resources, prompts, persona); T9 `mira mcp` + `mcp-it` smoke-all leg
+   (`mcp-it: PASS` arm64); T10 teacher.md ×11 + labspec requires them; T11 panel course view; T12 README/docs
+   (`<!-- transcript: D91 real session -->` placeholder still in README). T5 tags for M0–M10 are cherry-picked
+   (`88542eb`, `c863cd0`). `go-test` + `go-lint` green on the combined tree.
+2. **In flight when the old chat ended** (agents finish on their own; check before acting):
+   - **T5 gate** (worktree `.claude/worktrees/p8-t5`, branch `p8-t5`): every lab PASS on arm64; amd64 M0–M5, M7, M9 PASS,
+     **M6 FAIL** (fabric-snap timeout while the Mac slept — likely a stall, rerun alone) and **M8 FAIL** (t1 checks
+     `t1-roce` value 0 / `t1-balance` 0 after its steps — investigate: real tagging bug or QEMU slowness). Logs
+     `.claude/worktrees/p8-t5/.smoke/`, report `.superpowers/sdd/p8-tutor-plan/task-5-report.md`. Any new lab.yaml fix
+     commit there must be reviewed and cherry-picked; then remove the worktree and branch `p8-t5`.
+   - **T13 step 1, agent role-play** (main checkout, Opus): tutor via `claude -p` + `mira mcp` on M0, M3, M10 (arm64);
+     tunes `cli/internal/mcp/teacher/instructions.md`, `prompts/*.md`, teacher notes; commits
+     `mcp: tune tutor persona from role-play (D91)`. Report `.superpowers/sdd/p8-tutor-plan/task-13-roleplay-report.md`,
+     transcripts in `roleplay/`. It reports product bugs but does not fix Go code: triage them.
+   - Check: `ps -axo pid,etime,command | grep -E "claude -p|run.sh|mira mcp|caffeinate"`, `docker --context colima-mira ps`,
+     `docker --context colima-mira-amd64 ps`, `git log --oneline -5`, the report files.
+3. **New request (user, 2026-12-08): rebrand the web UI** (`mira lab panel`, incl. the course view; `cli/internal/panel`,
+   and check `gui/`) to the **MiraStack brand: fonts and colours from https://mirastacklabs.ai, light theme.** Read the
+   site (its CSS: font families, colour tokens) first; keep everything local (no CDN fonts at runtime — vendor the font
+   files if the licence allows, else a system fallback stack); keep contrast WCAG AA; retake the panel screenshots
+   (docs + `.superpowers/sdd/p8-tutor-plan/task-11-course-view.png`). Brief, implement (Sonnet), review, screenshot.
+4. **Remaining, in order:** T5 finish → review T13 role-play diff → branding task → final whole-branch review (Opus;
+   triage the deferred minors in the ledger, incl. T2 `Refresh` overwriting `LabDigest`, MCP start_lab always with
+   telemetry) → `caffeinate -i make smoke-all` (both VMs, every leg incl. `mcp-it`) → **user's real session (D91)**
+   in Claude Code, recorded; transcript into the README placeholder, recording into `docs/tutor.md`, Claude Code marked
+   tested → PR, CI, merge (user OK), tag `v1.1.0`, verify release → update this file and plan §8 → clean workspace.
+5. **Goal:** public announcement on social networks as soon as possible. Estimate from 17:40: ~4–5 h of agent time
+   plus the user's session; the branding task adds ~1 h.
+6. **Lessons:** the Mac slept and stalled the amd64 VM (M6); run long gates under `caffeinate -i`. Worktree isolation
+   from the Agent tool bases on `main`, not `p8-tutor`: create worktrees manually from `p8-tutor`.
+
+Kickoff prompt for the new chat:
+
+> Resume clab-mira-rdma P8 (MCP tutor) execution: read CLAUDE.md, docs/handoff.md ("Resuming P8") and the SDD ledger
+> `.superpowers/sdd/p8-tutor-plan/progress.md`. First check what the T5 gate and T13 role-play agents left (reports,
+> commits, containers, processes), then continue the plan with subagent-driven development, including the MiraStack
+> branding task for the panel UI. Target: announce as soon as possible.
 
 ## Next, in order
 
