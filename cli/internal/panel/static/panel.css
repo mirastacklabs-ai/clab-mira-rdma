@@ -3,8 +3,8 @@
    JetBrains Mono: data (counters, badges, check text, commands). Flat: 1px lines, no shadows. */
 :root {
   color-scheme: light;
-  --bg: #fff; --bg-band: #f6f5f1; --surface: #fff; --ink: #0a0a0a; --text: #1c1c1c; --muted: #5e5e5e; --line: #e4e2dc;
-  --accent: #00695f; --signal: #ff671f; --logo-teal: #007a6e;
+  --bg: #fff; --bg-band: #f6f5f1; --surface: #fff; --ink: #0a0a0a; --text: #1c1c1c; --muted: #5e5e5e; --line: #e4e2dc; --rule: #8a8a8a;
+  --accent: #00695f; --signal: #ff671f;
   --ok: #17692f; --bad: #b3261e; --warn: #8a5300; --unk: #5e5e5e;
   --errbg: #fdecea; --errfg: #8c1d18; --accent-bg: #e6f2f0; --ok-bg: #e3f1e6;
   --display: Oswald, "Arial Narrow", Arial, sans-serif; --sans: var(--display);
@@ -51,10 +51,10 @@ iframe { width: 100%; height: calc(100vh - 110px); border: 1px solid var(--line)
 #course-summary span { color: var(--muted); font: 400 13px var(--mono); text-transform: none; letter-spacing: 0; }
 #map { position: relative; }
 #edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-#edges path { fill: none; stroke: var(--line); stroke-width: 2; }
+#edges path { fill: none; stroke: var(--rule); stroke-width: 2; }
 #edges path.dashed { stroke-dasharray: 5 4; stroke: var(--warn); }
 #nodes { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 34px 22px; }
-.node { text-align: left; display: block; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; border-left-width: 5px; text-transform: none; letter-spacing: 0; font: 400 15px/1.4 var(--sans); color: var(--text); }
+.node { text-align: left; display: block; padding: 10px 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; border-left-width: 5px; text-transform: none; letter-spacing: 0; font: 400 15px/1.4 var(--sans); color: var(--text); }
 .node:hover { border-color: var(--accent); background: var(--surface); }
 .node[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 -3px 0 var(--signal); }
 .node.done { border-left-color: var(--ok); }
@@ -65,7 +65,7 @@ iframe { width: 100%; height: calc(100vh - 110px); border: 1px solid var(--line)
 .glyph { font-size: 16px; line-height: 1; }
 .done .glyph { color: var(--ok); } .in_progress .glyph { color: var(--accent); } .not_started .glyph { color: var(--unk); }
 .diamond { color: var(--warn); margin-left: 4px; }
-progress { width: 100%; height: 6px; appearance: none; border: 0; border-radius: 2px; background: var(--line); display: block; }
+progress { width: 100%; height: 6px; appearance: none; border: 0; border-radius: 2px; background: var(--line); box-shadow: 0 0 0 1px var(--rule); display: block; }
 progress::-webkit-progress-bar { background: var(--line); border-radius: 2px; }
 progress::-webkit-progress-value { background: var(--accent); border-radius: 2px; }
 progress::-moz-progress-bar { background: var(--accent); border-radius: 2px; }
