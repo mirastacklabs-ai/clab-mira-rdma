@@ -30,6 +30,7 @@ type fake struct {
 	applied []string
 	busy    bool
 	info    map[string]string
+	hintAll bool
 }
 
 func (f *fake) StatusDoc() (*lab.StatusDoc, error) {
@@ -48,7 +49,10 @@ func (f *fake) Course() (course.Map, error) { return course.Map{Total: 11, Done:
 func (f *fake) Check(context.Context, string) (string, error) {
 	return "pass c1", nil
 }
-func (f *fake) HintText(context.Context, string) (string, error) { return "hint 1", nil }
+func (f *fake) HintText(_ context.Context, _ string, all bool) (string, error) {
+	f.hintAll = all
+	return "hint 1", nil
+}
 func (f *fake) LabInfo(id, part string) (string, error) {
 	if s, ok := f.info[id+"/"+part]; ok {
 		return s, nil
@@ -408,5 +412,32 @@ func TestQueryMetricsDoesNotFollowRedirects(t *testing.T) {
 	out, isErr := call(t, cs, "query_metrics", map[string]any{"query": "up"})
 	if !isErr || hit.Load() {
 		t.Fatalf("redirect followed or accepted: hit=%v out=%q err=%v", hit.Load(), out, isErr)
+	}
+}
+
+func TestNextHintAllArgument(t *testing.T) {
+	f := newFake()
+	cs := connect(t, f, nil)
+	if _, isErr := call(t, cs, "next_hint", map[string]any{"check": "c1"}); isErr || f.hintAll {
+		t.Fatalf("plain next_hint: all=%v err=%v", f.hintAll, isErr)
+	}
+	if _, isErr := call(t, cs, "next_hint", map[string]any{"check": "c1", "all": true}); isErr || !f.hintAll {
+		t.Fatalf("next_hint all: all=%v err=%v", f.hintAll, isErr)
+	}
+}
+
+func TestPersonaCallsNextHintAllBeforeTheWholeAnswer(t *testing.T) {
+	cs := connect(t, newFake(), nil)
+	ins := cs.InitializeResult().Instructions
+	if !strings.Contains(ins, "`all: true`") {
+		t.Error("persona rule 6 must tell the tutor to call next_hint with all: true")
+	}
+	for _, bad := range []string{"cannot run anything on your host", "never on their machine"} {
+		if strings.Contains(ins, bad) {
+			t.Errorf("persona still says %q", bad)
+		}
+	}
+	if !strings.Contains(ins, "privileged") {
+		t.Error("persona must state the real apply boundary")
 	}
 }

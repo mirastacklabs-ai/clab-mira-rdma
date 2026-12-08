@@ -45,15 +45,27 @@ func setActive(t *testing.T, h *harness, fn func(a *Active)) {
 	}
 }
 
+// applyRaw runs the lab's solution steps like a learner typing them: no demonstration window opens (unlike
+// Solution(apply)).
+func applyRaw(t *testing.T, h *harness) {
+	t.Helper()
+	st, err := h.e.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := st.Active["ctx"]
+	if err := h.e.applySolution(context.Background(), h.e.Labs[0], a.Name); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCheckRecordsLearnerPass(t *testing.T) {
 	h, f := progHarness(t)
 	ctx := context.Background()
 	if err := h.e.Start(ctx, "t0-fixture", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.e.Solution(ctx, true, true); err != nil {
-		t.Fatal(err)
-	}
+	applyRaw(t, h)
 	if _, _, err := h.e.Check(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -99,9 +111,7 @@ func TestDemoWindowMarksAssisted(t *testing.T) {
 		t.Fatal(err)
 	}
 	setActive(t, h, func(a *Active) { a.Demo = map[string]bool{"t2": true} })
-	if err := h.e.Solution(ctx, true, true); err != nil {
-		t.Fatal(err)
-	}
+	applyRaw(t, h)
 	if _, _, err := h.e.Check(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +134,7 @@ func TestReplayMarksReplayed(t *testing.T) {
 		t.Fatal(err)
 	}
 	setActive(t, h, func(a *Active) { a.Replaying = true })
-	_ = h.e.Solution(ctx, true, true)
+	applyRaw(t, h)
 	_, _, _ = h.e.Check(ctx, "")
 	if by := loadProg(t, f).Labs["t0-fixture"].Checks["t1-ping"].By; by != course.ByReplayed {
 		t.Fatalf("by %s", by)

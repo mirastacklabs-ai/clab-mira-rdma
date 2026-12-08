@@ -23,7 +23,7 @@ import (
 type courseBackend interface {
 	Labs() []*labspec.Lab
 	Progress() (*course.Progress, error)
-	Resume(ctx context.Context, labID string) (string, error)
+	Resume(ctx context.Context, labID string, telemetry bool) (string, error)
 	RedoTask(ctx context.Context, task string) error
 	ForgetProgress(ctx context.Context, labID string) error
 	// ActiveLab is the id of the lab that is running now (after Resume: the one it started).
@@ -33,6 +33,11 @@ type courseBackend interface {
 
 type engineBackend struct{ *lab.Engine }
 
+// Resume starts the lab with or without the telemetry nodes, like `mira lab start` (only Start reads the flag).
+func (b engineBackend) Resume(ctx context.Context, labID string, telemetry bool) (string, error) {
+	b.Telemetry.Enabled = telemetry
+	return b.Engine.Resume(ctx, labID)
+}
 func (b engineBackend) Labs() []*labspec.Lab { return b.Engine.Labs }
 func (b engineBackend) Progress() (*course.Progress, error) {
 	if b.Engine.Progress == nil {
@@ -66,7 +71,7 @@ func newCourse(out io.Writer, tty bool) *cobra.Command {
 }
 
 func newCourseWith(out io.Writer, backend func() (courseBackend, error), flags func(*cobra.Command)) *cobra.Command {
-	var asJSON, yes bool
+	var asJSON, yes, noTelemetry bool
 	var format, outFile string
 
 	// run builds the backend and a context cancelled by SIGINT/SIGTERM.
@@ -108,7 +113,7 @@ func newCourseWith(out io.Writer, backend func() (courseBackend, error), flags f
 			if len(args) == 1 {
 				id = args[0]
 			}
-			task, err := b.Resume(ctx, id)
+			task, err := b.Resume(ctx, id, !noTelemetry)
 			if err != nil {
 				return err
 			}
@@ -118,6 +123,8 @@ func newCourseWith(out io.Writer, backend func() (courseBackend, error), flags f
 			}
 			return writeResumed(out, b.Labs(), active, task)
 		})}
+
+	resume.Flags().BoolVar(&noTelemetry, "no-telemetry", false, "do not add the VictoriaMetrics and Grafana nodes")
 
 	redo := &cobra.Command{Use: "redo <task>", Short: "Reset the active lab and redo a task from a clean state", Args: cobra.ExactArgs(1),
 		RunE: run(func(ctx context.Context, b courseBackend, args []string) error { return b.RedoTask(ctx, args[0]) })}

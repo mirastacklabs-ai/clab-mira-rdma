@@ -73,6 +73,7 @@ func (b EngineBackend) Course() (*course.Map, error) {
 
 // Resume implements Backend.
 func (b EngineBackend) Resume(ctx context.Context, labID string) (string, error) {
+	b.E.Telemetry.Enabled = true // like `lab start` without --no-telemetry; only Start reads it
 	return b.E.Resume(ctx, labID)
 }
 

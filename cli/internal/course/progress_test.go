@@ -4,6 +4,7 @@ package course
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -180,5 +181,41 @@ func TestLabDigest(t *testing.T) {
 	d := LabDigest(m3())
 	if len(d) != 12 || d == LabDigest(m5()) {
 		t.Fatalf("digest %q", d)
+	}
+}
+
+func TestDemoWindowPersistsUntilClearTask(t *testing.T) {
+	p, l := NewProgress(), m3()
+	p.OpenDemo(l, "t1")
+	p.OpenDemo(l, "t1")
+	p.OpenDemo(l, "t2")
+	data, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := NewProgress()
+	if err := json.Unmarshal(data, q); err != nil {
+		t.Fatal(err)
+	}
+	if !q.DemoOpen(l, "t1") || !q.DemoOpen(l, "t2") || len(q.Labs[l.ID].Demo) != 2 {
+		t.Fatalf("demo %v", q.Labs[l.ID].Demo)
+	}
+	q.ClearTask(l, "t1")
+	if q.DemoOpen(l, "t1") || !q.DemoOpen(l, "t2") {
+		t.Fatalf("demo %v", q.Labs[l.ID].Demo)
+	}
+}
+
+func TestRefreshKeepsStoredDigest(t *testing.T) {
+	p, l := NewProgress(), m3()
+	p.RecordCheck(l, "c1", true, ByLearner, t0)
+	p.Labs[l.ID].LabDigest = "deadbeef0000"
+	p.RecordCheck(l, "c2", true, ByLearner, t0)
+	if !p.DigestChanged(l) {
+		t.Fatal("events must not adopt the new digest")
+	}
+	p.AdoptDigest(l)
+	if p.DigestChanged(l) {
+		t.Fatal("AdoptDigest must end the updated note")
 	}
 }

@@ -89,8 +89,14 @@ Inherited flags:
 Start a lab and replay earlier tasks so you land on the current one
 
 ```text
-mira course resume [lab]
+mira course resume [lab] [flags]
 ```
+
+Flags:
+
+| Flag | Meaning |
+|---|---|
+| `--no-telemetry` | do not add the VictoriaMetrics and Grafana nodes |
 
 Inherited flags:
 

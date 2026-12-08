@@ -109,6 +109,16 @@ func (e *Engine) HintText(ctx context.Context, checkID string) (string, error) {
 	return b.String(), err
 }
 
+// HintAllText is HintText for every hint of the check (the whole ladder is recorded as revealed).
+func (e *Engine) HintAllText(ctx context.Context, checkID string) (string, error) {
+	var b cappedBuf
+	c := *e
+	c.Out = &b
+	err := c.HintAll(ctx, checkID)
+	e.warned = c.warned
+	return b.String(), err
+}
+
 // maxHintBytes caps the captured output of a hint (a hint is a few lines; the cap is a safety net).
 const maxHintBytes = 64 << 10
 

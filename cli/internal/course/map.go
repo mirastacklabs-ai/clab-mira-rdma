@@ -73,8 +73,10 @@ func BuildMap(labs []*labspec.Lab, p *Progress) Map {
 	done := map[string]bool{}
 	if p != nil {
 		for _, l := range sorted {
-			if lp := p.Labs[l.ID]; lp != nil && lp.Status == Done {
-				done[l.ID] = true
+			if lp := p.Labs[l.ID]; lp != nil {
+				if st, _ := lp.live(l); st == Done {
+					done[l.ID] = true
+				}
 			}
 		}
 	}
@@ -94,10 +96,7 @@ func BuildMap(labs []*labspec.Lab, p *Progress) Map {
 			lp = p.Labs[l.ID]
 		}
 		if lp != nil {
-			ml.Status, ml.CurrentTask = lp.Status, lp.CurrentTask
-			if ml.Status == "" {
-				ml.Status = NotStarted
-			}
+			ml.Status, ml.CurrentTask = lp.live(l) // from the current checks: a done lab that gained one is not done
 			ml.Updated = lp.LabDigest != "" && lp.LabDigest != LabDigest(l)
 			for _, ck := range l.Checks { // unknown ids in lp.Checks are ignored
 				c := lp.Checks[ck.ID]
@@ -114,32 +113,35 @@ func BuildMap(labs []*labspec.Lab, p *Progress) Map {
 					}
 				}
 			}
-			for i, t := range l.Tasks {
-				mt := &ml.TaskList[i]
-				for _, ck := range l.Checks {
-					if ck.Task != t.ID {
-						continue
-					}
-					mt.Checks++
-					c := lp.Checks[ck.ID]
-					if c == nil {
-						continue
-					}
-					mt.Hints += c.Hints
-					if c.Passed != nil {
-						mt.Passed++
-						switch c.By {
-						case ByAssisted:
-							mt.Assisted++
-						case ByReplayed:
-							mt.Replayed++
-						}
+		}
+		for i, t := range l.Tasks {
+			mt := &ml.TaskList[i]
+			for _, ck := range l.Checks {
+				if ck.Task != t.ID {
+					continue
+				}
+				mt.Checks++
+				if lp == nil {
+					continue
+				}
+				c := lp.Checks[ck.ID]
+				if c == nil {
+					continue
+				}
+				mt.Hints += c.Hints
+				if c.Passed != nil {
+					mt.Passed++
+					switch c.By {
+					case ByAssisted:
+						mt.Assisted++
+					case ByReplayed:
+						mt.Replayed++
 					}
 				}
-				mt.Done = mt.Passed == mt.Checks
-				if mt.Done {
-					ml.TasksDone++
-				}
+			}
+			mt.Done = lp != nil && mt.Passed == mt.Checks
+			if mt.Done {
+				ml.TasksDone++
 			}
 		}
 		if ml.Status == NotStarted {

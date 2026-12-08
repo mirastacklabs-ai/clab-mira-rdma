@@ -357,9 +357,7 @@ func TestResetClearsStaleReplaying(t *testing.T) {
 	if err := h.e.Reset(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.e.Solution(ctx, true, true); err != nil {
-		t.Fatal(err)
-	}
+	applyRaw(t, h)
 	if _, _, err := h.e.Check(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -368,19 +366,19 @@ func TestResetClearsStaleReplaying(t *testing.T) {
 	}
 }
 
-func TestApplyMarksTheNamedTaskAndCountsItsHints(t *testing.T) {
+func TestApplyMarksNamedAndCurrentTaskAndCountsTheirHints(t *testing.T) {
 	h, f, _ := taggedHarness(t)
 	ctx := context.Background()
 	if err := h.e.Start(ctx, "t0-fixture", ""); err != nil {
 		t.Fatal(err)
 	}
 	_, _, marked, err := h.e.Apply(ctx, "h1", "id", "t2")
-	if err != nil || marked != "t2" {
+	if err != nil || marked != "t2, t1" {
 		t.Fatalf("marked %q err %v", marked, err)
 	}
 	st, _ := h.e.Store.Load()
 	a := st.Active["ctx"]
-	if !a.Demo["t2"] || a.Demo["t1"] || a.Hints["t2-bw"] != 1 || a.Hints["t1-ping"] != 0 {
+	if !a.Demo["t2"] || !a.Demo["t1"] || a.Hints["t2-bw"] != 1 || a.Hints["t1-ping"] != 2 {
 		t.Fatalf("demo %v hints %v", a.Demo, a.Hints)
 	}
 	if c := loadProg(t, f).Labs["t0-fixture"].Checks["t2-bw"]; c == nil || c.Hints != 1 {

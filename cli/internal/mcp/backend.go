@@ -166,12 +166,17 @@ func (b *EngineBackend) Check(ctx context.Context, task string) (string, error) 
 	return withWarnings(strings.TrimSpace(out.String()), w), nil
 }
 
-func (b *EngineBackend) HintText(ctx context.Context, check string) (string, error) {
+func (b *EngineBackend) HintText(ctx context.Context, check string, all bool) (string, error) {
 	e, w, err := b.engine(ctx)
 	if err != nil {
 		return "", err
 	}
-	out, err := e.HintText(ctx, check)
+	var out string
+	if all {
+		out, err = e.HintAllText(ctx, check)
+	} else {
+		out, err = e.HintText(ctx, check)
+	}
 	if err != nil {
 		return "", err
 	}

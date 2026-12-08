@@ -34,6 +34,10 @@ type Active struct {
 	Demo map[string]bool `json:"demo,omitempty"`
 	// Replaying is set while a resume replays earlier work: passes are "replayed".
 	Replaying bool `json:"replaying,omitempty"`
+	// ReplayedTasks holds the tasks whose solution steps a replay ran (or began): their config is not the learner's,
+	// so passes there are "replayed" even after a failed or cancelled replay. Cleared when the task is redone or the
+	// instance ends.
+	ReplayedTasks map[string]bool `json:"replayed_tasks,omitempty"`
 
 	Telemetry  bool   `json:"telemetry,omitempty"`   // started with the vm and grafana nodes (P5)
 	GrafanaURL string `json:"grafana_url,omitempty"` // where Grafana answers on the machine running mira
@@ -160,19 +164,19 @@ func (e *Engine) recordResults(ctx context.Context, l *labspec.Lab, name string,
 			if ck == nil {
 				continue
 			}
-			p.RecordCheck(l, r.ID, r.Pass, e.markBy(a, ck.Task), e.Now())
+			p.RecordCheck(l, r.ID, r.Pass, markBy(p, l, a, ck.Task), e.Now())
 		}
 	})
 	return e.Store.Save(st)
 }
 
-// markBy says who earns a pass of a check of the task: a replay or an open demonstration window means the learner
-// did not do it alone.
-func (e *Engine) markBy(a *Active, task string) course.By {
+// markBy says who earns a pass of a check of the task: a replay or an open demonstration window (in this instance
+// or kept in the course record until the task is redone) means the learner did not do it alone.
+func markBy(p *course.Progress, l *labspec.Lab, a *Active, task string) course.By {
 	switch {
-	case a.Replaying:
+	case a.Replaying || a.ReplayedTasks[task]:
 		return course.ByReplayed
-	case a.Demo[task]:
+	case a.Demo[task] || p.DemoOpen(l, task):
 		return course.ByAssisted
 	}
 	return course.ByLearner
@@ -196,7 +200,9 @@ func (e *Engine) updateProgress(l *labspec.Lab, f func(p *course.Progress)) {
 	if err == nil {
 		f(p)
 		p.Refresh(l)
-		if !p.ReadOnly { // a newer mira's file is never overwritten
+		if p.ReadOnly { // a newer mira's file is never overwritten
+			err = fmt.Errorf("%s was written by a newer mira (version %d); it is read but not updated", e.Progress.Path, p.Version)
+		} else {
 			err = e.Progress.Save(p)
 		}
 	}
@@ -219,6 +225,17 @@ func (e *Engine) noteRecommended(l *labspec.Lab) {
 		if ml.ID == l.ID && len(ml.RecommendedFirst) > 0 {
 			e.printf("Recommended first: %s (not required)\n", strings.Join(ml.RecommendedFirst, ", "))
 		}
+	}
+}
+
+// noteUpdated says when the lab changed since the learner last worked on it. Progress is kept; the note stays in
+// `mira course` until the learner starts the updated lab.
+func (e *Engine) noteUpdated(l *labspec.Lab) {
+	if e.Progress == nil {
+		return
+	}
+	if p, err := e.Progress.Load(); err == nil && p.DigestChanged(l) {
+		e.printf("note: %s changed since you last worked on it; your progress is kept, new checks start unpassed\n", l.ID)
 	}
 }
 

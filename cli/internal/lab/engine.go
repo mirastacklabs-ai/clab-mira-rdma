@@ -471,13 +471,14 @@ func (e *Engine) Start(ctx context.Context, labName, nameOverride string) error 
 		return fmt.Errorf("a containerlab lab named %q already exists; choose another --name or remove it", name)
 	}
 	e.noteRecommended(l)
+	e.noteUpdated(l)
 	// Record the lab before deploying so `mira lab stop` can always find (and clean up) a half-started lab.
 	act := &Active{Lab: l.ID, Name: name, Context: e.Context, Started: e.Now(), RunID: e.Rand(), Hints: map[string]int{}}
 	st.Active[key(e.Context)] = act
 	if err := e.Store.Save(st); err != nil {
 		return err
 	}
-	e.updateProgress(l, func(p *course.Progress) { p.Touch(l, e.Now()) })
+	e.updateProgress(l, func(p *course.Progress) { p.Touch(l, e.Now()); p.AdoptDigest(l) })
 	e.printf("Deploying %s as %q (this can take a minute)...\n", l.ID, name)
 	dir, err := e.extract(l, name, act.RunID)
 	if err == nil && e.Telemetry.Enabled && l.TelemetryEnabled() {
@@ -557,7 +558,7 @@ func (e *Engine) Check(ctx context.Context, task string) (*labspec.Lab, []Result
 	// A cancelled run (Ctrl-C, panel shutdown) holds "context canceled" failures: never record those.
 	if ctx.Err() == nil {
 		if err := e.recordResults(ctx, l, name, started, rs); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: could not record check results: %v\n", err)
+			e.warnf("warning: could not record check results: %v\n", err)
 		}
 	}
 	return l, rs, nil
@@ -584,7 +585,14 @@ func hasTask(l *labspec.Lab, id string) bool {
 }
 
 // Hint reveals the next hint of the first failing check (or of checkID).
-func (e *Engine) Hint(ctx context.Context, checkID string) error {
+func (e *Engine) Hint(ctx context.Context, checkID string) error { return e.hint(ctx, checkID, false) }
+
+// HintAll reveals every hint of the first failing check (or of checkID) and records them all as revealed.
+func (e *Engine) HintAll(ctx context.Context, checkID string) error {
+	return e.hint(ctx, checkID, true)
+}
+
+func (e *Engine) hint(ctx context.Context, checkID string, all bool) error {
 	unlock, err := e.lock(ctx)
 	if err != nil {
 		return err
@@ -620,6 +628,18 @@ func (e *Engine) Hint(ctx context.Context, checkID string) error {
 		return e.Store.Save(st)
 	}
 	n := max(a.Hints[target.ID], 0)
+	if all && len(target.Hints) > 0 {
+		e.printf("%s (%s): all %d hints\n", target.ID, target.Desc, len(target.Hints))
+		for i, h := range target.Hints {
+			e.printf("  hint %d/%d: %s\n", i+1, len(target.Hints), h)
+		}
+		if a.Hints == nil {
+			a.Hints = map[string]int{}
+		}
+		a.Hints[target.ID] = len(target.Hints)
+		e.updateProgress(l, func(p *course.Progress) { p.RecordHint(l, target.ID, len(target.Hints), e.Now()) })
+		return e.Store.Save(st)
+	}
 	if n >= len(target.Hints) {
 		e.printf("%s: no more hints. Last hint (%d/%d): %s\n", target.ID, len(target.Hints), len(target.Hints), target.Hints[len(target.Hints)-1])
 		return e.Store.Save(st)
@@ -651,8 +671,9 @@ func (e *Engine) Reset(ctx context.Context) error {
 	a.RunID = e.Rand()
 	a.Hints = map[string]int{}
 	a.Results = nil
-	a.Demo = nil
+	a.Demo = nil // the course record keeps the demonstration windows until the task is redone
 	a.Replaying = false
+	a.ReplayedTasks = nil
 	a.Started = e.Now()
 	e.updateProgress(l, func(p *course.Progress) { p.Touch(l, e.Now()) })
 	if err := e.Store.Save(st); err != nil {
@@ -677,18 +698,27 @@ func (e *Engine) Reset(ctx context.Context) error {
 	return nil
 }
 
-// Solution prints solution.md, or with apply runs the solution steps after confirmation.
+// Solution prints solution.md, or with apply runs the solution steps after confirmation. Either way the answer key
+// was used: every hint of every check counts as revealed, and with apply every task is marked assisted (its
+// demonstration window opens before the steps run), so the lab's checks never record as the learner's own work.
 func (e *Engine) Solution(ctx context.Context, apply, yes bool) error {
-	_, a, l, err := e.active()
-	if err != nil {
-		return err
-	}
 	if !apply {
+		_, _, l, err := e.active()
+		if err != nil {
+			return err
+		}
 		data, err := fs.ReadFile(l.FS, "solution.md")
 		if err != nil {
 			return err
 		}
+		if err := e.revealAllHints(ctx, l); err != nil {
+			return err
+		}
 		_, err = e.Out.Write(data)
+		return err
+	}
+	_, _, l, err := e.active()
+	if err != nil {
 		return err
 	}
 	e.printf("This runs %d solution steps on %s:\n", len(l.Solution), l.ID)
@@ -698,7 +728,56 @@ func (e *Engine) Solution(ctx context.Context, apply, yes bool) error {
 	if !yes && !e.Confirm("Apply them? [y/N] ") {
 		return errors.New("aborted")
 	}
-	return e.applySolution(ctx, l, a.Name)
+	unlock, err := e.lock(ctx)
+	if err != nil {
+		return err
+	}
+	st, a, l, err := e.active()
+	if err != nil {
+		unlock()
+		return err
+	}
+	for _, t := range allTaskKeys(l) {
+		e.markAssisted(l, a, t)
+	}
+	err = e.Store.Save(st)
+	name := a.Name
+	unlock()
+	if err != nil {
+		return err
+	}
+	return e.applySolution(ctx, l, name)
+}
+
+// allTaskKeys lists the task ids of the lab, plus "" when some check has no task.
+func allTaskKeys(l *labspec.Lab) []string {
+	var ts []string
+	for _, t := range l.Tasks {
+		ts = append(ts, t.ID)
+	}
+	for _, c := range l.Checks {
+		if c.Task == "" {
+			return append(ts, "")
+		}
+	}
+	return ts
+}
+
+// revealAllHints records every hint of every check of the lab as revealed in the course record (progress only).
+func (e *Engine) revealAllHints(ctx context.Context, l *labspec.Lab) error {
+	unlock, err := e.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	e.updateProgress(l, func(p *course.Progress) {
+		for _, c := range l.Checks {
+			if len(c.Hints) > 0 {
+				p.RecordHint(l, c.ID, len(c.Hints), e.Now())
+			}
+		}
+	})
+	return nil
 }
 
 func (e *Engine) applySolution(ctx context.Context, l *labspec.Lab, name string) error {

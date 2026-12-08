@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/course"
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/labspec"
@@ -167,13 +169,18 @@ func (e *Engine) RedoTask(ctx context.Context, task string) error {
 // replay replays the steps of tasks one by one on the active lab and checks each task afterwards. Replaying is set
 // in state meanwhile. Marks are written (as replayed) only when the run was not cancelled.
 func (e *Engine) replay(ctx context.Context, l *labspec.Lab, tasks []string) error {
-	name, err := e.setReplaying(ctx, true)
+	name, started, err := e.setReplaying(ctx, true)
 	if err != nil {
 		return err
 	}
 	var rs []Result
 	var rerr error
 	for _, t := range tasks {
+		// The task counts as replayed from before its first step runs, so a failed or cancelled run cannot leave
+		// solution config in place that a later pass would record as the learner's.
+		if rerr = e.markReplayedTask(ctx, name, started, t); rerr != nil {
+			break
+		}
 		if rerr = e.applySteps(ctx, l, name, l.StepsForTasks([]string{t})); rerr != nil {
 			break
 		}
@@ -197,28 +204,49 @@ func (e *Engine) replay(ctx context.Context, l *labspec.Lab, tasks []string) err
 		rs = nil
 	}
 	// The final write runs even after cancellation: Replaying must never stay set.
-	if ferr := e.finishReplay(context.WithoutCancel(ctx), l, name, rs); ferr != nil && rerr == nil {
+	if ferr := e.finishReplay(context.WithoutCancel(ctx), l, name, started, rs); ferr != nil && rerr == nil {
 		rerr = ferr
 	}
 	return rerr
 }
 
-func (e *Engine) setReplaying(ctx context.Context, on bool) (string, error) {
+func (e *Engine) setReplaying(ctx context.Context, on bool) (string, time.Time, error) {
 	unlock, err := e.lock(ctx)
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	defer unlock()
 	st, a, _, err := e.active()
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	a.Replaying = on
-	return a.Name, e.Store.Save(st)
+	return a.Name, a.Started, e.Store.Save(st)
+}
+
+// markReplayedTask adds task to the replayed set of the instance (name, started) before its steps run.
+func (e *Engine) markReplayedTask(ctx context.Context, name string, started time.Time, task string) error {
+	unlock, err := e.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	st, a, _, err := e.active()
+	if err != nil {
+		return err
+	}
+	if a.Name != name || !a.Started.Equal(started) {
+		return learnerf("the lab was reset or restarted during the replay; run it again")
+	}
+	if a.ReplayedTasks == nil {
+		a.ReplayedTasks = map[string]bool{}
+	}
+	a.ReplayedTasks[task] = true
+	return e.Store.Save(st)
 }
 
 // finishReplay records rs as replayed passes, then clears Replaying.
-func (e *Engine) finishReplay(ctx context.Context, l *labspec.Lab, name string, rs []Result) error {
+func (e *Engine) finishReplay(ctx context.Context, l *labspec.Lab, name string, started time.Time, rs []Result) error {
 	unlock, err := e.lock(ctx)
 	if err != nil {
 		return err
@@ -228,7 +256,10 @@ func (e *Engine) finishReplay(ctx context.Context, l *labspec.Lab, name string, 
 	if err != nil {
 		return err
 	}
-	if a.Name == name && len(rs) > 0 {
+	if a.Name != name || !a.Started.Equal(started) {
+		return nil // reset or restarted meanwhile: the new instance has its own flags and results
+	}
+	if len(rs) > 0 {
 		a.setResults(rs, e.Now())
 		e.updateProgress(l, func(p *course.Progress) {
 			for _, r := range rs {
@@ -288,6 +319,7 @@ func (e *Engine) markAssisted(l *labspec.Lab, a *Active, task string) {
 		}
 	}
 	e.updateProgress(l, func(p *course.Progress) {
+		p.OpenDemo(l, task) // kept until redo_task: survives reset, stop and resume
 		for _, c := range checks {
 			if len(c.Hints) > 0 {
 				p.RecordHint(l, c.ID, len(c.Hints), e.Now())
@@ -296,8 +328,9 @@ func (e *Engine) markAssisted(l *labspec.Lab, a *Active, task string) {
 	})
 }
 
-// Apply runs cmd on node of the active lab and opens the demonstration window of task (empty: the current task),
-// counting its hints as revealed. It returns the task it marked ("" when none is left).
+// Apply runs cmd on node of the active lab and opens the demonstration window of the named task and of the current
+// task (when they differ), counting their hints as revealed. It returns the tasks it marked, comma separated ("" when
+// none is left).
 func (e *Engine) Apply(ctx context.Context, node, cmd, task string) (string, int, string, error) {
 	unlock, err := e.lock(ctx)
 	if err != nil {
@@ -321,11 +354,19 @@ func (e *Engine) Apply(ctx context.Context, node, cmd, task string) (string, int
 		unlock()
 		return "", -1, "", fmt.Errorf("lab %s has no task %q; tasks: %s", l.ID, task, taskIDs(l))
 	}
-	if task == "" {
-		task = e.currentTask(l, a)
+	// The server cannot tell which checks a command affects, so it marks the named task and the current one:
+	// over-marking is the honest direction.
+	var marked []string
+	for _, t := range []string{task, e.currentTask(l, a)} {
+		if t != "" && !slices.Contains(marked, t) {
+			marked = append(marked, t)
+		}
 	}
-	if task != "" {
-		e.markAssisted(l, a, task)
+	task = strings.Join(marked, ", ")
+	for _, t := range marked {
+		e.markAssisted(l, a, t)
+	}
+	if len(marked) > 0 {
 		if err := e.Store.Save(st); err != nil {
 			unlock()
 			return "", -1, "", err

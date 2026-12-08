@@ -18,19 +18,21 @@ import (
 )
 
 type fakeBackend struct {
-	labs    []*labspec.Lab
-	file    course.File
-	confirm bool
-	asked   string
-	resumed string
-	started string
-	landing string
-	redone  string
+	labs      []*labspec.Lab
+	file      course.File
+	confirm   bool
+	asked     string
+	resumed   string
+	telemetry bool
+	started   string
+	landing   string
+	redone    string
 }
 
 func (f *fakeBackend) Labs() []*labspec.Lab                { return f.labs }
 func (f *fakeBackend) Progress() (*course.Progress, error) { return f.file.Load() }
-func (f *fakeBackend) Resume(_ context.Context, id string) (string, error) {
+func (f *fakeBackend) Resume(_ context.Context, id string, telemetry bool) (string, error) {
+	f.telemetry = telemetry
 	f.resumed = id
 	f.started = id
 	if id == "" {
@@ -196,5 +198,15 @@ func TestCourseRedoAndExport(t *testing.T) {
 	}
 	if _, err := runCourse(t, b, "export", "--format", "xml"); err == nil {
 		t.Error("bad format accepted")
+	}
+}
+
+func TestCourseResumeStartsWithTelemetryByDefault(t *testing.T) {
+	b := courseFixture(t)
+	if _, err := runCourse(t, b, "resume", "m3-pfc-lossless"); err != nil || !b.telemetry {
+		t.Fatalf("telemetry %v err %v", b.telemetry, err)
+	}
+	if _, err := runCourse(t, b, "resume", "m3-pfc-lossless", "--no-telemetry"); err != nil || b.telemetry {
+		t.Fatalf("telemetry %v err %v with --no-telemetry", b.telemetry, err)
 	}
 }

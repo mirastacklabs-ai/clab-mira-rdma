@@ -27,7 +27,8 @@ type Backend interface {
 	Nodes() ([]string, error) // node names of the active lab's topology
 	Course() (course.Map, error)
 	Check(ctx context.Context, task string) (string, error)
-	HintText(ctx context.Context, check string) (string, error)
+	// HintText reveals the next hint of a check, or with all every hint of it (all recorded as revealed).
+	HintText(ctx context.Context, check string, all bool) (string, error)
 	// LabInfo returns a lab's README (readme), tasks and checks (tasks), teacher notes (teacher) or its
 	// real-vs-modelled section.
 	LabInfo(id, part string) (string, error)

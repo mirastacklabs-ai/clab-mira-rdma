@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/labspec"
@@ -58,6 +59,9 @@ type LabProgress struct {
 	CurrentTask string
 	LabDigest   string
 	Checks      map[string]*CheckProgress
+	// Demo lists the tasks whose demonstration window is open: passes of their checks are assisted, until the
+	// learner redoes the task (ClearTask). It survives reset, stop and resume.
+	Demo []string
 }
 
 type labProgressJSON struct {
@@ -68,12 +72,13 @@ type labProgressJSON struct {
 	CurrentTask string                    `json:"current_task"`
 	LabDigest   string                    `json:"lab_digest"`
 	Checks      map[string]*CheckProgress `json:"checks"`
+	Demo        []string                  `json:"demo,omitempty"`
 }
 
 // MarshalJSON writes snake_case keys and time_active in seconds.
 func (lp LabProgress) MarshalJSON() ([]byte, error) {
 	return json.Marshal(labProgressJSON{lp.Status, lp.Started, lp.LastActive, int64(lp.TimeActive / time.Second),
-		lp.CurrentTask, lp.LabDigest, lp.Checks})
+		lp.CurrentTask, lp.LabDigest, lp.Checks, lp.Demo})
 }
 
 // UnmarshalJSON reads what MarshalJSON writes.
@@ -83,7 +88,7 @@ func (lp *LabProgress) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*lp = LabProgress{j.Status, j.Started, j.LastActive, time.Duration(j.TimeActive) * time.Second,
-		j.CurrentTask, j.LabDigest, j.Checks}
+		j.CurrentTask, j.LabDigest, j.Checks, j.Demo}
 	return nil
 }
 
@@ -239,6 +244,7 @@ func (p *Progress) RecordHint(l *labspec.Lab, checkID string, n int, now time.Ti
 // ClearTask drops the assisted and replayed passes of the task's checks so the learner can earn them.
 func (p *Progress) ClearTask(l *labspec.Lab, taskID string) {
 	lp := p.lab(l)
+	lp.Demo = slices.DeleteFunc(lp.Demo, func(t string) bool { return t == taskID })
 	for _, ck := range l.Checks {
 		if ck.Task != taskID {
 			continue
@@ -250,16 +256,46 @@ func (p *Progress) ClearTask(l *labspec.Lab, taskID string) {
 	p.Refresh(l)
 }
 
+// OpenDemo opens the demonstration window of the task: its checks that newly pass are assisted until ClearTask.
+func (p *Progress) OpenDemo(l *labspec.Lab, taskID string) {
+	lp := p.lab(l)
+	if !slices.Contains(lp.Demo, taskID) {
+		lp.Demo = append(lp.Demo, taskID)
+	}
+}
+
+// DemoOpen reports whether the task's demonstration window is open.
+func (p *Progress) DemoOpen(l *labspec.Lab, taskID string) bool {
+	lp := p.Labs[l.ID]
+	return lp != nil && slices.Contains(lp.Demo, taskID)
+}
+
+// AdoptDigest records the lab's current digest: the learner has started the updated lab, so its "updated" note ends.
+func (p *Progress) AdoptDigest(l *labspec.Lab) { p.lab(l).LabDigest = LabDigest(l) }
+
+// DigestChanged reports whether the lab changed since the learner last started it (nothing is reset).
+func (p *Progress) DigestChanged(l *labspec.Lab) bool {
+	lp := p.Labs[l.ID]
+	return lp != nil && lp.LabDigest != "" && lp.LabDigest != LabDigest(l)
+}
+
 func (lp *LabProgress) passed(id string) bool {
 	c := lp.Checks[id]
 	return c != nil && c.Passed != nil
 }
 
-// Refresh recomputes status, current task and digest from the checks of the lab.
+// Refresh recomputes status and current task from the checks of the lab. The stored digest is only filled in when
+// empty: it moves on when the learner starts the lab (AdoptDigest), so a changed lab stays flagged until then.
 func (p *Progress) Refresh(l *labspec.Lab) {
 	lp := p.lab(l)
-	lp.LabDigest = LabDigest(l)
-	lp.CurrentTask = ""
+	if lp.LabDigest == "" {
+		lp.LabDigest = LabDigest(l)
+	}
+	lp.Status, lp.CurrentTask = lp.live(l)
+}
+
+// live derives status and current task from the checks of the lab, not from what was stored.
+func (lp *LabProgress) live(l *labspec.Lab) (status, current string) {
 	missing, any := 0, false
 	for _, ck := range l.Checks {
 		if lp.passed(ck.ID) {
@@ -270,20 +306,18 @@ func (p *Progress) Refresh(l *labspec.Lab) {
 	}
 	switch {
 	case len(l.Checks) > 0 && missing == 0:
-		lp.Status = Done
-		return
+		return Done, ""
 	case any || !lp.Started.IsZero():
-		lp.Status = InProgress
+		status = InProgress
 	default:
-		lp.Status = NotStarted
-		return
+		return NotStarted, ""
 	}
 	for _, t := range l.Tasks {
 		for _, ck := range l.Checks {
 			if ck.Task == t.ID && !lp.passed(ck.ID) {
-				lp.CurrentTask = t.ID
-				return
+				return status, t.ID
 			}
 		}
 	}
+	return status, ""
 }

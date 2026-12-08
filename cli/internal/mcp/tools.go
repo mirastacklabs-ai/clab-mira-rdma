@@ -30,6 +30,7 @@ type taskInput struct {
 
 type hintInput struct {
 	Check string `json:"check,omitempty" jsonschema:"check id; empty means the first failing check"`
+	All   bool   `json:"all,omitempty" jsonschema:"reveal every hint of the check at once; use it before giving the learner the whole answer, so the course record shows the help"`
 }
 
 type showInput struct {
@@ -168,9 +169,9 @@ func (t *tutor) addTools(s *mcp.Server) {
 
 	mcp.AddTool(s, &mcp.Tool{Name: "next_hint", Annotations: ann(false, false, false),
 		Description: "Reveal the next hint of a check (the first failing one by default). Same hint counter as the CLI and " +
-			"the panel. Share it in your own words."},
+			"the panel. Share it in your own words. With all=true it reveals and records every hint of the check, for when you are about to give the whole answer."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in hintInput) (*mcp.CallToolResult, any, error) {
-			out, err := b.HintText(withProgress(ctx, req), in.Check)
+			out, err := b.HintText(withProgress(ctx, req), in.Check, in.All)
 			return opResult(out, err)
 		})
 
@@ -207,8 +208,8 @@ func (t *tutor) addTools(s *mcp.Server) {
 
 	mcp.AddTool(s, &mcp.Tool{Name: "apply", Annotations: ann(false, true, false),
 		Description: "DEMONSTRATION. Run one command on a lab node. It changes the lab and marks the task you name in " +
-			"task (default: the course's current task) as assisted: its checks stop counting as learner passes and all its " +
-			"hints count as revealed. The result names the marked task. Use only when the learner asks you to do it; say what " +
+			"task and the course's current task as assisted: their checks stop counting as learner passes and all their " +
+			"hints count as revealed. The result names every marked task (assisted: t1, t2). Use only when the learner asks you to do it; say what " +
 			"will change first."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in applyInput) (*mcp.CallToolResult, any, error) {
 			out, exit, err := b.Apply(withProgress(ctx, req), in.Node, in.Cmd, in.Task)
