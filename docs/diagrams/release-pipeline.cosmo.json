@@ -1,0 +1,207 @@
+{
+  "$schema": "https://platformcosmo.io/schema/v1.json",
+  "meta": {
+    "version": "1",
+    "title": "Release pipeline",
+    "description": "On a v* tag, three workflows run independently: image.yml pushes signed multi-arch images to GHCR, release.yml builds the mira binaries with SBOMs and a keyless cosign signature into a draft release, and docs.yml publishes the docs to the GitHub wiki. An ancestry guard keeps tags on main; a maintainer publishes the draft once the images are green."
+  },
+  "canvas": {
+    "theme": "light",
+    "grid": true
+  },
+  "nodes": [
+    {
+      "id": "tag",
+      "type": "repo",
+      "label": "v* tag on main",
+      "badge": "tag ruleset"
+    },
+    {
+      "id": "guard",
+      "type": "firewall",
+      "label": "Ancestry guard",
+      "badge": "is-ancestor main"
+    },
+    {
+      "id": "img",
+      "type": "pipeline",
+      "label": "image.yml",
+      "badge": "3 images",
+      "group": "wf"
+    },
+    {
+      "id": "rel",
+      "type": "pipeline",
+      "label": "release.yml",
+      "badge": "goreleaser",
+      "group": "wf"
+    },
+    {
+      "id": "doc",
+      "type": "pipeline",
+      "label": "docs.yml",
+      "badge": "mkdocs --strict",
+      "group": "wf"
+    },
+    {
+      "id": "ghcr",
+      "type": "registry",
+      "label": "GHCR images",
+      "badge": "multi-arch",
+      "group": "out"
+    },
+    {
+      "id": "draft",
+      "type": "repo",
+      "label": "Draft release",
+      "badge": "SBOMs, cosign",
+      "group": "out"
+    },
+    {
+      "id": "wiki",
+      "type": "object-store",
+      "label": "GitHub wiki",
+      "badge": "make wiki",
+      "group": "out"
+    },
+    {
+      "id": "maint",
+      "type": "client",
+      "label": "Maintainer"
+    }
+  ],
+  "groups": [
+    {
+      "id": "wf",
+      "label": "Workflows (independent)",
+      "style": "cluster"
+    },
+    {
+      "id": "out",
+      "label": "Outputs",
+      "style": "cluster"
+    }
+  ],
+  "edges": [
+    {
+      "id": "tag-img",
+      "from": "tag",
+      "to": "img"
+    },
+    {
+      "id": "tag-guard",
+      "from": "tag",
+      "to": "guard"
+    },
+    {
+      "id": "guard-rel",
+      "from": "guard",
+      "to": "rel",
+      "label": "pass"
+    },
+    {
+      "id": "guard-doc",
+      "from": "guard",
+      "to": "doc",
+      "label": "pass"
+    },
+    {
+      "id": "img-ghcr",
+      "from": "img",
+      "to": "ghcr",
+      "label": "push, sign"
+    },
+    {
+      "id": "rel-draft",
+      "from": "rel",
+      "to": "draft",
+      "label": "archives"
+    },
+    {
+      "id": "doc-wiki",
+      "from": "doc",
+      "to": "wiki",
+      "label": "replace"
+    },
+    {
+      "id": "ghcr-maint",
+      "from": "ghcr",
+      "to": "maint",
+      "label": "green?",
+      "style": "dashed"
+    },
+    {
+      "id": "maint-draft",
+      "from": "maint",
+      "to": "draft",
+      "label": "publish",
+      "style": "dashed"
+    }
+  ],
+  "steps": [
+    {
+      "caption": "1. A signed v* tag is pushed. Three workflows start independently; the tag ruleset restricts who can create v* tags and blocks updates and deletes.",
+      "flows": [
+        {
+          "edge": "tag-img"
+        },
+        {
+          "edge": "tag-guard"
+        }
+      ],
+      "duration": 6
+    },
+    {
+      "caption": "2. release.yml and docs.yml refuse a commit that is not an ancestor of origin/main. image.yml builds the three images per arch and signs the manifest.",
+      "flows": [
+        {
+          "edge": "guard-rel"
+        },
+        {
+          "edge": "guard-doc"
+        },
+        {
+          "edge": "img-ghcr",
+          "kind": "heavy"
+        }
+      ],
+      "duration": 6,
+      "set": {
+        "guard": "highlighted"
+      }
+    },
+    {
+      "caption": "3. release.yml: tests, goreleaser archives, SPDX SBOMs and checksums, keyless cosign signature, a draft release. docs.yml: strict mkdocs build, then the wiki is regenerated and replaced.",
+      "flows": [
+        {
+          "edge": "rel-draft",
+          "kind": "heavy"
+        },
+        {
+          "edge": "doc-wiki",
+          "kind": "heavy"
+        }
+      ],
+      "duration": 6,
+      "set": {
+        "draft": "highlighted"
+      }
+    },
+    {
+      "caption": "4. mira pulls images tagged with its own version: publish the draft only after image.yml is green for the tag.",
+      "flows": [
+        {
+          "edge": "ghcr-maint"
+        },
+        {
+          "edge": "maint-draft"
+        }
+      ],
+      "duration": 6,
+      "set": {
+        "maint": "highlighted"
+      }
+    }
+  ],
+  "legend": "auto"
+}

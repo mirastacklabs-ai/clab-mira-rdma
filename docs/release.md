@@ -1,5 +1,7 @@
 # Releasing (maintainers)
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/release-pipeline.dark.svg"><img alt="Isometric diagram of the release pipeline: a v* tag on main starts image.yml (signed multi-arch images to GHCR), release.yml (goreleaser archives, SBOMs, keyless cosign, a draft release) and docs.yml (strict docs build, GitHub wiki), with an ancestry guard on release and docs, and a maintainer who publishes the draft once the images are green." src="diagrams/release-pipeline.svg"></picture>
+
 1. Merge everything to `main`. Tag a commit that is on `main`: `git tag -s vX.Y.Z[-rc.N]` and push the tag.
    `release.yml` refuses a tag whose commit is not an ancestor of `origin/main`. A repository tag ruleset
    (restrict who can create `v*` tags, block updates and deletions) is the other half of this guard; it is a repo
