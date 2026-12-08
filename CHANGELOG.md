@@ -5,7 +5,23 @@ All notable changes to clab-mira-rdma. The format follows [Keep a Changelog](htt
 versions follow [Semantic Versioning](https://semver.org/). Releases before 1.0.0 are internal alpha milestones, one per
 development phase (P1 to P5). The phase specs under `docs/specs/` have the detail.
 
-## Unreleased (1.0.0-rc.1)
+## v1.0.0 (2026-12-08)
+
+The first stable release: everything below, which shipped as `v1.0.0-rc.1` on 2026-12-07, plus the close-out task C.
+
+### Added (since 1.0.0-rc.1)
+
+- Diagrams for the switch data plane, the DCQCN loop (M5), the M6 AI fabric, M9 InfiniBand management (ibsim) and the
+  release pipeline.
+
+### Changed (since 1.0.0-rc.1)
+
+- Every diagram matches the shipped system: no "(planned)" components; the architecture diagram's values are measured
+  (g3 incast reference, arm64 sim).
+- Documentation is published to the GitHub wiki, generated from `docs/` (`make wiki`); GitHub Pages and mike are removed.
+  `mkdocs build --strict` stays as the link and format check.
+
+## v1.0.0-rc.1 (2026-12-07)
 
 Phase P6: the curriculum is complete, and the project is installable and documented as a product.
 
@@ -30,8 +46,6 @@ Phase P6: the curriculum is complete, and the project is installable and documen
 ### Changed
 
 - The public docs navigation no longer lists the engineering plan and the P1 spec; they stay in the repository.
-- Documentation is published to the GitHub wiki, generated from `docs/` (`make wiki`); GitHub Pages and mike are removed.
-  `mkdocs build --strict` stays as the link and format check.
 
 ### Fixed
 

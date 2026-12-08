@@ -1,8 +1,7 @@
 # Handoff
 
-Last updated 2026-12-07 17:00. Start here when resuming. **P6 is complete: `v1.0.0-rc.1`** (PR #9 merged, `main` at
-`713d459`; images, signed binaries (draft release) and docs published). **Next is task C (diagrams), then `v1.0.0`.**
-Start with "Starting task C (new chat)" below.
+Last updated 2026-12-08. Start here when resuming. **v1.0.0 is released** (task C: diagrams refresh; docs on the
+GitHub wiki, D84). The v1.0 plan is complete; what's next is the kernel bump (D17) and the parking lot below.
 
 ## Task list
 
@@ -18,7 +17,7 @@ Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days again
 | P5 | Telemetry nodes, Grafana dashboards, live topology overlay, lab panel, host exporter | Done, `v0.5.0-alpha.1` | 12-07 | `main` |
 | P6 | M6–M10, `mira-traffic`, `mira-ibsim`, docs → **`v1.0.0-rc.1`** (D79) | Done, `v1.0.0-rc.1` | 12-07 | `main` |
 | B | Prebuilt `mira` binaries (release workflow) | Done in P6 (T5) | 12-07 | `main` |
-| C | Close-out: diagrams refresh, then tag **`v1.0.0`** (D79) | Next | ~12-08 | — |
+| C | Close-out: diagrams refresh, then tag **`v1.0.0`** (D79) | Done, `v1.0.0` | 12-08 | `main` |
 | K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | ~0.5 day after release | — |
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
 | P7/P8 | ns-3 fidelity (v1.x), MCP tutor (v2.x) | Not scheduled | — | — |
@@ -120,32 +119,23 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 
 ## Next, in order
 
-1. **User, once (rc.1):** create the first wiki page in the repo Wiki tab, then run `docs.yml` (D84: docs are on the wiki, not Pages);
-   publish the draft `v1.0.0-rc.1` release (`docs/release.md`); optional tag ruleset for `v*`.
-2. **Task C:** diagrams refresh, then tag `v1.0.0` (D79).
-3. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.
-4. Parking lot: amd64 rp-it residual reorder (D63); siw device-name length limit (~44 chars breaks `rdma_connect`);
+1. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.
+2. Parking lot: amd64 rp-it residual reorder (D63); siw device-name length limit (~44 chars breaks `rdma_connect`);
    seeded random M10 faults and an MTU ticket; a shared "wait for lab ready" helper; leftover run dirs after a crashed
-   start are only removed at the next stop.
-
-## Starting task C (new chat)
-
-Kickoff prompt: "Start clab-mira-rdma task C: read CLAUDE.md and docs/handoff.md (top, 'Starting task C'), then plan and continue."
-
-1. **State check:** `main` clean and in sync, tag `v1.0.0-rc.1` present; `docker ps` on both lab contexts empty; VMs
-   (`vm/colima/mira-vm.sh status`, `MIRA_ARCH=x86_64` for amd64).
-2. **Scope:** plan §8 "Close-out: diagrams refresh": regenerate every PlatformCosmo diagram in `docs/diagrams/`
-   (`architecture`, `lab-vms`) from the as-built system (P6 adds `mira-traffic`, `mira-ibsim`, FRR, multi-NIC hosts,
-   the release pipeline); drop "(planned)" labels. Tooling: `pcosmo` (D13 host exceptions). Then `v1.0.0` via the same
-   release flow (gate, PR, merge with the user's OK, tag; publish the draft after `image.yml`).
-3. **P6 lessons:**
-   - VM sharing: exclusive lease dirs and a queue file; runs in the foreground; discard runs that overlap Mac sleep
-     (`pmset -g log`), keep `caffeinate` on.
-   - Never reuse a lab path on the Colima shared mount (stale VM view): `mira lab` uses fresh run dirs; P0 smoke
-     uses `CLAB_LABDIR_BASE` per run.
-   - `smoke-all` takes about 30 min per VM (legs in parallel).
-4. **Upstream (D74):** [containerlab-app#178](https://github.com/srl-labs/containerlab-app/issues/178),
+   start are only removed at the next stop; P7/P8 (ns-3 fidelity, MCP tutor) not scheduled.
+3. **Upstream (D74):** [containerlab-app#178](https://github.com/srl-labs/containerlab-app/issues/178),
    [containerlab#3674](https://github.com/srl-labs/containerlab/issues/3674): no replies as of 12-07.
+
+## Task C notes (history)
+
+- 2026-12-08: the 5 existing PlatformCosmo diagrams refreshed (no "(planned)"; architecture values measured from the g3
+  arm64 reference) and 5 added: `switch-dataplane`, `dcqcn-loop`, `m6-fabric`, `m9-ibsim`, `release-pipeline`
+  (`docs/diagrams/README.md`). Docs moved to the GitHub wiki (D84, PRs #10/#11).
+- Lessons: release tags are annotated, not signed (cosign signs the artifacts); the wiki rewrites `<img src>` but not
+  `<source srcset>`, so wiki images use absolute URLs; the pre-push hook skips `images/dev/docs`.
+- P6 lessons still apply: exclusive VM leases and a queue file, foreground runs, discard runs that overlap Mac sleep
+  (`pmset -g log`), keep `caffeinate` on (also around a push whose hook runs `smoke-all`); never reuse a lab path on
+  the Colima shared mount.
 
 ## P6 notes (history)
 
