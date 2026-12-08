@@ -63,10 +63,10 @@ iperf3 -c 10.0.2.1 -t 8 -f m | tee /root/results/tcp_clean.txt
 ```
 
 TCP's `Retr` column shows many retransmissions, yet the connection keeps flowing at a good fraction of its clean
-rate: SACK tells the sender exactly which segments are missing, loss is detected in about one round trip (tiny
-here), and the congestion window shrinks instead of the connection restarting from the lost packet. The exact
+rate: SACK tells the sender exactly which segments are missing, loss is detected in about one round trip, and the congestion window shrinks instead of the connection restarting from the lost packet. The exact
 numbers depend on your CPU and architecture. TCP degrades but keeps flowing, while RoCE (as rxe implements it)
-collapses. Real data-center round trips are longer, but the contrast holds.
+collapses. The lab's round trips (tens to hundreds of microseconds through software hops in a VM) and its slow links
+give a different bandwidth-delay product from a real fabric, so the shape of the contrast holds, not its size.
 
 ## Task 5: Tail drops
 

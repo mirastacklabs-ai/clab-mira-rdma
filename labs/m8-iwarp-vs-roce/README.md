@@ -161,8 +161,9 @@ iWARP keeps the network simple and pays with a heavier NIC.
   userspace model at a scaled rate); both devices are software. siw is a kernel iWARP implementation on top of the
   regular TCP stack, not an offload NIC, so it has no TCP offload engine and shares the CPU with the application; rxe
   is a software RoCEv2. Absolute rates and latencies (and even the order of the two latencies) are CPU-bound and
-  differ between machines. Round trips are microseconds, much shorter than in a real data centre, which flatters
-  TCP.
+  differ between machines. Round trips and the bandwidth-delay product also differ from a real fabric: software
+  hosts and a userspace switch in a VM give tens to hundreds of microseconds per round trip on far slower links, so
+  only the shape of the RoCE-versus-iWARP contrast under loss transfers, not its size.
 - **A caveat on RoCE:** rxe recovers from loss by go-back-N, which is how classic RoCE NICs behave without selective
   repeat. Modern RoCE NICs add selective retransmission and faster loss recovery, so they fall off far less than rxe
   under random loss. The lesson (RoCE wants a nearly lossless network, and PFC alone cannot protect it from errors on
