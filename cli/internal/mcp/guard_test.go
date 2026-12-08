@@ -4,6 +4,7 @@ package mcp
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +30,10 @@ func TestParseReadOnly(t *testing.T) {
 		"ibroute 1",
 		"iblinkinfo",
 		"cat /root/results/t2_pfc.json",
+		"cat /root/results/t1_w0.json /root/results/t1_w1.json",
+		"mira-cli --help",
+		"mira-cli config --help",
+		"mira-cli config interface pfc enable -h",
 	}
 	for _, c := range allowed {
 		if _, err := ParseReadOnly(c); err != nil {
@@ -65,13 +70,22 @@ func TestParseReadOnly(t *testing.T) {
 		"ibroute --node-name-map /etc/x 4",
 		"ibv_devinfo -z x",
 		"ibv_devinfo -d -v",
+		"cat /root/results/a.json /root/results/b/c",
+		"cat /root/results/a.json /etc/passwd",
+		"cat",
+		"mira-cli config interface pfc enable --help; rm x",
+		"mira-cli config --help x",
+		"mira-cli config --force --help",
+		"mira-cli config $(id) --help",
+		"mira-cli config interface pfc enable",
+		"rdma --help",
 		"",
 		"   ",
 	}
 	for _, c := range refused {
 		if _, err := ParseReadOnly(c); err == nil {
 			t.Errorf("%q: want refused", c)
-		} else if err.Error() != "not a read-only command; use apply (a demonstration) for this" {
+		} else if err.Error() != ErrNotReadOnly.Error() || strings.Contains(err.Error(), "apply") {
 			t.Errorf("%q: wrong error %q", c, err)
 		}
 	}

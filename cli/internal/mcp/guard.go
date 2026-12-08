@@ -10,7 +10,7 @@ import (
 )
 
 // ErrNotReadOnly is returned for any command outside the read-only allowlist.
-var ErrNotReadOnly = errors.New("not a read-only command; use apply (a demonstration) for this")
+var ErrNotReadOnly = errors.New("show runs read-only commands only: mira-cli show or mira-cli ... --help, rdma/ip/ethtool/tc/mira-dcb show queries, ib* queries, cat of files in /root/results")
 
 const resultsDir = "/root/results/"
 
@@ -25,7 +25,7 @@ func ParseReadOnly(cmd string) ([]string, error) {
 		return nil, ErrNotReadOnly
 	}
 	if argv[0] == "cat" {
-		if len(argv) == 2 && resultFile(argv[1]) {
+		if len(argv) >= 2 && allResultFiles(argv[1:]) {
 			return argv, nil
 		}
 		return nil, ErrNotReadOnly
@@ -42,6 +42,28 @@ func ParseReadOnly(cmd string) ([]string, error) {
 func safeChars(s string) bool {
 	for _, r := range s {
 		if r < ' ' || r > '~' || strings.ContainsRune(";|&$`<>(){}\\'\"", r) {
+			return false
+		}
+	}
+	return true
+}
+
+func allResultFiles(paths []string) bool {
+	for _, p := range paths {
+		if !resultFile(p) {
+			return false
+		}
+	}
+	return true
+}
+
+// helpArgs reports whether a is a CLI path of plain words ending in --help or -h.
+func helpArgs(a []string) bool {
+	if len(a) < 1 || !in(a[len(a)-1], "--help", "-h") {
+		return false
+	}
+	for _, w := range a[:len(a)-1] {
+		if !wordRe.MatchString(w) {
 			return false
 		}
 	}
@@ -65,7 +87,7 @@ func in(s string, set ...string) bool {
 func allowed(a []string) bool {
 	switch a[0] {
 	case "mira-cli":
-		return len(a) >= 2 && a[1] == "show"
+		return len(a) >= 2 && (a[1] == "show" || helpArgs(a[1:]))
 	case "mira-dev":
 		return len(a) == 1
 	case "rdma":
@@ -98,6 +120,7 @@ func allowed(a []string) bool {
 }
 
 var (
+	wordRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]*$`)
 	numRe  = regexp.MustCompile(`^(0[xX][0-9a-fA-F]+|[0-9]+)(,(0[xX][0-9a-fA-F]+|[0-9]+))*$`)
 	devRe  = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 	portRe = regexp.MustCompile(`^[0-9]+$`)
