@@ -135,7 +135,8 @@ class TreeTests(unittest.TestCase):
         self.assertIn("(https://github.com/mirastacklabs-ai/clab-mira-rdma/blob/main/README.md)", home)
         self.assertIn("`[code](x.md)`", home)
         self.assertIn("[`c` d](https://github.com/mirastacklabs-ai/clab-mira-rdma/blob/main/docs/plan.md)", home)
-        self.assertEqual(home.count('images/a.svg'), 2)
+        # Absolute: the wiki rewrites a relative <img src> but not a <source srcset>.
+        self.assertEqual(home.count(bw.WIKI_RAW + 'images/a.svg'), 2)
         self.assertTrue(os.path.isfile(os.path.join(out, "images", "a.svg")))
         lab = bw.read(os.path.join(out, "Lab-M0-Basics.md"))
         self.assertIn("> [!NOTE]", lab)

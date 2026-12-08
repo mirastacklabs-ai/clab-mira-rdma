@@ -19,6 +19,9 @@ import sys
 REPO = "mirastacklabs-ai/clab-mira-rdma"
 BLOB = "https://github.com/%s/blob/main/" % REPO
 TREE = "https://github.com/%s/tree/main/" % REPO
+# Images live in the wiki repo under images/. Absolute URLs: the wiki rewrites a relative <img src> but not a
+# <source srcset> (the dark-mode diagram 404ed).
+WIKI_RAW = "https://raw.githubusercontent.com/wiki/%s/" % REPO
 IMAGE_EXT = (".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp")
 
 # Top-level nav section title -> prefix of its children's wiki page names.
@@ -334,7 +337,7 @@ class Rewriter:
             if self.image_src.get(b, full) != full:
                 self.err(page, "two different images are both named %s" % b)
             self.image_src[b] = full
-            return "images/" + b
+            return WIKI_RAW + "images/" + b
         if not os.path.exists(full):
             self.err(page, "broken link %s" % url)
             return url
