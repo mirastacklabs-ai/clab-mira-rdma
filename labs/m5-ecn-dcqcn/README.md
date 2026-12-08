@@ -24,6 +24,13 @@ docker exec -it clab-mira-m5-ecn-dcqcn-leaf1 bash   # also h1, h2, h3, h4
 Run `mira lab check` at any time and `mira lab hint` when stuck. Save results under `/root/results/` on the node named
 in each task. Checks compare counters and **ratios**, never absolute rates, so they hold at any simulated speed.
 
+The loop you close, as built: the switch (simulated) marks CE, the receiver host's agent sends a CNP, and the sender
+host's agent cuts the flow rate in a software pacer. The hosts run the real Linux RDMA stack, but soft-RoCE has no
+ECN or CNP support, so the notification and reaction points are eBPF programs plus `mira-rpd`, and the rate limiter is a
+qdisc, not NIC hardware.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/dcqcn-loop.dark.svg"><img alt="Isometric diagram of the DCQCN loop: the sender host paces RoCEv2 through sch_bpf rate slots, the switch WRED marks CE, the receiver host's tcx program and mira-rpd send a CNP back, the sender's tcx program consumes it and mira-rpd cuts the flow rate, with PFC pause as the backstop." src="../../docs/diagrams/dcqcn-loop.svg"></picture>
+
 ## The bottleneck: a quarter of the port speed
 
 The port toward h3 (`Ethernet8`) is set to **a quarter of the port speed** when the lab starts (250 Mb/s on arm64, 50

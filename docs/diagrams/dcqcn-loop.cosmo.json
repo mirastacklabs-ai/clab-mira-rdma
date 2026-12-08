@@ -1,0 +1,229 @@
+{
+  "$schema": "https://platformcosmo.io/schema/v1.json",
+  "meta": {
+    "version": "1",
+    "title": "DCQCN congestion-control loop",
+    "description": "As built in P4: the switch marks CE, the receiver host sends a CNP (notification point), and the sender host cuts the flow rate (reaction point) in a software pacer. PFC is the backstop. The hosts run the real Linux RDMA stack (soft-RoCE); rxe has no ECN or CNP support, so the NP and RP are eBPF programs plus mira-rpd, and the rate limiter is a qdisc, not NIC hardware."
+  },
+  "canvas": {
+    "theme": "light",
+    "grid": true
+  },
+  "nodes": [
+    {
+      "id": "app",
+      "type": "server",
+      "label": "ib_write_bw (rxe)",
+      "badge": "real stack",
+      "group": "tx"
+    },
+    {
+      "id": "slots",
+      "type": "queue",
+      "label": "sch_bpf rate slots",
+      "badge": "pacer",
+      "group": "tx"
+    },
+    {
+      "id": "rpd-s",
+      "type": "function",
+      "label": "mira-rpd (RP)",
+      "badge": "DCQCN math",
+      "group": "tx"
+    },
+    {
+      "id": "tcx-s",
+      "type": "function",
+      "label": "tcx ingress (RP)",
+      "badge": "eats CNP",
+      "group": "tx"
+    },
+    {
+      "id": "wred",
+      "type": "firewall",
+      "label": "Switch WRED",
+      "badge": "ECN mark CE",
+      "group": "sw"
+    },
+    {
+      "id": "pfc",
+      "type": "guardrail",
+      "label": "PFC pause",
+      "badge": "backstop",
+      "group": "sw"
+    },
+    {
+      "id": "np",
+      "type": "function",
+      "label": "tcx ingress (NP)",
+      "badge": "sees CE",
+      "group": "rxh"
+    },
+    {
+      "id": "rpd-r",
+      "type": "function",
+      "label": "mira-rpd (NP)",
+      "badge": "builds CNP",
+      "group": "rxh"
+    },
+    {
+      "id": "rx",
+      "type": "server",
+      "label": "ib_write_bw server",
+      "badge": "real stack",
+      "group": "rxh"
+    }
+  ],
+  "groups": [
+    {
+      "id": "tx",
+      "label": "Sender host",
+      "style": "cluster"
+    },
+    {
+      "id": "sw",
+      "label": "mira-switch (simulated)",
+      "style": "cluster"
+    },
+    {
+      "id": "rxh",
+      "label": "Receiver host",
+      "style": "cluster"
+    }
+  ],
+  "edges": [
+    {
+      "id": "app-slots",
+      "from": "app",
+      "to": "slots",
+      "label": "RoCEv2"
+    },
+    {
+      "id": "slots-wred",
+      "from": "slots",
+      "to": "wred",
+      "label": "paced, ECT(0)"
+    },
+    {
+      "id": "wred-np",
+      "from": "wred",
+      "to": "np",
+      "label": "CE-marked"
+    },
+    {
+      "id": "np-rx",
+      "from": "np",
+      "to": "rx",
+      "label": "data"
+    },
+    {
+      "id": "np-rpd-r",
+      "from": "np",
+      "to": "rpd-r",
+      "label": "CE event"
+    },
+    {
+      "id": "rpd-r-tcx-s",
+      "from": "rpd-r",
+      "to": "tcx-s",
+      "label": "CNP 0x81",
+      "style": "dashed"
+    },
+    {
+      "id": "tcx-s-rpd-s",
+      "from": "tcx-s",
+      "to": "rpd-s",
+      "label": "cnp_rx"
+    },
+    {
+      "id": "rpd-s-slots",
+      "from": "rpd-s",
+      "to": "slots",
+      "label": "flow_rate"
+    },
+    {
+      "id": "wred-pfc",
+      "from": "wred",
+      "to": "pfc",
+      "label": "XOFF"
+    },
+    {
+      "id": "pfc-slots",
+      "from": "pfc",
+      "to": "slots",
+      "label": "pause",
+      "style": "dashed"
+    }
+  ],
+  "steps": [
+    {
+      "caption": "1. Data: the sender paces RoCEv2 per flow in the sch_bpf qdisc; the reaction point sets ECT(0). The switch queue builds toward the bottleneck.",
+      "flows": [
+        {
+          "edge": "app-slots"
+        },
+        {
+          "edge": "slots-wred"
+        },
+        {
+          "edge": "wred-np"
+        },
+        {
+          "edge": "np-rx"
+        }
+      ],
+      "duration": 6
+    },
+    {
+      "caption": "2. Mark and notify: past the WRED threshold the switch marks CE. The receiver's tcx program sees CE and mira-rpd sends a CNP, one per interval per queue pair.",
+      "flows": [
+        {
+          "edge": "slots-wred",
+          "kind": "heavy"
+        },
+        {
+          "edge": "wred-np",
+          "kind": "heavy"
+        },
+        {
+          "edge": "np-rpd-r",
+          "kind": "heavy"
+        },
+        {
+          "edge": "rpd-r-tcx-s",
+          "kind": "heavy"
+        }
+      ],
+      "duration": 6,
+      "set": {
+        "wred": "highlighted",
+        "rpd-r": "highlighted"
+      }
+    },
+    {
+      "caption": "3. Cut and recover: the sender's tcx program consumes the CNP before rxe sees it; mira-rpd cuts the flow rate, then recovers it in stages. PFC pauses only if the queue still reaches XOFF.",
+      "flows": [
+        {
+          "edge": "tcx-s-rpd-s"
+        },
+        {
+          "edge": "rpd-s-slots"
+        },
+        {
+          "edge": "wred-pfc",
+          "kind": "failed"
+        },
+        {
+          "edge": "pfc-slots",
+          "kind": "failed"
+        }
+      ],
+      "duration": 6,
+      "set": {
+        "rpd-s": "highlighted",
+        "pfc": "degraded"
+      }
+    }
+  ],
+  "legend": "auto"
+}
