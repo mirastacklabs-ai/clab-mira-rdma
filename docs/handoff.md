@@ -144,7 +144,7 @@ with rulings and deferred minors; briefs/reports/review diffs beside it. Trust t
    - Check: `ps -axo pid,etime,command | grep -E "claude -p|run.sh|mira mcp|caffeinate"`, `docker --context colima-mira ps`,
      `docker --context colima-mira-amd64 ps`, `git log --oneline -5`, the report files.
 3. **New request (user, 2026-12-08): rebrand the web UI** (`mira lab panel`, incl. the course view; `cli/internal/panel`,
-   and check `gui/`) to the **MiraStack brand: fonts and colours from https://mirastacklabs.ai, light theme.** Read the
+   and check `gui/`) to the **MiraStack brand: fonts and colours from <https://mirastacklabs.ai>, light theme.** Read the
    site (its CSS: font families, colour tokens) first; keep everything local (no CDN fonts at runtime — vendor the font
    files if the licence allows, else a system fallback stack); keep contrast WCAG AA; retake the panel screenshots
    (docs + `.superpowers/sdd/p8-tutor-plan/task-11-course-view.png`). Brief, implement (Sonnet), review, screenshot.
@@ -155,7 +155,9 @@ with rulings and deferred minors; briefs/reports/review diffs beside it. Trust t
    tested → PR, CI, merge (user OK), tag `v1.1.0`, verify release → update this file and plan §8 → clean workspace.
 5. **Goal:** public announcement on social networks as soon as possible. Estimate from 17:40: ~4–5 h of agent time
    plus the user's session; the branding task adds ~1 h.
-6. **Lessons:** the Mac slept and stalled the amd64 VM (M6); run long gates under `caffeinate -i`. Worktree isolation
+6. **Known lint failure:** `make lint-md` flags `cli/internal/mcp/teacher/prompts/*.md` (MD041, prompt files have no
+   heading): exclude that dir in the markdownlint config, then re-run `lint-md` before the gate.
+7. **Lessons:** the Mac slept and stalled the amd64 VM (M6); run long gates under `caffeinate -i`. Worktree isolation
    from the Agent tool bases on `main`, not `p8-tutor`: create worktrees manually from `p8-tutor`.
 
 Kickoff prompt for the new chat:
