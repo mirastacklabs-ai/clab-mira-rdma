@@ -3,7 +3,7 @@
   "meta": {
     "version": "1",
     "title": "Contributor push gate",
-    "description": "The pre-push hook runs make smoke-all on both lab VMs only when a push touches lab-affecting paths. Markdown-only pushes skip it."
+    "description": "The pre-push hook runs make smoke-all on both lab VMs in parallel only when a push touches images/ (except images/dev/docs/), labs/, vm/, cli/, .githooks/ or the Makefile. Markdown-only pushes skip it. GitHub CI cannot run labs (runner kernels are below 7.1)."
   },
   "canvas": {
     "theme": "light",
@@ -25,7 +25,8 @@
       "id": "hook",
       "type": "gateway",
       "label": ".githooks/pre-push",
-      "icon": "lucide:terminal"
+      "icon": "lucide:terminal",
+      "badge": "make hooks"
     },
     {
       "id": "filter",
@@ -56,7 +57,8 @@
     {
       "id": "ci",
       "type": "pipeline",
-      "label": "CI: lint + unit tests"
+      "label": "CI: lint + unit tests",
+      "badge": "no labs"
     }
   ],
   "groups": [
@@ -107,7 +109,7 @@
   ],
   "steps": [
     {
-      "caption": "1. A docs-only push (.md files): the filter skips the lab and the push goes through.",
+      "caption": "1. A docs-only push (.md files, images/dev/docs): the filter skips the lab and the push goes through.",
       "flows": [
         {
           "edge": "dev-push"
@@ -128,7 +130,7 @@
       "duration": 5
     },
     {
-      "caption": "2. A push touching images, labs, vm, cli, Makefile or .githooks runs smoke-all on both VMs. On pass, the push goes through.",
+      "caption": "2. A push touching images, labs, vm, cli, .githooks or Makefile runs smoke-all on both VMs in parallel: builds, P0 smoke, swd/rp/obs/traffic-it, lab verify --all (M0-M10). Pass: push goes through.",
       "set": {
         "arm": "healthy",
         "amd": "healthy"
@@ -161,7 +163,7 @@
       "duration": 5
     },
     {
-      "caption": "3. A smoke-all failure blocks the push. Bypass with git push --no-verify.",
+      "caption": "3. A smoke-all failure blocks the push. Bypass with git push --no-verify. GitHub CI then runs lint and unit tests only: runner kernels (< 7.1) cannot run labs.",
       "set": {
         "arm": "down",
         "gh": "highlighted"

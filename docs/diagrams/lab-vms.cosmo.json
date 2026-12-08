@@ -3,7 +3,7 @@
   "meta": {
     "version": "1",
     "title": "Mac lab VM layout",
-    "description": "A macOS host runs Colima with a default VM for builds and lint, and two lab VMs (arm64 native, amd64 emulated) on the pinned mainline kernel 7.3.6 with RDMA modules."
+    "description": "A macOS host runs Colima with a default VM for builds and lint only, and two lab VMs: mira (arm64, native vz, 1 Gb/s sim ports) and mira-amd64 (x86_64, QEMU, 200 Mb/s sim ports, D26). Both run the pinned mainline kernel 7.3.6 with RDMA modules."
   },
   "canvas": {
     "theme": "light",
@@ -35,14 +35,14 @@
       "id": "mira",
       "type": "vm",
       "label": "mira (arm64, vz)",
-      "badge": "colima-mira",
+      "badge": "arm64, 1 Gb/s",
       "group": "mac"
     },
     {
       "id": "amd64",
       "type": "vm",
       "label": "mira-amd64 (QEMU)",
-      "badge": "x86_64",
+      "badge": "x86_64, 200 Mb/s",
       "group": "mac"
     },
     {
@@ -103,7 +103,7 @@
   ],
   "steps": [
     {
-      "caption": "1. mira-vm.sh up installs the pinned kernel 7.3.6 in each lab VM. Colima default is not touched.",
+      "caption": "1. mira-vm.sh up installs the pinned mainline kernel 7.3.6 in each lab VM. Colima default is never modified.",
       "flows": [
         {
           "edge": "script-mira",
@@ -135,7 +135,7 @@
       "duration": 4
     },
     {
-      "caption": "3. make smoke-all runs the smoke lab on both VMs, each through its own Docker context (colima-mira, colima-mira-amd64).",
+      "caption": "3. make smoke-all runs both VMs in parallel, each through its own Docker context (colima-mira, colima-mira-amd64): image builds, smoke, integration tests and mira lab verify --all.",
       "set": {
         "k-arm": "healthy",
         "k-amd": "healthy",

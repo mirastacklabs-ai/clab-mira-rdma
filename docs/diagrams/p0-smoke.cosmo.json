@@ -3,7 +3,7 @@
   "meta": {
     "version": "1",
     "title": "P0 smoke lab",
-    "description": "Two mira-host containers h1 and h2 on the Colima lab VM run ib_write_bw over soft-RoCE (rxe) or soft-iWARP (siw) on kernel 7.3.6."
+    "description": "Two mira-host containers h1 and h2 on a Colima lab VM run ib_write_bw and ib_send_lat over soft-RoCE (rxe), then soft-iWARP (siw), on kernel 7.3.6. Each run uses its own containerlab lab directory, so both VMs can run it at once."
   },
   "canvas": {
     "theme": "light",
@@ -107,7 +107,7 @@
   ],
   "steps": [
     {
-      "caption": "1. Deploy: containerlab creates h1 and h2 and links eth1 to eth1.",
+      "caption": "1. Deploy: containerlab (own per-run lab directory) creates h1 and h2 and links eth1 to eth1.",
       "set": {
         "h1": "highlighted",
         "h2": "highlighted"
@@ -143,7 +143,7 @@
       "duration": 4
     },
     {
-      "caption": "3. ib_write_bw runs h2 to h1 over the veth link, through the kernel rxe driver.",
+      "caption": "3. ib_write_bw and ib_send_lat run h2 to h1 over the veth link, through rxe and then siw.",
       "set": {
         "rxe-h1": "healthy",
         "rxe-h2": "healthy"

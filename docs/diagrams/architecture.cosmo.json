@@ -3,7 +3,7 @@
   "meta": {
     "version": "1",
     "title": "MIRA RDMA lab architecture",
-    "description": "Real RDMA hosts around a simulated lossless switch. Metric values are illustrative. The switch, DCQCN agent, GUI and ibsim are planned, not built yet."
+    "description": "Real RDMA hosts (rxe/siw, perftest, mira-rpd DCQCN) around a simulated lossless switch (mira-swd, Rust AF_XDP), with ibsim for InfiniBand management and VictoriaMetrics + Grafana telemetry. Metric values are from the g3 incast reference run on arm64 (1 Gb/s sim = 400G real, 10 s window, validation/golden/reference/g3-aarch64.txt); they are sim numbers, not real-hardware numbers."
   },
   "canvas": {
     "theme": "light",
@@ -13,13 +13,14 @@
     {
       "id": "cli",
       "type": "client",
-      "label": "mira CLI (planned)",
-      "icon": "lucide:terminal"
+      "label": "mira CLI",
+      "icon": "lucide:terminal",
+      "badge": "engine + panel"
     },
     {
       "id": "topoviewer",
       "type": "client",
-      "label": "TopoViewer (planned)",
+      "label": "TopoViewer",
       "icon": "lucide:laptop"
     },
     {
@@ -31,41 +32,42 @@
       "id": "h1",
       "type": "server",
       "label": "mira-host h1",
-      "badge": "rxe/siw",
+      "badge": "rxe/siw + rpd",
       "group": "fabric"
     },
     {
       "id": "h2",
       "type": "server",
       "label": "mira-host h2",
-      "badge": "rxe/siw",
+      "badge": "rxe/siw + rpd",
       "group": "fabric"
     },
     {
       "id": "h3",
       "type": "server",
       "label": "mira-host h3 (rx)",
-      "badge": "rxe/siw",
+      "badge": "rxe/siw + rpd",
       "group": "fabric"
     },
     {
       "id": "sw",
       "type": "gateway",
-      "label": "mira-switch (planned)",
-      "badge": "FRR + mira-swd",
+      "label": "mira-switch",
+      "badge": "mira-swd + FRR",
       "group": "fabric",
       "icon": "lucide:network"
     },
     {
       "id": "ibsim",
       "type": "server",
-      "label": "mira-ibsim (planned)",
-      "badge": "IB mgmt only"
+      "label": "mira-ibsim",
+      "badge": "ibsim + OpenSM"
     },
     {
       "id": "vm",
       "type": "metrics",
-      "label": "VictoriaMetrics"
+      "label": "VictoriaMetrics",
+      "badge": "scrapes :9101/2"
     },
     {
       "id": "grafana",
@@ -146,8 +148,8 @@
   "metrics": [
     {
       "id": "queue",
-      "label": "Queue depth",
-      "value": "5%"
+      "label": "Queue 3 peak",
+      "value": "0 B"
     },
     {
       "id": "ecn",
@@ -156,17 +158,17 @@
     },
     {
       "id": "pfc",
-      "label": "PFC pauses",
+      "label": "PFC XOFF",
       "value": 0
     }
   ],
   "steps": [
     {
-      "caption": "1. Healthy: RDMA writes cross the switch and the queue stays near empty. Values shown are illustrative.",
+      "caption": "1. Healthy: RDMA writes (ib_write_bw) cross mira-swd and the queue stays empty.",
       "duration": 4
     },
     {
-      "caption": "2. Incast: h1 and h2 send to h3 at once, so the queue toward h3 fills faster than it drains.",
+      "caption": "2. Incast, PFC only (g3: three senders into one receiver). Queue 3 peaks at 319 KB and the switch sends 74 121 PFC XOFF frames, with zero drops.",
       "set": {
         "sw": "degraded"
       },
@@ -188,12 +190,13 @@
         }
       ],
       "metrics": {
-        "queue": "72%"
+        "queue": "319 KB",
+        "pfc": 74121
       },
       "duration": 4
     },
     {
-      "caption": "3. Past the ECN threshold the switch marks packets. h3 returns CNPs (purple) and the sender cuts its rate.",
+      "caption": "3. ECN + DCQCN on: the switch marks packets (482 460), h4 returns CNPs (purple) and mira-rpd on the senders cuts their rate. XOFF falls to 4 049.",
       "flows": [
         {
           "from": "h1",
@@ -221,13 +224,14 @@
         }
       ],
       "metrics": {
-        "queue": "58%",
-        "ecn": 1840
+        "queue": "255 KB",
+        "ecn": 482460,
+        "pfc": 4049
       },
       "duration": 5
     },
     {
-      "caption": "4. If the queue keeps rising, PFC pause (red) stops the sender so nothing drops. Overuse risks head-of-line blocking.",
+      "caption": "4. PFC stays the safety net: still zero queue 3 drops, with 83% of the PFC-only throughput. Overuse of PFC risks head-of-line blocking.",
       "set": {
         "h2": "highlighted"
       },
@@ -248,9 +252,9 @@
         }
       ],
       "metrics": {
-        "queue": "81%",
-        "ecn": 3920,
-        "pfc": 37
+        "queue": "255 KB",
+        "ecn": 482460,
+        "pfc": 4049
       },
       "duration": 5
     }
