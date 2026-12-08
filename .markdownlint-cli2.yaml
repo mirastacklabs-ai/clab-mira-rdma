@@ -9,3 +9,5 @@ ignores:
   - "**/target/**"
   - ".claude/**"
   - "dist/**"
+  - ".superpowers/**"            # local planning notes (gitignored)
+  - "cli/internal/mcp/teacher/**"  # persona and prompt texts sent to the model: no headings by design
