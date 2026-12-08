@@ -30,8 +30,9 @@ pc build docs/diagrams/$n.cosmo.json --theme dark --name $n.dark
 pc build docs/diagrams/architecture.cosmo.json --png --scale 2 --steps --no-animated   # architecture only
 ```
 
-Planned components (`mira-switch`, `mira-rp`, GUI, `mira-ibsim`) are labelled "(planned)" in the diagrams.
-Metric values in the architecture diagram are illustrative.
+All components in the diagrams are built. The architecture diagram's metric values come from the g3 incast reference
+run on arm64 (`validation/golden/reference/g3-aarch64.txt`, 1 Gb/s sim = 400G real): sim numbers, not real-hardware
+numbers. Update them when that reference is re-recorded.
 
 Some nodes use bundled `lucide` icons. Add `--packs-dir <icons dir>` to `validate` and `build` to render
 them; without installed packs the container command above falls back to the plain `type` glyphs.
