@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated 2026-12-09. Start here when resuming. **v1.1.0 is released, with P8 (MCP tutor).** Next: decide on P7
+Last updated 2026-12-09. Start here when resuming. **v1.1.1 is released: P8 (MCP tutor, v1.1.0) plus opencode tested.** Next: decide on P7
 (ns-3, D85) and the roadmap parking lot.
 
 ## Task list
@@ -119,6 +119,10 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
     the pre-push hook at `7e62db8`: all PASS on both arches (11 min). amd64 VM is 10 vCPU.
 
 ## Resuming P8 (new chat)
+
+**Done 2026-12-09: v1.1.1 released.** opencode 2.4.5 tested end to end (free DeepSeek V4.1 Flash, full M0); it runs
+MCP tools without consent prompts, so the persona now requires the "what will change, marked assisted" line as
+visible text before `apply`/`demo_fix`. Docs, README and wiki updated.
 
 **Done 2026-12-09: v1.1.0 released.** Claude Code tested end to end in a recorded M0 session (D91; learner turns typed
 by an agent at the user's request), two fixes from it (`show` allows `ip -br`; lab results carry the per-node

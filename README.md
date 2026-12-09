@@ -10,7 +10,7 @@ fabric on your laptop, break it, and learn to fix it, with no hardware and no ve
 
 ## Status
 
-**v1.1.0** (2026-12-09, [release](https://github.com/mirastacklabs-ai/clab-mira-rdma/releases/tag/v1.1.0)): eleven labs
+**v1.1.1** (2026-12-09, [release](https://github.com/mirastacklabs-ai/clab-mira-rdma/releases/tag/v1.1.1)): eleven labs
 (M0 to M10) on RoCEv2, PFC, ECN/DCQCN, AI fabric design and traffic, iWARP vs RoCE and a simulated InfiniBand fabric;
 telemetry and dashboards, the lab panel, `mira-traffic`, and `mira mcp`, a tutor that runs on your own AI assistant.
 Checked on arm64 and amd64 lab VMs (macOS Apple Silicon via Colima, and Linux). Start with

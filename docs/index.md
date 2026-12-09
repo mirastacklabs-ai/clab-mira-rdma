@@ -4,7 +4,7 @@ An open-source, laptop-runnable [Containerlab](https://containerlab.dev) platfor
 fabric design and troubleshooting (RoCEv2, PFC, ECN/DCQCN) for AI workloads. Hosts run the real Linux
 RDMA stack; switch silicon is simulated.
 
-**Status:** v1.1.0: labs M0 to M10, a simulated lossless switch (PFC, ECN, DCQCN), telemetry and dashboards,
+**Status:** v1.1.1: labs M0 to M10, a simulated lossless switch (PFC, ECN, DCQCN), telemetry and dashboards,
 `mira-traffic`, a simulated InfiniBand fabric and an AI tutor (`mira mcp`), checked on arm64 and amd64 lab VMs. Start with
 [Install](install/index.md) and [Getting started](getting-started.md); see the [Changelog](changelog.md) for what is in each release.
 
