@@ -96,7 +96,7 @@ func allowed(a []string) bool {
 		return len(a) >= 3 && a[2] == "show"
 	case "ip":
 		i := 1
-		for i < len(a) && in(a[i], "-s", "-d", "-j", "-4", "-6") {
+		for i < len(a) && in(a[i], "-s", "-d", "-j", "-4", "-6", "-br", "-brief", "-o", "-oneline") {
 			i++
 		}
 		if i >= len(a) || !in(a[i], "link", "addr", "route", "neigh") {
