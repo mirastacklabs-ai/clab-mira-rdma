@@ -6,19 +6,15 @@ fabric on your laptop, break it, and learn to fix it, with no hardware and no ve
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture.dark.svg"><img alt="Isometric diagram: RDMA hosts connected through a simulated lossless switch, with telemetry, showing incast, ECN and CNP feedback, and PFC pause." src="docs/diagrams/architecture.svg"></picture>
 
-*Target architecture: real RDMA hosts around a simulated lossless switch. The GUI and ibsim are planned.*
+*Architecture: real RDMA hosts around a simulated lossless switch, with telemetry.*
 
 ## Status
 
-P5 (telemetry, dashboards, a live topology overlay and the lab panel) is built on the `p5-observability` branch; the next release is v0.5.0-alpha.1.
-Last release: P4 (DCQCN) is complete in v0.4.0-alpha.1: a host agent (eBPF plus the `mira-rpd` daemon) plays the NIC's notification
-and reaction point (ECT marking, CNPs, per-queue-pair rate limiting), with lab M5 (ECN and DCQCN) and golden scenarios
-g2 (DCQCN repairs the parking lot) and g3 (incast with and without ECN), checked on arm64 and amd64 lab VMs (macOS Apple
-Silicon via Colima, and Linux). The cost is stated in the lab: with DCQCN the sim's bottleneck runs at about 66-79% of
-its configured rate. Earlier: P3 (v0.3.0-alpha.1) shared-buffer MMU, PFC and watchdog, labs M3-M4, goldens g1 and g4;
-P2 (v0.2.0-alpha.1) switch with DSCP→TC classification, ETS and ECN, labs M0–M2. See
-[Getting started](docs/getting-started.md).
-Target: v1.0.
+**v1.1.0** (2026-12-09, [release](https://github.com/mirastacklabs-ai/clab-mira-rdma/releases/tag/v1.1.0)): eleven labs
+(M0 to M10) on RoCEv2, PFC, ECN/DCQCN, AI fabric design and traffic, iWARP vs RoCE and a simulated InfiniBand fabric;
+telemetry and dashboards, the lab panel, `mira-traffic`, and `mira mcp`, a tutor that runs on your own AI assistant.
+Checked on arm64 and amd64 lab VMs (macOS Apple Silicon via Colima, and Linux). Start with
+[Getting started](docs/getting-started.md); the [Changelog](CHANGELOG.md) lists what is in each release.
 
 ## Learn with your own AI tutor
 
