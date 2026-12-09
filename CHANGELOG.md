@@ -5,6 +5,15 @@ All notable changes to clab-mira-rdma. The format follows [Keep a Changelog](htt
 versions follow [Semantic Versioning](https://semver.org/). Releases before 1.0.0 are internal alpha milestones, one per
 development phase (P1 to P5). The phase specs under `docs/specs/` have the detail.
 
+## Unreleased
+
+### Changed
+
+- Tutor docs: opencode tested end to end (opencode 2.4.5, free model), with a setup section and its caveat:
+  opencode runs MCP tools without asking.
+- Tutor persona: the tutor must write the "what will change, which task is marked assisted" line as visible text
+  before calling `apply` or `demo_fix`, since some harnesses don't ask the learner first.
+
 ## v1.1.0 (2026-12-09)
 
 ### Added

@@ -26,7 +26,8 @@ Then ask the assistant to start the course (the server offers a `start` prompt f
 | Harness | Status |
 |---|---|
 | Claude Code | Tested end to end (2026-12-09, Claude Code 2.1.340): a full M0 session with start, checks, a hint-style nudge, a demonstration marked assisted, stop and resume. |
-| Antigravity, VS Code, opencode and other MCP-capable harnesses | Should work (plain stdio MCP), **not yet tested**. No claim is made. |
+| opencode | Tested end to end (2026-12-09, opencode 2.4.5, free model `opencode/deepseek-v4.1-flash-free`): a full M0 session with start, checks, a demonstration marked assisted and stop. opencode does not ask before running MCP tools; see below. |
+| Antigravity, VS Code and other MCP-capable harnesses | Should work (plain stdio MCP), **not yet tested**. No claim is made. |
 
 Where the entry is added differs per harness; follow that harness's own MCP documentation.
 
@@ -41,6 +42,29 @@ claude --mcp-config .mcp.json --strict-mcp-config
 This loads only the tutor. Use `--mcp-config` rather than `--setting-sources project`, because with the latter the
 project-server approval is not kept. Approve `start_lab`, `apply`, `demo_fix`, `stop_lab` and `resume` one at a
 time; never choose "always allow" for them.
+
+#### opencode
+
+Put the server in `opencode.json` in an empty directory, then run `opencode` there:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "mira": {
+      "type": "local",
+      "command": ["mira", "mcp"],
+      "enabled": true
+    }
+  }
+}
+```
+
+opencode runs MCP tools without asking you first, including `start_lab`, `apply`, `demo_fix`, `stop_lab` and
+`resume`. The tutor is told to say what will change before it calls one, but with opencode nothing stops a call
+the model decides to make. In the tested session the tutor ran the demonstration the learner asked for, but it
+said the task would be marked assisted only afterwards. A message that starts with `!` is run as a shell command
+in opencode, not sent to the tutor.
 
 #### Recorded session
 

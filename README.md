@@ -26,8 +26,9 @@ ask, and picks up where you stopped. The project ships no AI and sends nothing a
 {"mcpServers": {"mira": {"command": "mira", "args": ["mcp"]}}}
 ```
 
-Add that to your harness's MCP configuration and ask it to start the course. Claude Code is tested end to end.
-Other MCP-capable harnesses should work (plain stdio MCP) but are not yet tested. Full setup, privacy and how
+Add that to your harness's MCP configuration and ask it to start the course. Claude Code and opencode are tested
+end to end (opencode runs the tutor's tools without asking first). Other MCP-capable harnesses should work (plain
+stdio MCP) but are not yet tested. Full setup, privacy and how
 pause and resume work: [Learn with your own AI tutor](docs/tutor.md).
 
 The session below is real tutor output from Claude Code with `mira mcp` on lab M0 (2026-12-09). The learner turns were
