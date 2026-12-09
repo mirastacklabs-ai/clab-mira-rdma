@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/lab"
+	"github.com/mirastacklabs-ai/clab-mira-rdma/cli/internal/runner"
 )
 
 // ErrDemoNotAsked is the tool error of demo_fix without learner_asked.
@@ -120,6 +121,32 @@ func opResult(out string, err error) (*mcp.CallToolResult, any, error) {
 	return text(out), nil, nil
 }
 
+// shellCommands returns one ready `docker exec` line per node, with the lab's
+// docker context when it has one.
+func shellCommands(d *lab.StatusDoc, nodes []string) []string {
+	ctx := ""
+	if d.Context != "" {
+		ctx = " --context " + d.Context
+	}
+	out := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, fmt.Sprintf("docker%s exec -it %s bash", ctx, runner.ContainerName(d.Name, n)))
+	}
+	return out
+}
+
+// withShell appends the per-node shell commands to a start/resume result.
+func (t *tutor) withShell(out string, err error) (*mcp.CallToolResult, any, error) {
+	if err == nil {
+		d, derr := t.b.StatusDoc()
+		nodes, nerr := t.b.Nodes()
+		if derr == nil && nerr == nil && len(nodes) > 0 {
+			out = strings.TrimRight(out, "\n") + "\n\nShell:\n" + strings.Join(shellCommands(d, nodes), "\n")
+		}
+	}
+	return opResult(out, err)
+}
+
 func (t *tutor) addTools(s *mcp.Server) {
 	b := t.b
 	mcp.AddTool(s, &mcp.Tool{Name: "course_status", Annotations: ann(true, false, false),
@@ -148,7 +175,7 @@ func (t *tutor) addTools(s *mcp.Server) {
 			if err != nil {
 				return nil, nil, fail(err)
 			}
-			return jsonText(map[string]any{"status": d, "nodes": nodes})
+			return jsonText(map[string]any{"status": d, "nodes": nodes, "shell": shellCommands(d, nodes)})
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "lab_info", Annotations: ann(true, false, false),
@@ -237,7 +264,7 @@ func (t *tutor) addTools(s *mcp.Server) {
 		Description: "Start a lab (deploys containers; takes a minute or more). Fails if a lab is already running in this context."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in startInput) (*mcp.CallToolResult, any, error) {
 			out, err := b.Start(withProgress(ctx, req), in.Lab, in.Name)
-			return opResult(out, err)
+			return t.withShell(out, err)
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "resume", Annotations: ann(false, true, false),
@@ -245,7 +272,7 @@ func (t *tutor) addTools(s *mcp.Server) {
 			"their current task. Takes minutes. The replayed tasks are marked replayed, not learner."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in resumeInput) (*mcp.CallToolResult, any, error) {
 			out, err := b.Resume(withProgress(ctx, req), in.Lab)
-			return opResult(out, err)
+			return t.withShell(out, err)
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "redo_task", Annotations: ann(false, true, false),

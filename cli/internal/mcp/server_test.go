@@ -441,3 +441,30 @@ func TestPersonaCallsNextHintAllBeforeTheWholeAnswer(t *testing.T) {
 		t.Error("persona must state the real apply boundary")
 	}
 }
+
+func TestShellCommandsCarryContext(t *testing.T) {
+	f := newFake()
+	f.status.Name, f.status.Context = "run1", "colima-mira"
+	cs := connect(t, f, nil)
+	for _, tool := range []string{"lab_status", "start_lab", "resume"} {
+		args := map[string]any{"lab": "m3"}
+		if tool == "lab_status" {
+			args = map[string]any{}
+		}
+		out, isErr := call(t, cs, tool, args)
+		if isErr {
+			t.Fatalf("%s: %s", tool, out)
+		}
+		for _, n := range f.nodes {
+			want := "docker --context colima-mira exec -it clab-run1-" + n + " bash"
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: missing %q in %s", tool, want, out)
+			}
+		}
+	}
+	f.status.Context = ""
+	out, _ := call(t, cs, "lab_status", map[string]any{})
+	if !strings.Contains(out, "docker exec -it clab-run1-h1 bash") || strings.Contains(out, "--context") {
+		t.Errorf("no-context form wrong: %s", out)
+	}
+}
