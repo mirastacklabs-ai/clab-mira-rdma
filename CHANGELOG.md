@@ -5,7 +5,7 @@ All notable changes to clab-mira-rdma. The format follows [Keep a Changelog](htt
 versions follow [Semantic Versioning](https://semver.org/). Releases before 1.0.0 are internal alpha milestones, one per
 development phase (P1 to P5). The phase specs under `docs/specs/` have the detail.
 
-## Unreleased
+## v1.1.0 (2026-12-09)
 
 ### Added
 
