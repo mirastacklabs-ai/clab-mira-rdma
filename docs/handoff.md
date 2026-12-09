@@ -192,7 +192,28 @@ Kickoff prompt for the new chat:
 1. **Kernel 7.4.y bump (D17)** when stable ships: pins + SHA-256 in `vm/colima/mira-vm.sh`, `up`, `smoke-all`.
 2. Parking lot: amd64 rp-it residual reorder (D63); siw device-name length limit (~44 chars breaks `rdma_connect`);
    seeded random M10 faults and an MTU ticket; a shared "wait for lab ready" helper; leftover run dirs after a crashed
-   start are only removed at the next stop; P7/P8 (ns-3 fidelity, MCP tutor) not scheduled.
+   start are only removed at the next stop; P7 (ns-3 fidelity) not scheduled.
+   **P8 parking lot** (parked by the task and final reviews, 2026-12-08/09; none blocks v1.1.0):
+   - Tutor usability: `show` refuses `rdma -j` / `mira-dcb -j` (a leading `-j` is safe) and allows only bare `ibstat`
+     (widen after real M9 tutoring); its `cat` glob allowance is dead under ShellJoin quoting; abbreviated `ip` forms
+     have no refusal tests; the shell line interpolates the docker context unquoted (safe today; add a charset check).
+   - MCP: `resume` of a done lab says "the learner is at task ." (mirror the CLI's "every task is already done");
+     `start_lab` always starts telemetry (add a `telemetry` argument); `query_metrics` truncation at 256 KiB is
+     unmarked; a corrupt `progress.json` breaks `course_status`, `mira://course` and `mira course forget`; a
+     `StatusDoc` error silently drops the Shell section of lab results.
+   - Course model: two "current task" meanings (`course_status` = first task never passed; `lab_status` = first
+     failing in this instance), document both in the persona; bare `mira course resume` picks labs by stored status;
+     printing a solution raises hints to max even for passed checks; `solution --apply` could open a demo window for an
+     empty task id (unreachable with current labspec rules); replay inflates Attempts; `RedoTask` errors say "resume
+     stopped"; `forget <typo>` prompts before validating; progress is written before the state save in
+     Hint/Reset/Stop (over-counts, the honest direction); export lists may include ids removed by an upgrade.
+   - Panel: resume failures show a generic 500 (details in the terminal log); duplicate `.glyph` CSS; JetBrains Mono
+     latin-ext not vendored.
+   - Persona and teacher notes: 11 Ask lines pose two questions; M4–M10 notes over the length target; trim the long
+     Style line. Lab READMEs show `docker exec` without `--context` (tutor results now carry the right line).
+   - Tests: no test for `LockWait=10s` wiring, the Apply exec-error assisted line, bad-flag empty stdout, or
+     `ForgetProgress` in the lab package; `TestShellJoinRoundTrip` is not a real round trip; mcp-it's trap misses a
+     SIGKILL during a late deploy.
 3. **Upstream (D74):** [containerlab-app#178](https://github.com/srl-labs/containerlab-app/issues/178),
    [containerlab#3674](https://github.com/srl-labs/containerlab/issues/3674): no replies as of 12-07.
 
