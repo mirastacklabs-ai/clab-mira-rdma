@@ -25,10 +25,32 @@ Then ask the assistant to start the course (the server offers a `start` prompt f
 
 | Harness | Status |
 |---|---|
-| Claude Code | Verification in progress. An end-to-end session (setup, a hint, a check, a demonstration) is being run; this row changes to "tested" only after it passes. |
+| Claude Code | Tested end to end (2026-12-09, Claude Code 2.1.340): a full M0 session with start, checks, a hint-style nudge, a demonstration marked assisted, stop and resume. |
 | Antigravity, VS Code, opencode and other MCP-capable harnesses | Should work (plain stdio MCP), **not yet tested**. No claim is made. |
 
 Where the entry is added differs per harness; follow that harness's own MCP documentation.
+
+#### Claude Code
+
+Put the JSON above in `.mcp.json` of an empty directory, then start Claude Code there with:
+
+```sh
+claude --mcp-config .mcp.json --strict-mcp-config
+```
+
+This loads only the tutor. Use `--mcp-config` rather than `--setting-sources project`, because with the latter the
+project-server approval is not kept. Approve `start_lab`, `apply`, `demo_fix`, `stop_lab` and `resume` one at a
+time; never choose "always allow" for them.
+
+#### Recorded session
+
+The tested session was run on lab M0 with Claude Code and `mira mcp`. The learner turns were typed by an AI agent
+playing a new-graduate network engineer, at the maintainer's request; the tutor side is unedited. It was not a
+human learner. It shows the tutor starting the lab, asking before telling, nudging with hint-style questions
+(for example explaining `RDMA_CM_EVENT_REJECTED` like a TCP RST and asking what is missing on the other host),
+demonstrating one fix that is recorded as assisted, and stopping and resuming the lab.
+[Watch the recording](RECORDING_URL)
+<!-- TODO(maintainer): replace RECORDING_URL with the uploaded video URL -->
 
 ## What the teacher can do
 

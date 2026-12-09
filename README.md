@@ -30,11 +30,36 @@ ask, and picks up where you stopped. The project ships no AI and sends nothing a
 {"mcpServers": {"mira": {"command": "mira", "args": ["mcp"]}}}
 ```
 
-Add that to your harness's MCP configuration and ask it to start the course. Claude Code: verification in progress.
+Add that to your harness's MCP configuration and ask it to start the course. Claude Code is tested end to end.
 Other MCP-capable harnesses should work (plain stdio MCP) but are not yet tested. Full setup, privacy and how
 pause and resume work: [Learn with your own AI tutor](docs/tutor.md).
 
-<!-- transcript: D91 real session -->
+The session below is real tutor output from Claude Code with `mira mcp` on lab M0 (2026-12-09). The learner turns were
+typed by an AI agent playing a new-graduate network engineer, at the maintainer's request; the tutor side is
+unedited. It is not a human learner. More in [Learn with your own AI tutor](docs/tutor.md#recorded-session).
+
+```text
+! docker --context colima-mira exec clab-mira-m0-rdma-basics-h2 bash -c 'rping -c -a 10.0.0.1 -C 10 -v | tee /root/results/rping.txt'
+  cma event RDMA_CM_EVENT_REJECTED, error 8
+  wait for CONNECTED state 4
+  connect error -1
+
+Tutor: You've hit a real failure mode, and it's a good one to learn from. Look at the
+  first line: RDMA_CM_EVENT_REJECTED. It's the RDMA equivalent of a TCP connect
+  getting a RST back: h2 reached h1, but h1 turned the connection request down.
+
+  I looked at h1 with rdma res show cm_id, which lists rdma-cm endpoints,
+  including any that are listening. The list is empty.
+
+  Compare the command you just ran with the two-step pattern for this task.
+  What's missing on the h1 side?
+
+Learner: oh! I never started the server on h1. starting it now
+
+Tutor: That's it. Nothing was listening on h1, so the connection request got
+  rejected. Start the server in the background, wait a second, then run the
+  client again: …
+```
 
 ## Quickstart (macOS)
 

@@ -20,6 +20,7 @@ development phase (P1 to P5). The phase specs under `docs/specs/` have the detai
 - Labs: task-tagged solution steps and `requires:` on every lab, per-task `mira lab verify`, and teacher notes for
   M0 to M10 (P8).
 - `mira lab solution` records every hint as revealed, and `--apply` marks every task assisted (P8).
+- Claude Code tested end to end with `mira mcp` (P8).
 - Docs: "Learn with your own AI tutor" page and a README section for `mira mcp` and `mira course` (P8).
 
 ### Changed
