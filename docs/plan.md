@@ -216,8 +216,8 @@ Estimates assume **1 engineer directing Claude Code with subagents** (D3): agent
 | **P4 Congestion control** | `mira-rp` DCQCN, CNP path | 2 wks | Flows converge to fair share; M5 | v0.4 |
 | **P5 GUI + observability** | TopoViewer pack, Grafana bundles, lab panel (parallel to P3–P4) | 1–2 wks | Live pause/ECN overlay on the topology | with v0.4 |
 | **P6 Curriculum v1** | M6–M10, `mira-traffic`, `mira-ibsim` | 2–3 wks | All modules pass CI checks; docs site complete | **v1.0** |
-| **P7 Fidelity** | ns-3 port (HPCC models), offline mode first, fidelity mode optional, comparison reports | 1–2 wks (offline) | Golden scenarios agree qualitatively between fast mode and ns-3 | deferred: decide after P8 (D85) |
-| **P8 MCP / AI tutor** | MCP server over the lab engine + metrics that turns the learner's own AI harness into a teacher (D85) | TBD (design in progress) | Learners feel a real teacher is guiding them through a lab, in any MCP harness | next |
+| **P7 Fidelity** | ns-3 port (HPCC models), offline mode first, fidelity mode optional, comparison reports | 1–2 wks (offline) | Golden scenarios agree qualitatively between fast mode and ns-3 | deferred: decide next (D85) |
+| **P8 MCP / AI tutor** | MCP server over the lab engine + metrics that turns the learner's own AI harness into a teacher (D85) | TBD (design in progress) | Learners feel a real teacher is guiding them through a lab, in any MCP harness | done: v1.1.0 (2026-12-09) |
 | **Close-out: diagrams refresh** | After all planned tasks: regenerate every PlatformCosmo diagram in `docs/diagrams/` from the as-built system. Drop the "(planned)" labels, replace illustrative metric values with measured ones, and add diagrams for new labs and components | about 1 day | Every diagram matches the shipped system; lint and docs-build pass | with the final release |
 
 ---

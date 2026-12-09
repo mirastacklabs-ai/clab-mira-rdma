@@ -49,8 +49,7 @@ playing a new-graduate network engineer, at the maintainer's request; the tutor 
 human learner. It shows the tutor starting the lab, asking before telling, nudging with hint-style questions
 (for example explaining `RDMA_CM_EVENT_REJECTED` like a TCP RST and asking what is missing on the other host),
 demonstrating one fix that is recorded as assisted, and stopping and resuming the lab.
-[Watch the recording](RECORDING_URL)
-<!-- TODO(maintainer): replace RECORDING_URL with the uploaded video URL -->
+<!-- TODO(maintainer): add "[Watch the recording](<video URL>)" here once the video is uploaded -->
 
 ## What the teacher can do
 

@@ -1,7 +1,7 @@
 # Handoff
 
-Last updated 2026-12-08. Start here when resuming. **v1.0.0 is released.** **Next is P8 (MCP tutor), being built:**
-start with "Resuming P8 (new chat)" below. P7 (ns-3) is deferred until after P8 (D85).
+Last updated 2026-12-09. Start here when resuming. **v1.1.0 is released, with P8 (MCP tutor).** Next: decide on P7
+(ns-3, D85) and the roadmap parking lot.
 
 ## Task list
 
@@ -20,7 +20,7 @@ Updated 2026-12-06 10:00. ETAs at the observed pace (P0–P3 took 6.5 days again
 | C | Close-out: diagrams refresh, then tag **`v1.0.0`** (D79) | Done, `v1.0.0` | 12-08 | `main` |
 | K | Kernel 7.4.y bump (D17) | Blocked: 7.4 stable not released | ~0.5 day after release | — |
 | CI | Optional: lab tests in a nested KVM VM on hosted runners (amd64) | Idea, not scheduled | — | — |
-| P8 | MCP tutor: the learner's own AI harness becomes a teacher (D85) | **PR open on `p8-tutor`; only the user's real session (D91) left** (see "Resuming P8") | — | — |
+| P8 | MCP tutor: the learner's own AI harness becomes a teacher (D85) | Done: v1.1.0 (PR #13) | 12-09 | `main` |
 | P7 | ns-3 fidelity: offline mode first (plan §4.4) | Deferred: decide after P8 (D85) | 1–2 wks (offline) | — |
 
 P6 tasks (spec [specs/p6-curriculum.md](specs/p6-curriculum.md) §12), 2026-12-07:
@@ -120,7 +120,12 @@ Never `make -n smoke-all` (recipes must stay free of `$(MAKE)` so a dry run stay
 
 ## Resuming P8 (new chat)
 
-**Status 2026-12-08 18:35 (read this first).** All 13 plan tasks done and reviewed, plus the MiraStack panel brand
+**Done 2026-12-09: v1.1.0 released.** Claude Code tested end to end in a recorded M0 session (D91; learner turns typed
+by an agent at the user's request), two fixes from it (`show` allows `ip -br`; lab results carry the per-node
+`docker --context` shell line), `smoke-all` PASS on both VMs at `b29def4` and `mcp-it` PASS on both at the final
+code. Left for the user: upload the video and add its link in `docs/tutor.md` (TODO comment). History below.
+
+**Status 2026-12-08 18:35.** All 13 plan tasks done and reviewed, plus the MiraStack panel brand
 (Oswald + JetBrains Mono vendored, OFL; light theme; Grafana light), role-play product fixes (T13b) and the final
 whole-branch review (Opus) with its fix wave (C1, I1–I6, M1–M5: assisted windows persist until `redo_task`,
 `solution --apply` marks assisted, `next_hint all`, resume with telemetry, real `apply` boundary in docs). Gate
