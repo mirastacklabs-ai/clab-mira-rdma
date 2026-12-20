@@ -18,7 +18,7 @@ the second (`eth2`) a soft-iWARP device (**siw**: RDMA over a kernel TCP connect
 changes. `c3` is a third RoCE host, the second sender of the incast in task 3. Open a shell on a node:
 
 ```sh
-docker exec -it clab-m8-iwarp-vs-roce-c1 bash   # also c2, c3, leaf1
+docker exec -it clab-mira-m8-iwarp-vs-roce-c1 bash   # also c2, c3, leaf1
 ```
 
 Use `$(mira-dev eth1)` for the RoCE device and `$(mira-dev eth2)` for the iWARP device. Save results under
